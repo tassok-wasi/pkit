@@ -17,7 +17,7 @@ package gen
 import (
 	"context"
 	"crypto/x509/pkix"
-	"log"
+	"fmt"
 
 	"github.com/tassok-wasi/pkit/internal/pki"
 	"github.com/tassok-wasi/pkit/internal/service"
@@ -32,15 +32,20 @@ type CACmd struct {
 	Province           []string `name:"st" help:"State or province (ST) name(s) for the certificate subject."`
 	StreetAddress      []string `name:"street" help:"Street address(es) for the certificate subject."`
 	PostalCode         []string `name:"postal-code" help:"Postal code(s) for the certificate subject."`
-	TTL                string   `name:"ttl" required:"" default:"86400h" help:"Validity duration/time-to-live for the certificate (e.g., 8760h, 30d, 10y)."`
+	TTL                string   `name:"ttl" help:"Validity duration/time-to-live for the certificate (default: 86400h unless a template supplies it)."`
 	KeyUsages          []string `name:"ku" enum:"digital-signature,content-commitment,key-encipherment,data-encipherment,key-agreement,cert-sign,crl-sign,encipher-only,decipher-only" help:"Key usage extensions to enable (can be specified multiple times or comma-separated)."`
 
-	KeyID   string `name:"kid" short:"k" help:"ID of the key pair; a new key is generated automatically when omitted."`
-	KeyType string `name:"key-type" enum:"rsa-2048,rsa-4096,ecdsa-256,ecdsa-384,ecdsa-521,ed25519" default:"ed25519" help:"Algorithm for the automatically generated key pair (ignored when --kid is provided)."`
+	KeyID      string `name:"kid" short:"k" help:"ID of the key pair; a new key is generated automatically when omitted."`
+	KeyType    string `name:"key-type" help:"Algorithm for the automatically generated key pair (default: ed25519, unless a template supplies it)."`
+	TemplateID string `name:"template" help:"ID of a certificate template to apply."`
 }
 
 func (cc *CACmd) Run(ctx context.Context, svc *service.Service) error {
-	_, err := svc.IssueCertificate(ctx, service.IssueRequest{
+	ttl := cc.TTL
+	if ttl == "" && cc.TemplateID == "" {
+		ttl = "86400h"
+	}
+	detail, err := svc.IssueCertificateDetail(ctx, service.IssueRequest{
 		Type: pki.TypeRootCA,
 		Subject: pkix.Name{
 			Country:            cc.Country,
@@ -52,16 +57,15 @@ func (cc *CACmd) Run(ctx context.Context, svc *service.Service) error {
 			PostalCode:         cc.PostalCode,
 			CommonName:         cc.CommonName,
 		},
-		TTL:       cc.TTL,
-		KeyID:     cc.KeyID,
-		KeyType:   cc.KeyType,
-		KeyUsages: cc.KeyUsages,
+		TTL:        ttl,
+		KeyID:      cc.KeyID,
+		KeyType:    cc.KeyType,
+		KeyUsages:  cc.KeyUsages,
+		TemplateID: cc.TemplateID,
 	})
 	if err != nil {
 		return err
 	}
-
-	log.Println("Success: successfully Created Certificate.")
-
+	fmt.Printf("Certificate created: %s (serial %s, type %s)\n", detail.ID, detail.SerialNumber, detail.Type)
 	return nil
 }

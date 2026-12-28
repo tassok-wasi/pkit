@@ -18,6 +18,7 @@ import (
 	"crypto/rand"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"database/sql"
 	"math/big"
 	"testing"
 	"time"
@@ -54,7 +55,7 @@ func TestSignCmd_Run(t *testing.T) {
 		SerialNumber:   "6001",
 		CommonName:     "CSR Signer CA",
 		Type:           "CA",
-		KeyID:          dbIssuerKey.ID,
+		KeyID:          sql.NullString{String: dbIssuerKey.ID, Valid: true},
 		Skid:           "signer-skid",
 		Akid:           "signer-akid",
 		Status:         "ACTIVE",
@@ -91,7 +92,7 @@ func TestSignCmd_Run(t *testing.T) {
 		CommonName: "target.example.com",
 		CsrPem:     string(pemCSR),
 		Status:     "PENDING",
-		KeyID:      dbKey.ID,
+		KeyID:      sql.NullString{String: dbKey.ID, Valid: true},
 	})
 	if err != nil {
 		t.Fatalf("failed to seed CSR: %v", err)

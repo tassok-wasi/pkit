@@ -20,6 +20,10 @@ type CSRCmd struct {
 	Read     ReadCmd     `cmd:"" help:"Display the raw PEM encoded data of a CSR."`
 	Inspect  InspectCmd  `cmd:"" help:"Inspect detailed properties and requested attributes of a CSR."`
 	Verify   VerifyCmd   `cmd:"" help:"Verify the self-signature and key integrity of a CSR."`
+	Validate ValidateCmd `cmd:"" help:"Perform sanity checks on a CSR."`
+	Diff     DiffCmd     `cmd:"" help:"Compare two CSRs and highlight structural differences."`
+	Import   ImportCmd   `cmd:"" help:"Import an externally generated CSR from a PEM file."`
 	Sign     SignCmd     `cmd:"" help:"Sign a pending CSR using an issuer certificate to produce an X.509 certificate."`
+	Reject   RejectCmd   `cmd:"" help:"Reject a pending CSR with a reason."`
 	Export   ExportCmd   `cmd:"" help:"Export a CSR to PEM or DER format files."`
 }

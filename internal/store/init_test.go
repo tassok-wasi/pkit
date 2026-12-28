@@ -71,7 +71,7 @@ func TestInitializeDB(t *testing.T) {
 	}
 
 	// Verify tables are present
-	tables := []string{"keys", "certificates", "csrs", "crls"}
+	tables := []string{"keys", "certificates", "certificate_sans", "csrs", "csr_sans", "crls", "crl_entries", "certificate_templates", "settings", "audit_events", "goose_db_version"}
 	for _, table := range tables {
 		var name string
 		err := db.QueryRow("SELECT name FROM sqlite_master WHERE type='table' AND name=?", table).Scan(&name)

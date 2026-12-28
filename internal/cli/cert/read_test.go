@@ -18,6 +18,7 @@ import (
 	"crypto/rand"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"database/sql"
 	"math/big"
 	"testing"
 	"time"
@@ -63,7 +64,7 @@ func TestReadCmd_Run(t *testing.T) {
 		SerialNumber:   "4001",
 		CommonName:     "Read Target Cert",
 		Type:           "LEAF",
-		KeyID:          dbKey.ID,
+		KeyID:          sql.NullString{String: dbKey.ID, Valid: true},
 		Skid:           "read-skid",
 		Akid:           "read-akid",
 		Status:         "ACTIVE",

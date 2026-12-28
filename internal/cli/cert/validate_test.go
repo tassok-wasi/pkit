@@ -18,6 +18,7 @@ import (
 	"crypto/rand"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"database/sql"
 	"math/big"
 	"testing"
 	"time"
@@ -60,7 +61,7 @@ func TestValidateCmd_Run(t *testing.T) {
 		SerialNumber:   "7001",
 		CommonName:     "Valid CA Cert",
 		Type:           "CA",
-		KeyID:          dbKey.ID,
+		KeyID:          sql.NullString{String: dbKey.ID, Valid: true},
 		Skid:           "valid-skid",
 		Akid:           "valid-akid",
 		Status:         "ACTIVE",
@@ -86,7 +87,7 @@ func TestValidateCmd_Run(t *testing.T) {
 		SerialNumber:   "7002",
 		CommonName:     "Expired Cert",
 		Type:           "LEAF",
-		KeyID:          dbKey.ID,
+		KeyID:          sql.NullString{String: dbKey.ID, Valid: true},
 		Skid:           "expired-skid",
 		Akid:           "expired-akid",
 		Status:         "EXPIRED",

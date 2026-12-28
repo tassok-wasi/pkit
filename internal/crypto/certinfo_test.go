@@ -91,51 +91,6 @@ func TestGetKeyDetails(t *testing.T) {
 	}
 }
 
-func TestTruncateHex(t *testing.T) {
-	tests := []struct {
-		name string
-		in   []byte
-		want string
-	}{
-		{"empty", nil, "empty"},
-		{"empty non-nil", []byte{}, "empty"},
-		{"short", []byte{0x01, 0x02, 0x03}, "010203"},
-		{"exactly 16 bytes", bytes.Repeat([]byte{0xAB}, 16), "abababababababababababababababab"},
-		{"longer than 16 bytes", bytes.Repeat([]byte{0xAB}, 20), "abababababababababababababababab"},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := TruncateHex(tt.in)
-			if got != tt.want {
-				t.Fatalf("TruncateHex(%v) = %q, want %q", tt.in, got, tt.want)
-			}
-		})
-	}
-}
-
-func TestFormatFingerprint(t *testing.T) {
-	tests := []struct {
-		name string
-		in   []byte
-		want string
-	}{
-		{"empty", nil, ""},
-		{"single", []byte{0x01}, "01"},
-		{"multiple", []byte{0xAA, 0xBB, 0xCC}, "AA:BB:CC"},
-		{"pads single digit", []byte{0x0F, 0x00}, "0F:00"},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := FormatFingerprint(tt.in)
-			if got != tt.want {
-				t.Fatalf("FormatFingerprint(%v) = %q, want %q", tt.in, got, tt.want)
-			}
-		})
-	}
-}
-
 func TestExtractAuthorityKeyID(t *testing.T) {
 	t.Run("extracts key identifier", func(t *testing.T) {
 		keyID := []byte{0x01, 0x02, 0x03, 0x04, 0x05}

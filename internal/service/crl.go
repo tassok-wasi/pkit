@@ -29,8 +29,13 @@ import (
 	"time"
 
 	"github.com/tassok-wasi/pkit/internal/crypto"
+	pkgerr "github.com/tassok-wasi/pkit/internal/err"
+	"github.com/tassok-wasi/pkit/internal/export"
+	"github.com/tassok-wasi/pkit/internal/logger"
 	"github.com/tassok-wasi/pkit/internal/pki"
+	store "github.com/tassok-wasi/pkit/internal/store"
 	"github.com/tassok-wasi/pkit/internal/store/sqlc"
+	"github.com/tassok-wasi/pkit/internal/util"
 )
 
 // GenerateCRLRequest describes a CRL to generate for an issuer.
@@ -39,68 +44,92 @@ type GenerateCRLRequest struct {
 	TTL      string
 }
 
-// ListCRLsRequest filters and paginates a CRL listing.
+// ListCRLsRequest filters, sorts, and paginates a CRL listing.
 type ListCRLsRequest struct {
-	Limit    int
-	Offset   int
-	IssuerID string
+	Limit         int
+	Offset        int
+	IssuerID      string
+	ExpiresBefore time.Time
+	ExpiresAfter  time.Time
+	SortBy        string
+	SortDir       string
 }
 
 // GenerateCRL builds and signs a new revocation list for the given issuer.
 func (s *Service) GenerateCRL(ctx context.Context, req GenerateCRLRequest) (sqlc.Crl, error) {
+	return s.generateCRL(ctx, req, "")
+}
+
+func (s *Service) generateCRL(ctx context.Context, req GenerateCRLRequest, auditSource string) (sqlc.Crl, error) {
 	issuerDBCert, err := s.getCertificateRecord(ctx, req.IssuerID)
 	if err != nil {
-		return sqlc.Crl{}, err
+		return sqlc.Crl{}, dbError("issuer certificate", err)
 	}
 
 	issuerCert, err := parseCertificateRecord(issuerDBCert)
 	if err != nil {
-		return sqlc.Crl{}, err
+		return sqlc.Crl{}, pkgerr.Internal(err, "failed to parse issuer certificate")
 	}
 	if !issuerCert.IsCA {
-		return sqlc.Crl{}, fmt.Errorf("failed to generate CRL: issuer is not a CA certificate")
+		return sqlc.Crl{}, pkgerr.Validation("failed to generate CRL: issuer is not a CA certificate")
 	}
 	if issuerDBCert.IsRevoked.Valid && issuerDBCert.IsRevoked.Int64 == 1 {
-		return sqlc.Crl{}, fmt.Errorf("failed to generate CRL: Issuer itself is Revoked")
+		return sqlc.Crl{}, pkgerr.Validation("failed to generate CRL: issuer itself is revoked")
+	}
+	now := time.Now()
+	if now.Before(issuerCert.NotBefore) {
+		return sqlc.Crl{}, pkgerr.Validation("failed to generate CRL: issuer certificate is not valid yet")
+	}
+	if now.After(issuerCert.NotAfter) {
+		return sqlc.Crl{}, pkgerr.Validation("failed to generate CRL: issuer certificate has expired")
 	}
 
 	revokedCerts, err := s.q.ListAllRevokedCertificates(ctx, sql.NullString{String: issuerDBCert.SerialNumber, Valid: true})
 	if err != nil {
-		return sqlc.Crl{}, fmt.Errorf("failed to fetch Revoked Certificates: %w", err)
+		return sqlc.Crl{}, dbError("revoked certificates", err)
 	}
 	var nextCRLNumber int64 = 1
 	latestCRL, err := s.q.GetLatestCRL(ctx, issuerDBCert.ID)
 	if err != nil {
 		if !errors.Is(err, sql.ErrNoRows) {
-			return sqlc.Crl{}, fmt.Errorf("failed to fetch latest CRL: %w", err)
+			return sqlc.Crl{}, dbError("latest CRL", err)
 		}
 	} else {
-		nextCRLNumber = int64(latestCRL.CrlNumber) + 1
+		nextCRLNumber = latestCRL.CrlNumber + 1
 	}
 
-	issuerKey, err := s.q.GetKeyByID(ctx, issuerDBCert.KeyID)
+	if !issuerDBCert.KeyID.Valid || issuerDBCert.KeyID.String == "" {
+		return sqlc.Crl{}, pkgerr.Validation("issuer certificate has no associated stored key")
+	}
+	issuerKey, err := s.q.GetKeyByID(ctx, issuerDBCert.KeyID.String)
 	if err != nil {
-		return sqlc.Crl{}, fmt.Errorf("failed to fetch issuer private key (%s): %w", issuerDBCert.KeyID, err)
+		return sqlc.Crl{}, dbError("issuer key", err)
 	}
 	rawKey, _, err := parseKeyRecord(issuerKey)
 	if err != nil {
-		return sqlc.Crl{}, err
+		return sqlc.Crl{}, wrapError(err, "failed to decrypt or parse issuer key")
 	}
 	issuerPrivateKey, ok := rawKey.(stdcrypto.Signer)
 	if !ok {
-		return sqlc.Crl{}, errors.New("parsed private key does not implement crypto.Signer")
+		return sqlc.Crl{}, pkgerr.Internal(errors.New("signer check failed"), "parsed private key does not implement crypto.Signer")
 	}
 
-	now := time.Now()
-	ttlHours, err := crypto.ParseTTLToHours(req.TTL)
+	if strings.TrimSpace(req.TTL) == "" {
+		defaultHours, err := s.GetSetting(ctx, SettingCRLDefaultValidityHours)
+		if err != nil {
+			return sqlc.Crl{}, wrapError(err, "failed to read default CRL validity setting")
+		}
+		req.TTL = defaultHours + "h"
+	}
+	ttlHours, err := util.ParseTTLToHours(req.TTL)
 	if err != nil {
-		return sqlc.Crl{}, err
+		return sqlc.Crl{}, pkgerr.Validation("invalid TTL value: %v", err)
 	}
 	nextUpdate := now.Add(time.Duration(ttlHours) * time.Hour)
 
 	revokedInputs, err := mapRevokedCerts(revokedCerts, now)
 	if err != nil {
-		return sqlc.Crl{}, err
+		return sqlc.Crl{}, wrapError(err, "failed to map revoked certificates")
 	}
 
 	crlTemplate := x509.RevocationList{
@@ -112,7 +141,7 @@ func (s *Service) GenerateCRL(ctx context.Context, req GenerateCRLRequest) (sqlc
 
 	crlDER, err := x509.CreateRevocationList(rand.Reader, &crlTemplate, issuerCert, issuerPrivateKey)
 	if err != nil {
-		return sqlc.Crl{}, fmt.Errorf("failed to sign CRL: %w", err)
+		return sqlc.Crl{}, pkgerr.Internal(err, "failed to sign CRL")
 	}
 
 	crlPEMBlock := pem.EncodeToMemory(&pem.Block{
@@ -120,24 +149,70 @@ func (s *Service) GenerateCRL(ctx context.Context, req GenerateCRLRequest) (sqlc
 		Bytes: crlDER,
 	})
 
-	return createWithIDRetry("crls", func() (sqlc.Crl, error) {
-		return s.q.CreateCRL(ctx, sqlc.CreateCRLParams{
-			Name:       formatCRLName(issuerCert.Subject.CommonName, issuerDBCert.ID, nextCRLNumber),
-			CrlNumber:  nextCRLNumber,
-			IssuerID:   issuerDBCert.ID,
-			ThisUpdate: now,
-			NextUpdate: nextUpdate,
-			CrlPem:     string(crlPEMBlock),
+	var created sqlc.Crl
+	err = store.RunInTx(ctx, s.db, func(txQuerier sqlc.Querier) error {
+		var txErr error
+		created, txErr = createWithIDRetry("crls", func() (sqlc.Crl, error) {
+			return txQuerier.CreateCRL(ctx, sqlc.CreateCRLParams{
+				Name:       formatCRLName(issuerCert.Subject.CommonName, issuerDBCert.ID, nextCRLNumber),
+				CrlNumber:  nextCRLNumber,
+				IssuerID:   issuerDBCert.ID,
+				ThisUpdate: now,
+				NextUpdate: nextUpdate,
+				CrlPem:     string(crlPEMBlock),
+			})
 		})
+		if txErr != nil {
+			return pkgerr.Wrap(pkgerr.KindInternal, txErr, "failed to store CRL")
+		}
+		for _, rc := range revokedCerts {
+			if txErr := txQuerier.CreateCRLEntry(ctx, sqlc.CreateCRLEntryParams{
+				CrlID:            created.ID,
+				CertificateID:    sql.NullString{String: rc.ID, Valid: rc.ID != ""},
+				SerialNumber:     rc.SerialNumber,
+				RevocationReason: rc.RevocationReason,
+				RevocationTime:   rc.RevocationTime,
+			}); txErr != nil {
+				return pkgerr.Wrap(pkgerr.KindInternal, txErr, "failed to store CRL entry for %s", rc.SerialNumber)
+			}
+		}
+		return nil
 	})
+	if err != nil {
+		return sqlc.Crl{}, err
+	}
+	s.auditWithSource(ctx, auditSource, "CRL_GENERATED", "crl", created.ID, map[string]any{
+		"issuer_id":  issuerDBCert.ID,
+		"crl_number": created.CrlNumber,
+		"entries":    len(revokedCerts),
+	})
+	logger.Debug("CRL generated", "id", created.ID, "issuer_id", issuerDBCert.ID, "crl_number", created.CrlNumber)
+	return created, nil
 }
 
 // ListCRLs returns CRLs for the given issuer.
 func (s *Service) ListCRLs(ctx context.Context, req ListCRLsRequest) ([]sqlc.Crl, error) {
+	if req.IssuerID == "" {
+		if req.Limit == 0 && req.Offset == 0 {
+			crls, err := s.q.ListEveryCRL(ctx)
+			if err != nil {
+				return nil, dbError("CRLs", err)
+			}
+			return crls, nil
+		}
+		crls, err := s.q.ListAllCRLsEveryIssuer(ctx, sqlc.ListAllCRLsEveryIssuerParams{
+			Limit:  int64(req.Limit),
+			Offset: int64(req.Offset),
+		})
+		if err != nil {
+			return nil, dbError("CRLs", err)
+		}
+		return crls, nil
+	}
 	if req.Limit == 0 && req.Offset == 0 {
 		crls, err := s.q.ListAllCRLs(ctx, req.IssuerID)
 		if err != nil {
-			return nil, fmt.Errorf("failed to fetch CRLs from DB: %w", err)
+			return nil, dbError("CRLs", err)
 		}
 		return crls, nil
 	}
@@ -148,7 +223,7 @@ func (s *Service) ListCRLs(ctx context.Context, req ListCRLsRequest) ([]sqlc.Crl
 		Offset:   int64(req.Offset),
 	})
 	if err != nil {
-		return nil, fmt.Errorf("failed to fetch CRLs from DB: %w", err)
+		return nil, dbError("CRLs", err)
 	}
 	return crls, nil
 }
@@ -157,7 +232,7 @@ func (s *Service) ListCRLs(ctx context.Context, req ListCRLsRequest) ([]sqlc.Crl
 func (s *Service) GetCRL(ctx context.Context, id string) (sqlc.Crl, error) {
 	rec, err := s.q.GetCRLByID(ctx, id)
 	if err != nil {
-		return sqlc.Crl{}, fmt.Errorf("failed to fetch CRL from DB: %w", err)
+		return sqlc.Crl{}, dbError("CRL", err)
 	}
 	return rec, nil
 }
@@ -166,34 +241,38 @@ func (s *Service) GetCRL(ctx context.Context, id string) (sqlc.Crl, error) {
 func (s *Service) GetParsedCRL(ctx context.Context, id string) (*x509.RevocationList, error) {
 	rec, err := s.q.GetCRLByID(ctx, id)
 	if err != nil {
-		return nil, fmt.Errorf("failed to fetch CRL from DB: %w", err)
+		return nil, dbError("CRL", err)
 	}
-	return crypto.ParseCRL([]byte(rec.CrlPem))
+	crl, err := crypto.ParseCRL([]byte(rec.CrlPem))
+	if err != nil {
+		return nil, pkgerr.Internal(err, "failed to parse CRL")
+	}
+	return crl, nil
 }
 
 // VerifyCRL verifies the cryptographic signature of a CRL against its issuer.
 func (s *Service) VerifyCRL(ctx context.Context, id string) (*x509.RevocationList, error) {
 	crlRecord, err := s.q.GetCRLByID(ctx, id)
 	if err != nil {
-		return nil, fmt.Errorf("failed to fetch CRL from DB: %w", err)
+		return nil, dbError("CRL", err)
 	}
 
 	issuerDBCert, err := s.getCertificateRecord(ctx, crlRecord.IssuerID)
 	if err != nil {
-		return nil, fmt.Errorf("failed to get issuer certificate (%s) for verification: %w", crlRecord.ID, err)
+		return nil, dbError("issuer certificate", err)
 	}
 
 	parsedCRL, err := crypto.ParseCRL([]byte(crlRecord.CrlPem))
 	if err != nil {
-		return nil, err
+		return nil, pkgerr.Internal(err, "failed to parse CRL")
 	}
 	issuerCert, err := parseCertificateRecord(issuerDBCert)
 	if err != nil {
-		return nil, err
+		return nil, pkgerr.Internal(err, "failed to parse issuer certificate")
 	}
 
 	if err := parsedCRL.CheckSignatureFrom(issuerCert); err != nil {
-		return nil, fmt.Errorf(" CRL cryptographic verification failed: signature mismatch: %w", err)
+		return nil, pkgerr.Validation("CRL cryptographic verification failed: signature mismatch: %v", err)
 	}
 
 	return parsedCRL, nil
@@ -212,20 +291,20 @@ func (s *Service) ValidateCRL(ctx context.Context, id string) (pki.ValidationRes
 func (s *Service) DiffCRLs(ctx context.Context, id1, id2 string) (DiffResult, error) {
 	rec1, err := s.q.GetCRLByID(ctx, id1)
 	if err != nil {
-		return DiffResult{}, fmt.Errorf("failed to fetch CRL ID %s: %w", id1, err)
+		return DiffResult{}, dbError("CRL "+id1, err)
 	}
 	rec2, err := s.q.GetCRLByID(ctx, id2)
 	if err != nil {
-		return DiffResult{}, fmt.Errorf("failed to fetch CRL ID %s: %w", id2, err)
+		return DiffResult{}, dbError("CRL "+id2, err)
 	}
 
 	crl1, err := crypto.ParseCRL([]byte(rec1.CrlPem))
 	if err != nil {
-		return DiffResult{}, fmt.Errorf("failed to parse CRL ID %s: %w", id1, err)
+		return DiffResult{}, pkgerr.Internal(err, "failed to parse CRL %s", id1)
 	}
 	crl2, err := crypto.ParseCRL([]byte(rec2.CrlPem))
 	if err != nil {
-		return DiffResult{}, fmt.Errorf("failed to parse CRL ID %s: %w", id2, err)
+		return DiffResult{}, pkgerr.Internal(err, "failed to parse CRL %s", id2)
 	}
 
 	return DiffResult{
@@ -235,11 +314,11 @@ func (s *Service) DiffCRLs(ctx context.Context, id1, id2 string) (DiffResult, er
 	}, nil
 }
 
-// ExportCRL writes a CRL to disk in PEM or DER format and returns the path.
-func (s *Service) ExportCRL(ctx context.Context, req ExportRequest) (string, error) {
+// RenderCRL builds a CRL export artifact in PEM or DER format.
+func (s *Service) RenderCRL(ctx context.Context, req ExportRequest) (export.Artifact, error) {
 	crl, err := s.q.GetCRLByID(ctx, req.ID)
 	if err != nil {
-		return "", fmt.Errorf("failed to fetch CRL from DB: %w", err)
+		return export.Artifact{}, dbError("CRL", err)
 	}
 
 	format := strings.ToLower(strings.TrimSpace(req.Format))
@@ -249,7 +328,6 @@ func (s *Service) ExportCRL(ctx context.Context, req ExportRequest) (string, err
 
 	var data []byte
 	var ext string
-
 	switch format {
 	case "pem":
 		ext = ".pem"
@@ -258,24 +336,17 @@ func (s *Service) ExportCRL(ctx context.Context, req ExportRequest) (string, err
 		ext = ".der"
 		block, _ := pem.Decode([]byte(crl.CrlPem))
 		if block == nil {
-			return "", errors.New("failed to decode PEM block into DER")
+			return export.Artifact{}, pkgerr.Internal(errors.New("decode failed"), "failed to decode PEM block into DER")
 		}
 		data = block.Bytes
 	default:
-		return "", fmt.Errorf("unsupported format '%s': expected 'pem' or 'der'", req.Format)
+		return export.Artifact{}, pkgerr.Unsupported("unsupported format %q: expected 'pem' or 'der'", req.Format)
 	}
 
-	defaultFilename := fmt.Sprintf("%s_crl", crypto.ToSnakeCase(crl.Name))
-	crlFilePath, err := crypto.ResolveDestinationPath(req.Path, defaultFilename, ext)
-	if err != nil {
-		return "", fmt.Errorf("failed to resolve target path: %w", err)
-	}
-
-	if err := writeFile(crlFilePath, data, 0o644); err != nil {
-		return "", err
-	}
-
-	return crlFilePath, nil
+	defaultFilename := fmt.Sprintf("%s_crl", util.ToSnakeCase(crl.Name))
+	filename := export.DefaultFilename(defaultFilename, ext)
+	logger.Debug("CRL rendered for export", "id", crl.ID, "format", format)
+	return export.Artifact{Filename: filename, Content: data, Mode: 0o644, Format: format}, nil
 }
 
 func mapRevokedCerts(revokedCerts []sqlc.Certificate, now time.Time) ([]pkix.RevokedCertificate, error) {
@@ -290,7 +361,7 @@ func mapRevokedCerts(revokedCerts []sqlc.Certificate, now time.Time) ([]pkix.Rev
 		if !success {
 			_, success = serialInt.SetString(rc.SerialNumber, 10)
 			if !success {
-				return nil, fmt.Errorf("failed to parse certificate serial number: %s", rc.SerialNumber)
+				return nil, pkgerr.Validation("failed to parse certificate serial number: %s", rc.SerialNumber)
 			}
 		}
 

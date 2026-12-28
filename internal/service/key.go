@@ -21,15 +21,49 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/tassok-wasi/pkit/internal/crypto"
+	pkgerr "github.com/tassok-wasi/pkit/internal/err"
+	"github.com/tassok-wasi/pkit/internal/export"
+	"github.com/tassok-wasi/pkit/internal/logger"
 	"github.com/tassok-wasi/pkit/internal/pki"
 	"github.com/tassok-wasi/pkit/internal/store/sqlc"
+	"github.com/tassok-wasi/pkit/internal/util"
 )
+
+// Key lifecycle statuses.
+const (
+	KeyStatusActive      = "ACTIVE"
+	KeyStatusCompromised = "COMPROMISED"
+	KeyStatusArchived    = "ARCHIVED"
+	KeyStatusDestroyed   = "DESTROYED"
+)
+
+var keyStatusTransitions = map[string]map[string]bool{
+	KeyStatusActive:      {KeyStatusCompromised: true, KeyStatusArchived: true, KeyStatusDestroyed: true},
+	KeyStatusCompromised: {KeyStatusArchived: true, KeyStatusDestroyed: true},
+	KeyStatusArchived:    {KeyStatusActive: true, KeyStatusDestroyed: true},
+	KeyStatusDestroyed:   {},
+}
+
+func normalizeKeyStatus(status string) (string, error) {
+	normalized := strings.ToUpper(strings.TrimSpace(status))
+	if _, ok := keyStatusTransitions[normalized]; !ok {
+		return "", pkgerr.Validation("unsupported key status %q", status)
+	}
+	return normalized, nil
+}
+
+func ensureKeyUsable(rec sqlc.Key, action string) error {
+	switch rec.Status {
+	case KeyStatusCompromised, KeyStatusDestroyed:
+		return pkgerr.Validation("key %s is %s and cannot be %s", rec.ID, strings.ToLower(rec.Status), action)
+	default:
+		return nil
+	}
+}
 
 // GenerateKeyRequest describes a key pair to generate.
 type GenerateKeyRequest struct {
@@ -37,24 +71,32 @@ type GenerateKeyRequest struct {
 	Name    string
 }
 
-// ListKeysRequest paginates a key listing.
+// ListKeysRequest filters, sorts, and paginates a key listing.
 type ListKeysRequest struct {
-	Limit  int
-	Offset int
+	Limit   int
+	Offset  int
+	Status  string
+	SortBy  string
+	SortDir string
 }
 
 // KeySummary is a normalized row for listing key pairs.
 type KeySummary struct {
-	ID        string
-	Name      string
-	Algorithm string
-	CreatedAt time.Time
+	ID                   string
+	Name                 string
+	Algorithm            string
+	KeyType              string
+	KeySize              *int
+	Curve                string
+	PublicKeyFingerprint string
+	Status               string
+	StatusChangedAt      *time.Time
+	CreatedAt            time.Time
 }
 
-// ExportKeyRequest describes a key pair export to disk.
+// ExportKeyRequest describes a key pair export to render.
 type ExportKeyRequest struct {
 	ID     string
-	Path   string
 	Format string
 	Blob   bool
 }
@@ -72,29 +114,44 @@ func createWithIDRetry[T any](table string, fn func() (T, error)) (T, error) {
 			return zero, err
 		}
 	}
-	return zero, fmt.Errorf("failed to generate a unique ID for %s after retries", table)
+	return zero, pkgerr.Internal(nil, "failed to generate a unique ID for %s after retries", table)
 }
 
 // GenerateKey creates a new key pair and persists it.
 func (s *Service) GenerateKey(ctx context.Context, req GenerateKeyRequest) (sqlc.Key, error) {
+	name := strings.TrimSpace(req.Name)
+	if name == "" {
+		return sqlc.Key{}, pkgerr.Validation("key name cannot be empty")
+	}
 	keyPair, err := pki.GetKey(pki.KeyType(req.KeyType))
 	if err != nil {
-		return sqlc.Key{}, err
+		return sqlc.Key{}, pkgerr.Validation("invalid key type: %v", err)
 	}
 
 	privBlobPem, pubPem, err := crypto.ReturnPrivPubPem(keyPair.PrivateKey, keyPair.PublicKey)
 	if err != nil {
-		return sqlc.Key{}, err
+		return sqlc.Key{}, pkgerr.Internal(err, "failed to encode generated key pair")
 	}
 
-	return createWithIDRetry("keys", func() (sqlc.Key, error) {
-		return s.q.CreateKeyPair(ctx, sqlc.CreateKeyPairParams{
-			Name:          req.Name,
-			Algorithm:     req.KeyType,
-			PrivateKeyPem: string(privBlobPem),
-			PublicKeyPem:  string(pubPem),
+	_, keySize, curve := publicKeyMetadata(keyPair.PublicKey)
+	created, err := createWithIDRetry("keys", func() (sqlc.Key, error) {
+		return s.q.CreateKeyPairWithMetadata(ctx, sqlc.CreateKeyPairWithMetadataParams{
+			Name:                 name,
+			Algorithm:            req.KeyType,
+			PrivateKeyPem:        string(privBlobPem),
+			PublicKeyPem:         string(pubPem),
+			KeyType:              nullString(req.KeyType),
+			KeySize:              keySize,
+			Curve:                curve,
+			PublicKeyFingerprint: nullString(publicKeyFingerprint(keyPair.PublicKey)),
 		})
 	})
+	if err != nil {
+		return sqlc.Key{}, dbError("key", err)
+	}
+	s.audit(ctx, "KEY_CREATED", "key", created.ID, map[string]any{"name": created.Name, "algorithm": created.Algorithm})
+	logger.Debug("key generated", "id", created.ID, "name", created.Name, "algorithm", created.Algorithm)
+	return created, nil
 }
 
 // resolveKey returns the requested key pair, or generates a new one named
@@ -102,7 +159,10 @@ func (s *Service) GenerateKey(ctx context.Context, req GenerateKeyRequest) (sqlc
 func (s *Service) resolveKey(ctx context.Context, keyID, commonName string, certType pki.CertType, keyType string) (sqlc.Key, bool, error) {
 	if keyID != "" {
 		key, err := s.q.GetKeyByID(ctx, keyID)
-		return key, false, err
+		if err != nil {
+			return sqlc.Key{}, false, dbError("key", err)
+		}
+		return key, false, nil
 	}
 	if keyType == "" {
 		keyType = string(pki.ED25519)
@@ -110,7 +170,7 @@ func (s *Service) resolveKey(ctx context.Context, keyID, commonName string, cert
 
 	key, err := s.generateAutoKey(ctx, commonName, certType, keyType)
 	if err != nil {
-		return sqlc.Key{}, false, fmt.Errorf("failed to generate key pair for certificate: %w", err)
+		return sqlc.Key{}, false, pkgerr.Wrap(pkgerr.KindInternal, err, "failed to generate key pair for certificate")
 	}
 	return key, true, nil
 }
@@ -127,17 +187,17 @@ func (s *Service) generateAutoKey(ctx context.Context, commonName string, certTy
 			return s.GenerateKey(ctx, GenerateKeyRequest{KeyType: keyType, Name: name})
 		}
 		if err != nil {
-			return sqlc.Key{}, fmt.Errorf("failed to check key name %q: %w", name, err)
+			return sqlc.Key{}, dbError("key", err)
 		}
 		name = fmt.Sprintf("%s_%d", base, suffix)
 	}
 
-	return sqlc.Key{}, fmt.Errorf("failed to find an available key name based on %q", base)
+	return sqlc.Key{}, pkgerr.Internal(nil, "failed to find an available key name based on %q", base)
 }
 
 // autoKeyName builds a readable key name from a certificate common name.
 func autoKeyName(commonName string, certType pki.CertType) string {
-	base := crypto.ToSnakeCase(crypto.SanitizeFilename(commonName, ""))
+	base := util.ToSnakeCase(util.SanitizeFilename(commonName, ""))
 	base = strings.ReplaceAll(base, ".", "_")
 	base = strings.Trim(base, "_-")
 
@@ -155,10 +215,21 @@ func (s *Service) ListKeys(ctx context.Context, req ListKeysRequest) ([]KeySumma
 	if req.Limit == 0 && req.Offset == 0 {
 		keys, err := s.q.ListAllKeys(ctx)
 		if err != nil {
-			return nil, fmt.Errorf("failed to fetch keys from DB: %w", err)
+			return nil, dbError("keys", err)
 		}
 		for _, k := range keys {
-			summaries = append(summaries, KeySummary{ID: k.ID, Name: k.Name, Algorithm: k.Algorithm, CreatedAt: k.CreatedAt.Time})
+			summaries = append(summaries, KeySummary{
+				ID:                   k.ID,
+				Name:                 k.Name,
+				Algorithm:            k.Algorithm,
+				KeyType:              k.KeyType.String,
+				KeySize:              intPtrFromNullInt64(k.KeySize),
+				Curve:                k.Curve.String,
+				PublicKeyFingerprint: k.PublicKeyFingerprint.String,
+				Status:               k.Status,
+				StatusChangedAt:      timePtrFromNullTime(k.StatusChangedAt),
+				CreatedAt:            k.CreatedAt,
+			})
 		}
 		return summaries, nil
 	}
@@ -168,10 +239,21 @@ func (s *Service) ListKeys(ctx context.Context, req ListKeysRequest) ([]KeySumma
 		Offset: int64(req.Offset),
 	})
 	if err != nil {
-		return nil, fmt.Errorf("failed to fetch keys from DB: %w", err)
+		return nil, dbError("keys", err)
 	}
 	for _, k := range keys {
-		summaries = append(summaries, KeySummary{ID: k.ID, Name: k.Name, Algorithm: k.Algorithm, CreatedAt: k.CreatedAt.Time})
+		summaries = append(summaries, KeySummary{
+			ID:                   k.ID,
+			Name:                 k.Name,
+			Algorithm:            k.Algorithm,
+			KeyType:              k.KeyType.String,
+			KeySize:              intPtrFromNullInt64(k.KeySize),
+			Curve:                k.Curve.String,
+			PublicKeyFingerprint: k.PublicKeyFingerprint.String,
+			Status:               k.Status,
+			StatusChangedAt:      timePtrFromNullTime(k.StatusChangedAt),
+			CreatedAt:            k.CreatedAt,
+		})
 	}
 	return summaries, nil
 }
@@ -180,7 +262,7 @@ func (s *Service) ListKeys(ctx context.Context, req ListKeysRequest) ([]KeySumma
 func (s *Service) GetKey(ctx context.Context, id string) (sqlc.Key, error) {
 	rec, err := s.q.GetKeyByID(ctx, id)
 	if err != nil {
-		return sqlc.Key{}, fmt.Errorf("failed to fetch key from DB: %w", err)
+		return sqlc.Key{}, dbError("key", err)
 	}
 	return rec, nil
 }
@@ -189,21 +271,28 @@ func (s *Service) GetKey(ctx context.Context, id string) (sqlc.Key, error) {
 func (s *Service) GetParsedKey(ctx context.Context, id string) (privateKey any, publicKey any, err error) {
 	rec, err := s.q.GetKeyByID(ctx, id)
 	if err != nil {
-		return nil, nil, fmt.Errorf("failed to fetch key from DB: %w", err)
+		return nil, nil, dbError("key", err)
 	}
-	return parseKeyRecord(rec)
+	privateKey, publicKey, err = parseKeyRecord(rec)
+	if err != nil {
+		return nil, nil, wrapError(err, "failed to decrypt or parse key")
+	}
+	return privateKey, publicKey, nil
 }
 
 // ReadKey returns the decrypted private key and public key as PEM strings.
 func (s *Service) ReadKey(ctx context.Context, id string) (privateKeyPEM, publicKeyPEM string, err error) {
 	rec, err := s.q.GetKeyByID(ctx, id)
 	if err != nil {
-		return "", "", fmt.Errorf("failed to fetch key from DB: %w", err)
+		return "", "", dbError("key", err)
+	}
+	if err := ensureKeyUsable(rec, "read"); err != nil {
+		return "", "", err
 	}
 
 	decrypted, err := crypto.DecryptPrivateKey([]byte(rec.PrivateKeyPem), []byte(rec.PublicKeyPem))
 	if err != nil {
-		return "", "", fmt.Errorf("failed to decrypt private key: %w", err)
+		return "", "", pkgerr.Internal(err, "failed to decrypt private key")
 	}
 
 	privateKeyPEM = string(pem.EncodeToMemory(&pem.Block{
@@ -218,20 +307,20 @@ func (s *Service) ReadKey(ctx context.Context, id string) (privateKeyPEM, public
 func (s *Service) VerifyKey(ctx context.Context, id string) error {
 	key, err := s.q.GetKeyByID(ctx, id)
 	if err != nil {
-		return fmt.Errorf("failed to fetch key from DB: %w", err)
+		return dbError("key", err)
 	}
 
 	privateKey, publicKey, err := parseKeyRecord(key)
 	if err != nil {
-		return err
+		return wrapError(err, "failed to decrypt or parse key")
 	}
 
 	signer, ok := privateKey.(stdcrypto.Signer)
 	if !ok {
-		return fmt.Errorf("parsed private key does not implement crypto.Signer")
+		return pkgerr.Internal(nil, "parsed private key does not implement crypto.Signer")
 	}
-	if !pubKeysEqual(signer.Public(), publicKey) {
-		return errors.New("cryptographic mismatch: stored private key does not match stored public key")
+	if !crypto.PublicKeysEqual(signer.Public(), publicKey) {
+		return pkgerr.Validation("cryptographic mismatch: stored private key does not match stored public key")
 	}
 
 	return nil
@@ -241,62 +330,92 @@ func (s *Service) VerifyKey(ctx context.Context, id string) error {
 func (s *Service) RenameKey(ctx context.Context, id string, name string) error {
 	newName := strings.TrimSpace(name)
 	if newName == "" {
-		return fmt.Errorf("new key name cannot be empty")
+		return pkgerr.Validation("new key name cannot be empty")
 	}
 
 	if _, err := s.q.GetKeyByID(ctx, id); err != nil {
-		return fmt.Errorf("failed to fetch key from DB: %w", err)
+		return dbError("key", err)
 	}
 
 	if _, err := s.q.UpdateKeyName(ctx, sqlc.UpdateKeyNameParams{ID: id, Name: newName}); err != nil {
-		return fmt.Errorf("failed to rename key in DB: %w", err)
+		return dbError("key", err)
 	}
-
+	s.audit(ctx, "KEY_RENAMED", "key", id, map[string]any{"name": newName})
+	logger.Debug("key renamed", "id", id, "name", newName)
 	return nil
+}
+
+// UpdateKeyStatus transitions a key's lifecycle status and records an audit
+// event. DESTROYED is terminal.
+func (s *Service) UpdateKeyStatus(ctx context.Context, id, status string) (KeyDetail, error) {
+	newStatus, err := normalizeKeyStatus(status)
+	if err != nil {
+		return KeyDetail{}, err
+	}
+	rec, err := s.q.GetKeyByID(ctx, id)
+	if err != nil {
+		return KeyDetail{}, dbError("key", err)
+	}
+	if rec.Status == newStatus {
+		return keyDetailFromRecord(rec), nil
+	}
+	if !keyStatusTransitions[rec.Status][newStatus] {
+		return KeyDetail{}, pkgerr.Validation("invalid key status transition from %s to %s", rec.Status, newStatus)
+	}
+	updated, err := s.q.UpdateKeyStatus(ctx, sqlc.UpdateKeyStatusParams{ID: id, Status: newStatus})
+	if err != nil {
+		return KeyDetail{}, dbError("key", err)
+	}
+	s.audit(ctx, "KEY_STATUS_CHANGED", "key", id, map[string]any{
+		"old_status": rec.Status,
+		"new_status": newStatus,
+	})
+	logger.Debug("key status changed", "id", id, "old_status", rec.Status, "new_status", newStatus)
+	return keyDetailFromRecord(updated), nil
 }
 
 // DeleteKey removes a key pair from the database.
 func (s *Service) DeleteKey(ctx context.Context, id string) error {
 	if _, err := s.q.GetKeyByID(ctx, id); err != nil {
-		return fmt.Errorf("failed to fetch key from DB: %w", err)
+		return dbError("key", err)
 	}
 	if err := s.q.DeleteKeyByID(ctx, id); err != nil {
-		return fmt.Errorf("failed to delete key from DB: %w", err)
+		return dbError("key", err)
 	}
+	s.audit(ctx, "KEY_DELETED", "key", id, nil)
+	logger.Debug("key deleted", "id", id)
 	return nil
 }
 
-// ExportKey writes the private and public key to disk and returns both paths.
-func (s *Service) ExportKey(ctx context.Context, req ExportKeyRequest) (string, string, error) {
+// RenderKey builds private and public key export artifacts in PEM or DER.
+func (s *Service) RenderKey(ctx context.Context, req ExportKeyRequest) (export.Artifact, export.Artifact, error) {
 	key, err := s.q.GetKeyByID(ctx, req.ID)
 	if err != nil {
-		return "", "", fmt.Errorf("failed to fetch key from DB: %w", err)
+		return export.Artifact{}, export.Artifact{}, dbError("key", err)
+	}
+	if err := ensureKeyUsable(key, "exported"); err != nil {
+		return export.Artifact{}, export.Artifact{}, err
 	}
 
 	format := strings.ToLower(strings.TrimSpace(req.Format))
 	if format == "" {
 		format = "pem"
 	}
-
 	ext := ".pem"
+	mime := "application/x-pem-file"
 	if format == "der" {
 		ext = ".der"
+		mime = "application/pkix-keyinfo"
 	} else if format != "pem" {
-		return "", "", fmt.Errorf("unsupported format '%s': expected 'pem' or 'der'", req.Format)
-	}
-
-	privKeyFilePath, pubKeyFilePath, err := resolveKeyDestinationPaths(req.Path, key.Name, ext)
-	if err != nil {
-		return "", "", fmt.Errorf("failed to resolve output path: %w", err)
+		return export.Artifact{}, export.Artifact{}, pkgerr.Unsupported("unsupported format %q: expected 'pem' or 'der'", req.Format)
 	}
 
 	var privBytes, pubBytes []byte
-
 	if format == "pem" {
 		if !req.Blob {
 			decryptedPrivKey, err := crypto.DecryptPrivateKey([]byte(key.PrivateKeyPem), []byte(key.PublicKeyPem))
 			if err != nil {
-				return "", "", fmt.Errorf("failed to decrypt private key: %w", err)
+				return export.Artifact{}, export.Artifact{}, pkgerr.Internal(err, "failed to decrypt private key")
 			}
 			privBytes = pem.EncodeToMemory(&pem.Block{
 				Type:  "PRIVATE KEY",
@@ -310,67 +429,39 @@ func (s *Service) ExportKey(ctx context.Context, req ExportKeyRequest) (string, 
 		if !req.Blob {
 			decryptedPrivKey, err := crypto.DecryptPrivateKey([]byte(key.PrivateKeyPem), []byte(key.PublicKeyPem))
 			if err != nil {
-				return "", "", fmt.Errorf("failed to decrypt private key: %w", err)
+				return export.Artifact{}, export.Artifact{}, pkgerr.Internal(err, "failed to decrypt private key")
 			}
 			privBytes = decryptedPrivKey
 		} else {
 			privBlock, _ := pem.Decode([]byte(key.PrivateKeyPem))
 			if privBlock == nil {
-				return "", "", errors.New("failed to decode private key PEM into DER")
+				return export.Artifact{}, export.Artifact{}, pkgerr.Internal(errors.New("decode failed"), "failed to decode private key PEM into DER")
 			}
 			privBytes = privBlock.Bytes
 		}
 
 		pubBlock, _ := pem.Decode([]byte(key.PublicKeyPem))
 		if pubBlock == nil {
-			return "", "", errors.New("failed to decode public key PEM into DER")
+			return export.Artifact{}, export.Artifact{}, pkgerr.Internal(errors.New("decode failed"), "failed to decode public key PEM into DER")
 		}
 		pubBytes = pubBlock.Bytes
 	}
 
-	if err := writeFile(privKeyFilePath, privBytes, 0o600); err != nil {
-		return "", "", err
+	sanitizedBase := util.ToSnakeCase(util.SanitizeFilename(key.Name, "exported_key"))
+	privateArtifact := export.Artifact{
+		Filename: sanitizedBase + "_private_key" + ext,
+		Content:  privBytes,
+		Mode:     0o600,
+		Format:   format,
+		MimeType: mime,
 	}
-	if err := writeFile(pubKeyFilePath, pubBytes, 0o644); err != nil {
-		return "", "", err
+	publicArtifact := export.Artifact{
+		Filename: sanitizedBase + "_public_key" + ext,
+		Content:  pubBytes,
+		Mode:     0o644,
+		Format:   format,
+		MimeType: mime,
 	}
-
-	return privKeyFilePath, pubKeyFilePath, nil
-}
-
-// resolveKeyDestinationPaths calculates output file paths for a key pair.
-func resolveKeyDestinationPaths(inputPath, keyName, ext string) (string, string, error) {
-	sanitizedBase := crypto.ToSnakeCase(crypto.SanitizeFilename(keyName, "exported_key"))
-
-	if inputPath == "" {
-		privPath := sanitizedBase + "_private_key" + ext
-		pubPath := sanitizedBase + "_public_key" + ext
-		return privPath, pubPath, nil
-	}
-
-	resolvedPath, err := crypto.JoinHomeDir(inputPath)
-	if err != nil {
-		return "", "", err
-	}
-
-	fi, err := os.Stat(resolvedPath)
-	isDir := err == nil && fi.IsDir()
-
-	if isDir || strings.HasSuffix(inputPath, "/") || strings.HasSuffix(inputPath, "\\") || filepath.Ext(resolvedPath) == "" {
-		privPath := filepath.Join(resolvedPath, sanitizedBase+"_private_key"+ext)
-		pubPath := filepath.Join(resolvedPath, sanitizedBase+"_public_key"+ext)
-		return privPath, pubPath, nil
-	}
-
-	dir := filepath.Dir(resolvedPath)
-	baseName := filepath.Base(resolvedPath)
-
-	if pathExt := filepath.Ext(baseName); pathExt != "" {
-		baseName = strings.TrimSuffix(baseName, pathExt)
-	}
-
-	privPath := filepath.Join(dir, baseName+"_private_key"+ext)
-	pubPath := filepath.Join(dir, baseName+"_public_key"+ext)
-
-	return privPath, pubPath, nil
+	logger.Debug("key rendered for export", "id", key.ID, "format", format)
+	return privateArtifact, publicArtifact, nil
 }

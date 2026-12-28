@@ -7,40 +7,71 @@ package sqlc
 import (
 	"context"
 	"database/sql"
+	"time"
 )
 
 type Querier interface {
+	CountAuditEventsFiltered(ctx context.Context, arg CountAuditEventsFilteredParams) (int64, error)
+	CountCRLEntriesByCRL(ctx context.Context) ([]CountCRLEntriesByCRLRow, error)
+	CountCRLsByIssuerID(ctx context.Context, issuerID string) (int64, error)
+	CountCSRsByCertificateID(ctx context.Context, certificateID sql.NullString) (int64, error)
+	CountCertificatesByIssuerID(ctx context.Context, issuerID sql.NullString) (int64, error)
 	CountCertificatesByIssuerSerialNumber(ctx context.Context, issuerSerialNumber sql.NullString) (int64, error)
+	CreateAuditEvent(ctx context.Context, arg CreateAuditEventParams) (AuditEvent, error)
 	CreateCRL(ctx context.Context, arg CreateCRLParams) (Crl, error)
+	CreateCRLEntry(ctx context.Context, arg CreateCRLEntryParams) error
 	CreateCSR(ctx context.Context, arg CreateCSRParams) (Csr, error)
+	CreateCSRSAN(ctx context.Context, arg CreateCSRSANParams) error
 	CreateCertificate(ctx context.Context, arg CreateCertificateParams) (Certificate, error)
+	CreateCertificateSAN(ctx context.Context, arg CreateCertificateSANParams) error
+	CreateCertificateTemplate(ctx context.Context, arg CreateCertificateTemplateParams) (CertificateTemplate, error)
 	CreateKeyPair(ctx context.Context, arg CreateKeyPairParams) (Key, error)
+	CreateKeyPairWithMetadata(ctx context.Context, arg CreateKeyPairWithMetadataParams) (Key, error)
+	DeleteAuditEventsKeepLatest(ctx context.Context, keep int64) (int64, error)
+	DeleteAuditEventsOlderThan(ctx context.Context, cutoff time.Time) (int64, error)
 	DeleteCertificateByID(ctx context.Context, id string) error
+	DeleteCertificateTemplateByID(ctx context.Context, id string) error
 	DeleteKeyByID(ctx context.Context, id string) error
+	DeleteSetting(ctx context.Context, key string) error
 	GetCRLByID(ctx context.Context, id string) (Crl, error)
 	GetCSRByID(ctx context.Context, id string) (Csr, error)
-	GetCertificateByCN(ctx context.Context, commonName string) (Certificate, error)
 	GetCertificateByID(ctx context.Context, id string) (Certificate, error)
-	GetCertificateBySKID(ctx context.Context, skid string) (Certificate, error)
 	GetCertificateBySN(ctx context.Context, serialNumber string) (Certificate, error)
 	GetCertificateSerialNumberByID(ctx context.Context, id string) (string, error)
+	GetCertificateTemplateByID(ctx context.Context, id string) (CertificateTemplate, error)
+	GetCertificatesBySKID(ctx context.Context, skid string) ([]Certificate, error)
 	GetKeyByID(ctx context.Context, id string) (Key, error)
 	GetKeyByName(ctx context.Context, name string) (Key, error)
 	GetLatestCRL(ctx context.Context, issuerID string) (GetLatestCRLRow, error)
+	GetSetting(ctx context.Context, key string) (Setting, error)
+	ListAllAuditEvents(ctx context.Context) ([]AuditEvent, error)
 	ListAllCRLs(ctx context.Context, issuerID string) ([]Crl, error)
-	ListAllCSRs(ctx context.Context, status sql.NullString) ([]ListAllCSRsRow, error)
+	ListAllCRLsEveryIssuer(ctx context.Context, arg ListAllCRLsEveryIssuerParams) ([]Crl, error)
+	ListAllCSRs(ctx context.Context, arg ListAllCSRsParams) ([]ListAllCSRsRow, error)
 	ListAllCertificates(ctx context.Context, arg ListAllCertificatesParams) ([]ListAllCertificatesRow, error)
 	ListAllKeys(ctx context.Context) ([]ListAllKeysRow, error)
 	ListAllRevokedCertificates(ctx context.Context, issuerSerialNumber sql.NullString) ([]Certificate, error)
+	ListAuditEvents(ctx context.Context, arg ListAuditEventsParams) ([]AuditEvent, error)
+	ListAuditEventsFiltered(ctx context.Context, arg ListAuditEventsFilteredParams) ([]AuditEvent, error)
+	ListCRLEntries(ctx context.Context, crlID string) ([]CrlEntry, error)
 	ListCRLs(ctx context.Context, arg ListCRLsParams) ([]Crl, error)
+	ListCSRSANs(ctx context.Context, csrID string) ([]CsrSan, error)
 	ListCSRs(ctx context.Context, arg ListCSRsParams) ([]ListCSRsRow, error)
+	ListCertificateSANs(ctx context.Context, certificateID string) ([]CertificateSan, error)
+	ListCertificateTemplates(ctx context.Context) ([]CertificateTemplate, error)
 	ListCertificates(ctx context.Context, arg ListCertificatesParams) ([]ListCertificatesRow, error)
+	ListEveryCRL(ctx context.Context) ([]Crl, error)
 	ListKeys(ctx context.Context, arg ListKeysParams) ([]ListKeysRow, error)
-	ListRevokedCertificates(ctx context.Context, arg ListRevokedCertificatesParams) ([]Certificate, error)
+	ListSettings(ctx context.Context) ([]Setting, error)
+	RejectCSR(ctx context.Context, arg RejectCSRParams) (int64, error)
 	RevokeCertificate(ctx context.Context, arg RevokeCertificateParams) (Certificate, error)
+	SetCertificateRenewal(ctx context.Context, arg SetCertificateRenewalParams) error
 	UpdateCSRStatus(ctx context.Context, arg UpdateCSRStatusParams) (int64, error)
 	UpdateCertificate(ctx context.Context, arg UpdateCertificateParams) (Certificate, error)
+	UpdateCertificateTemplate(ctx context.Context, arg UpdateCertificateTemplateParams) (CertificateTemplate, error)
 	UpdateKeyName(ctx context.Context, arg UpdateKeyNameParams) (Key, error)
+	UpdateKeyStatus(ctx context.Context, arg UpdateKeyStatusParams) (Key, error)
+	UpsertSetting(ctx context.Context, arg UpsertSettingParams) (Setting, error)
 }
 
 var _ Querier = (*Queries)(nil)

@@ -11,6 +11,109 @@ import (
 	"time"
 )
 
+const countAuditEventsFiltered = `-- name: CountAuditEventsFiltered :one
+SELECT COUNT(*) FROM audit_events
+WHERE (CAST(?1 AS TEXT) IS NULL OR event_type = CAST(?1 AS TEXT))
+  AND (CAST(?2 AS TEXT) IS NULL OR entity_type = CAST(?2 AS TEXT))
+  AND (CAST(?3 AS TEXT) IS NULL OR entity_id = CAST(?3 AS TEXT))
+  AND (CAST(?4 AS TEXT) IS NULL OR actor = CAST(?4 AS TEXT))
+  AND (CAST(?5 AS TEXT) IS NULL OR source = CAST(?5 AS TEXT))
+  AND (?6 IS NULL OR occurred_at >= ?6)
+  AND (?7 IS NULL OR occurred_at <= ?7)
+`
+
+type CountAuditEventsFilteredParams struct {
+	EventType  sql.NullString `json:"event_type"`
+	EntityType sql.NullString `json:"entity_type"`
+	EntityID   sql.NullString `json:"entity_id"`
+	Actor      sql.NullString `json:"actor"`
+	Source     sql.NullString `json:"source"`
+	FromTime   interface{}    `json:"from_time"`
+	ToTime     interface{}    `json:"to_time"`
+}
+
+func (q *Queries) CountAuditEventsFiltered(ctx context.Context, arg CountAuditEventsFilteredParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countAuditEventsFiltered,
+		arg.EventType,
+		arg.EntityType,
+		arg.EntityID,
+		arg.Actor,
+		arg.Source,
+		arg.FromTime,
+		arg.ToTime,
+	)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countCRLEntriesByCRL = `-- name: CountCRLEntriesByCRL :many
+SELECT crl_id, COUNT(*) AS entry_count
+FROM crl_entries
+GROUP BY crl_id
+`
+
+type CountCRLEntriesByCRLRow struct {
+	CrlID      string `json:"crl_id"`
+	EntryCount int64  `json:"entry_count"`
+}
+
+func (q *Queries) CountCRLEntriesByCRL(ctx context.Context) ([]CountCRLEntriesByCRLRow, error) {
+	rows, err := q.db.QueryContext(ctx, countCRLEntriesByCRL)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CountCRLEntriesByCRLRow
+	for rows.Next() {
+		var i CountCRLEntriesByCRLRow
+		if err := rows.Scan(&i.CrlID, &i.EntryCount); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const countCRLsByIssuerID = `-- name: CountCRLsByIssuerID :one
+SELECT COUNT(*) FROM crls WHERE issuer_id = ?1
+`
+
+func (q *Queries) CountCRLsByIssuerID(ctx context.Context, issuerID string) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countCRLsByIssuerID, issuerID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countCSRsByCertificateID = `-- name: CountCSRsByCertificateID :one
+SELECT COUNT(*) FROM csrs WHERE certificate_id = ?1
+`
+
+func (q *Queries) CountCSRsByCertificateID(ctx context.Context, certificateID sql.NullString) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countCSRsByCertificateID, certificateID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countCertificatesByIssuerID = `-- name: CountCertificatesByIssuerID :one
+SELECT COUNT(*) FROM certificates WHERE issuer_id = ?1
+`
+
+func (q *Queries) CountCertificatesByIssuerID(ctx context.Context, issuerID sql.NullString) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countCertificatesByIssuerID, issuerID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countCertificatesByIssuerSerialNumber = `-- name: CountCertificatesByIssuerSerialNumber :one
 SELECT COUNT(*) FROM certificates WHERE issuer_serial_number = ?1
 `
@@ -20,6 +123,57 @@ func (q *Queries) CountCertificatesByIssuerSerialNumber(ctx context.Context, iss
 	var count int64
 	err := row.Scan(&count)
 	return count, err
+}
+
+const createAuditEvent = `-- name: CreateAuditEvent :one
+INSERT INTO audit_events (
+    event_type,
+    entity_type,
+    entity_id,
+    actor,
+    source,
+    details
+) VALUES (
+    ?1,
+    ?2,
+    ?3,
+    ?4,
+    ?5,
+    ?6
+)
+RETURNING id, occurred_at, event_type, entity_type, entity_id, actor, source, details
+`
+
+type CreateAuditEventParams struct {
+	EventType  string         `json:"event_type"`
+	EntityType sql.NullString `json:"entity_type"`
+	EntityID   sql.NullString `json:"entity_id"`
+	Actor      sql.NullString `json:"actor"`
+	Source     sql.NullString `json:"source"`
+	Details    sql.NullString `json:"details"`
+}
+
+func (q *Queries) CreateAuditEvent(ctx context.Context, arg CreateAuditEventParams) (AuditEvent, error) {
+	row := q.db.QueryRowContext(ctx, createAuditEvent,
+		arg.EventType,
+		arg.EntityType,
+		arg.EntityID,
+		arg.Actor,
+		arg.Source,
+		arg.Details,
+	)
+	var i AuditEvent
+	err := row.Scan(
+		&i.ID,
+		&i.OccurredAt,
+		&i.EventType,
+		&i.EntityType,
+		&i.EntityID,
+		&i.Actor,
+		&i.Source,
+		&i.Details,
+	)
+	return i, err
 }
 
 const createCRL = `-- name: CreateCRL :one
@@ -73,10 +227,52 @@ func (q *Queries) CreateCRL(ctx context.Context, arg CreateCRLParams) (Crl, erro
 	return i, err
 }
 
+const createCRLEntry = `-- name: CreateCRLEntry :exec
+INSERT INTO crl_entries (
+    crl_id,
+    certificate_id,
+    serial_number,
+    revocation_reason,
+    revocation_time
+) VALUES (
+    ?1,
+    ?2,
+    ?3,
+    ?4,
+    ?5
+)
+`
+
+type CreateCRLEntryParams struct {
+	CrlID            string         `json:"crl_id"`
+	CertificateID    sql.NullString `json:"certificate_id"`
+	SerialNumber     string         `json:"serial_number"`
+	RevocationReason sql.NullInt64  `json:"revocation_reason"`
+	RevocationTime   sql.NullTime   `json:"revocation_time"`
+}
+
+func (q *Queries) CreateCRLEntry(ctx context.Context, arg CreateCRLEntryParams) error {
+	_, err := q.db.ExecContext(ctx, createCRLEntry,
+		arg.CrlID,
+		arg.CertificateID,
+		arg.SerialNumber,
+		arg.RevocationReason,
+		arg.RevocationTime,
+	)
+	return err
+}
+
 const createCSR = `-- name: CreateCSR :one
 INSERT INTO csrs (
     common_name,
     key_id,
+    organization,
+    organizational_unit,
+    locality,
+    province,
+    country,
+    key_algorithm,
+    public_key_fingerprint,
     status,
     csr_pem,
     certificate_id
@@ -85,23 +281,44 @@ INSERT INTO csrs (
     ?2,
     ?3,
     ?4,
-    ?5
+    ?5,
+    ?6,
+    ?7,
+    ?8,
+    ?9,
+    ?10,
+    ?11,
+    ?12
 )
-RETURNING id, common_name, key_id, status, csr_pem, certificate_id, created_at
+RETURNING id, common_name, key_id, organization, organizational_unit, locality, province, country, key_algorithm, public_key_fingerprint, status, csr_pem, certificate_id, reviewed_at, review_reason, created_at
 `
 
 type CreateCSRParams struct {
-	CommonName    string         `json:"common_name"`
-	KeyID         string         `json:"key_id"`
-	Status        string         `json:"status"`
-	CsrPem        string         `json:"csr_pem"`
-	CertificateID sql.NullString `json:"certificate_id"`
+	CommonName           string         `json:"common_name"`
+	KeyID                sql.NullString `json:"key_id"`
+	Organization         sql.NullString `json:"organization"`
+	OrganizationalUnit   sql.NullString `json:"organizational_unit"`
+	Locality             sql.NullString `json:"locality"`
+	Province             sql.NullString `json:"province"`
+	Country              sql.NullString `json:"country"`
+	KeyAlgorithm         sql.NullString `json:"key_algorithm"`
+	PublicKeyFingerprint sql.NullString `json:"public_key_fingerprint"`
+	Status               string         `json:"status"`
+	CsrPem               string         `json:"csr_pem"`
+	CertificateID        sql.NullString `json:"certificate_id"`
 }
 
 func (q *Queries) CreateCSR(ctx context.Context, arg CreateCSRParams) (Csr, error) {
 	row := q.db.QueryRowContext(ctx, createCSR,
 		arg.CommonName,
 		arg.KeyID,
+		arg.Organization,
+		arg.OrganizationalUnit,
+		arg.Locality,
+		arg.Province,
+		arg.Country,
+		arg.KeyAlgorithm,
+		arg.PublicKeyFingerprint,
 		arg.Status,
 		arg.CsrPem,
 		arg.CertificateID,
@@ -111,12 +328,44 @@ func (q *Queries) CreateCSR(ctx context.Context, arg CreateCSRParams) (Csr, erro
 		&i.ID,
 		&i.CommonName,
 		&i.KeyID,
+		&i.Organization,
+		&i.OrganizationalUnit,
+		&i.Locality,
+		&i.Province,
+		&i.Country,
+		&i.KeyAlgorithm,
+		&i.PublicKeyFingerprint,
 		&i.Status,
 		&i.CsrPem,
 		&i.CertificateID,
+		&i.ReviewedAt,
+		&i.ReviewReason,
 		&i.CreatedAt,
 	)
 	return i, err
+}
+
+const createCSRSAN = `-- name: CreateCSRSAN :exec
+INSERT INTO csr_sans (
+    csr_id,
+    kind,
+    value
+) VALUES (
+    ?1,
+    ?2,
+    ?3
+)
+`
+
+type CreateCSRSANParams struct {
+	CsrID string `json:"csr_id"`
+	Kind  string `json:"kind"`
+	Value string `json:"value"`
+}
+
+func (q *Queries) CreateCSRSAN(ctx context.Context, arg CreateCSRSANParams) error {
+	_, err := q.db.ExecContext(ctx, createCSRSAN, arg.CsrID, arg.Kind, arg.Value)
+	return err
 }
 
 const createCertificate = `-- name: CreateCertificate :one
@@ -125,11 +374,30 @@ INSERT INTO certificates (
     common_name,
     type,
     key_id,
+    template_id,
     issuer_serial_number,
+    issuer_id,
+    organization,
+    organizational_unit,
+    locality,
+    province,
+    country,
+    key_algorithm,
+    key_size,
+    curve,
+    signature_algorithm,
+    is_ca,
+    path_length,
+    key_usage,
+    extended_key_usage,
+    renewed_from_id,
+    superseded_by_id,
     skid,
     akid,
     status,
     is_revoked,
+    revocation_reason,
+    revocation_time,
     not_before,
     not_after,
     certificate_pem
@@ -145,21 +413,59 @@ INSERT INTO certificates (
     ?9,
     ?10,
     ?11,
-    ?12
+    ?12,
+    ?13,
+    ?14,
+    ?15,
+    ?16,
+    ?17,
+    ?18,
+    ?19,
+    ?20,
+    ?21,
+    ?22,
+    ?23,
+    ?24,
+    ?25,
+    ?26,
+    ?27,
+    ?28,
+    ?29,
+    ?30,
+    ?31
 )
-RETURNING id, serial_number, common_name, type, key_id, issuer_serial_number, not_before, not_after, skid, akid, is_revoked, revocation_reason, revocation_time, certificate_pem, status, created_at
+RETURNING id, serial_number, common_name, type, key_id, template_id, issuer_serial_number, issuer_id, organization, organizational_unit, locality, province, country, key_algorithm, key_size, curve, signature_algorithm, is_ca, path_length, key_usage, extended_key_usage, renewed_from_id, superseded_by_id, not_before, not_after, skid, akid, is_revoked, revocation_reason, revocation_time, certificate_pem, status, created_at
 `
 
 type CreateCertificateParams struct {
 	SerialNumber       string         `json:"serial_number"`
 	CommonName         string         `json:"common_name"`
 	Type               string         `json:"type"`
-	KeyID              string         `json:"key_id"`
+	KeyID              sql.NullString `json:"key_id"`
+	TemplateID         sql.NullString `json:"template_id"`
 	IssuerSerialNumber sql.NullString `json:"issuer_serial_number"`
+	IssuerID           sql.NullString `json:"issuer_id"`
+	Organization       sql.NullString `json:"organization"`
+	OrganizationalUnit sql.NullString `json:"organizational_unit"`
+	Locality           sql.NullString `json:"locality"`
+	Province           sql.NullString `json:"province"`
+	Country            sql.NullString `json:"country"`
+	KeyAlgorithm       sql.NullString `json:"key_algorithm"`
+	KeySize            sql.NullInt64  `json:"key_size"`
+	Curve              sql.NullString `json:"curve"`
+	SignatureAlgorithm sql.NullString `json:"signature_algorithm"`
+	IsCa               int64          `json:"is_ca"`
+	PathLength         sql.NullInt64  `json:"path_length"`
+	KeyUsage           sql.NullString `json:"key_usage"`
+	ExtendedKeyUsage   sql.NullString `json:"extended_key_usage"`
+	RenewedFromID      sql.NullString `json:"renewed_from_id"`
+	SupersededByID     sql.NullString `json:"superseded_by_id"`
 	Skid               string         `json:"skid"`
 	Akid               string         `json:"akid"`
 	Status             string         `json:"status"`
 	IsRevoked          sql.NullInt64  `json:"is_revoked"`
+	RevocationReason   sql.NullInt64  `json:"revocation_reason"`
+	RevocationTime     sql.NullTime   `json:"revocation_time"`
 	NotBefore          time.Time      `json:"not_before"`
 	NotAfter           time.Time      `json:"not_after"`
 	CertificatePem     string         `json:"certificate_pem"`
@@ -171,11 +477,30 @@ func (q *Queries) CreateCertificate(ctx context.Context, arg CreateCertificatePa
 		arg.CommonName,
 		arg.Type,
 		arg.KeyID,
+		arg.TemplateID,
 		arg.IssuerSerialNumber,
+		arg.IssuerID,
+		arg.Organization,
+		arg.OrganizationalUnit,
+		arg.Locality,
+		arg.Province,
+		arg.Country,
+		arg.KeyAlgorithm,
+		arg.KeySize,
+		arg.Curve,
+		arg.SignatureAlgorithm,
+		arg.IsCa,
+		arg.PathLength,
+		arg.KeyUsage,
+		arg.ExtendedKeyUsage,
+		arg.RenewedFromID,
+		arg.SupersededByID,
 		arg.Skid,
 		arg.Akid,
 		arg.Status,
 		arg.IsRevoked,
+		arg.RevocationReason,
+		arg.RevocationTime,
 		arg.NotBefore,
 		arg.NotAfter,
 		arg.CertificatePem,
@@ -187,7 +512,24 @@ func (q *Queries) CreateCertificate(ctx context.Context, arg CreateCertificatePa
 		&i.CommonName,
 		&i.Type,
 		&i.KeyID,
+		&i.TemplateID,
 		&i.IssuerSerialNumber,
+		&i.IssuerID,
+		&i.Organization,
+		&i.OrganizationalUnit,
+		&i.Locality,
+		&i.Province,
+		&i.Country,
+		&i.KeyAlgorithm,
+		&i.KeySize,
+		&i.Curve,
+		&i.SignatureAlgorithm,
+		&i.IsCa,
+		&i.PathLength,
+		&i.KeyUsage,
+		&i.ExtendedKeyUsage,
+		&i.RenewedFromID,
+		&i.SupersededByID,
 		&i.NotBefore,
 		&i.NotAfter,
 		&i.Skid,
@@ -198,6 +540,96 @@ func (q *Queries) CreateCertificate(ctx context.Context, arg CreateCertificatePa
 		&i.CertificatePem,
 		&i.Status,
 		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const createCertificateSAN = `-- name: CreateCertificateSAN :exec
+INSERT INTO certificate_sans (
+    certificate_id,
+    kind,
+    value
+) VALUES (
+    ?1,
+    ?2,
+    ?3
+)
+`
+
+type CreateCertificateSANParams struct {
+	CertificateID string `json:"certificate_id"`
+	Kind          string `json:"kind"`
+	Value         string `json:"value"`
+}
+
+func (q *Queries) CreateCertificateSAN(ctx context.Context, arg CreateCertificateSANParams) error {
+	_, err := q.db.ExecContext(ctx, createCertificateSAN, arg.CertificateID, arg.Kind, arg.Value)
+	return err
+}
+
+const createCertificateTemplate = `-- name: CreateCertificateTemplate :one
+INSERT INTO certificate_templates (
+    name,
+    description,
+    cert_type,
+    key_algorithm,
+    key_usage,
+    extended_key_usage,
+    validity_hours,
+    path_length,
+    is_ca
+) VALUES (
+    ?1,
+    ?2,
+    ?3,
+    ?4,
+    ?5,
+    ?6,
+    ?7,
+    ?8,
+    ?9
+)
+RETURNING id, name, description, cert_type, key_algorithm, key_usage, extended_key_usage, validity_hours, path_length, is_ca, created_at, updated_at
+`
+
+type CreateCertificateTemplateParams struct {
+	Name             string         `json:"name"`
+	Description      sql.NullString `json:"description"`
+	CertType         string         `json:"cert_type"`
+	KeyAlgorithm     string         `json:"key_algorithm"`
+	KeyUsage         sql.NullString `json:"key_usage"`
+	ExtendedKeyUsage sql.NullString `json:"extended_key_usage"`
+	ValidityHours    int64          `json:"validity_hours"`
+	PathLength       sql.NullInt64  `json:"path_length"`
+	IsCa             int64          `json:"is_ca"`
+}
+
+func (q *Queries) CreateCertificateTemplate(ctx context.Context, arg CreateCertificateTemplateParams) (CertificateTemplate, error) {
+	row := q.db.QueryRowContext(ctx, createCertificateTemplate,
+		arg.Name,
+		arg.Description,
+		arg.CertType,
+		arg.KeyAlgorithm,
+		arg.KeyUsage,
+		arg.ExtendedKeyUsage,
+		arg.ValidityHours,
+		arg.PathLength,
+		arg.IsCa,
+	)
+	var i CertificateTemplate
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Description,
+		&i.CertType,
+		&i.KeyAlgorithm,
+		&i.KeyUsage,
+		&i.ExtendedKeyUsage,
+		&i.ValidityHours,
+		&i.PathLength,
+		&i.IsCa,
+		&i.CreatedAt,
+		&i.UpdatedAt,
 	)
 	return i, err
 }
@@ -214,7 +646,7 @@ INSERT INTO keys (
     ?3,
     ?4
 )
-RETURNING id, name, algorithm, private_key_pem, public_key_pem, created_at
+RETURNING id, name, algorithm, private_key_pem, public_key_pem, key_type, key_size, curve, public_key_fingerprint, status, status_changed_at, created_at
 `
 
 type CreateKeyPairParams struct {
@@ -238,9 +670,111 @@ func (q *Queries) CreateKeyPair(ctx context.Context, arg CreateKeyPairParams) (K
 		&i.Algorithm,
 		&i.PrivateKeyPem,
 		&i.PublicKeyPem,
+		&i.KeyType,
+		&i.KeySize,
+		&i.Curve,
+		&i.PublicKeyFingerprint,
+		&i.Status,
+		&i.StatusChangedAt,
 		&i.CreatedAt,
 	)
 	return i, err
+}
+
+const createKeyPairWithMetadata = `-- name: CreateKeyPairWithMetadata :one
+INSERT INTO keys (
+    name,
+    algorithm,
+    private_key_pem,
+    public_key_pem,
+    key_type,
+    key_size,
+    curve,
+    public_key_fingerprint,
+    status,
+    status_changed_at
+) VALUES (
+    ?1,
+    ?2,
+    ?3,
+    ?4,
+    ?5,
+    ?6,
+    ?7,
+    ?8,
+    'ACTIVE',
+    CURRENT_TIMESTAMP
+)
+RETURNING id, name, algorithm, private_key_pem, public_key_pem, key_type, key_size, curve, public_key_fingerprint, status, status_changed_at, created_at
+`
+
+type CreateKeyPairWithMetadataParams struct {
+	Name                 string         `json:"name"`
+	Algorithm            string         `json:"algorithm"`
+	PrivateKeyPem        string         `json:"private_key_pem"`
+	PublicKeyPem         string         `json:"public_key_pem"`
+	KeyType              sql.NullString `json:"key_type"`
+	KeySize              sql.NullInt64  `json:"key_size"`
+	Curve                sql.NullString `json:"curve"`
+	PublicKeyFingerprint sql.NullString `json:"public_key_fingerprint"`
+}
+
+func (q *Queries) CreateKeyPairWithMetadata(ctx context.Context, arg CreateKeyPairWithMetadataParams) (Key, error) {
+	row := q.db.QueryRowContext(ctx, createKeyPairWithMetadata,
+		arg.Name,
+		arg.Algorithm,
+		arg.PrivateKeyPem,
+		arg.PublicKeyPem,
+		arg.KeyType,
+		arg.KeySize,
+		arg.Curve,
+		arg.PublicKeyFingerprint,
+	)
+	var i Key
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Algorithm,
+		&i.PrivateKeyPem,
+		&i.PublicKeyPem,
+		&i.KeyType,
+		&i.KeySize,
+		&i.Curve,
+		&i.PublicKeyFingerprint,
+		&i.Status,
+		&i.StatusChangedAt,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const deleteAuditEventsKeepLatest = `-- name: DeleteAuditEventsKeepLatest :execrows
+DELETE FROM audit_events
+WHERE id NOT IN (
+    SELECT id FROM audit_events
+    ORDER BY occurred_at DESC, rowid DESC
+    LIMIT ?1
+)
+`
+
+func (q *Queries) DeleteAuditEventsKeepLatest(ctx context.Context, keep int64) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteAuditEventsKeepLatest, keep)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const deleteAuditEventsOlderThan = `-- name: DeleteAuditEventsOlderThan :execrows
+DELETE FROM audit_events WHERE occurred_at < ?1
+`
+
+func (q *Queries) DeleteAuditEventsOlderThan(ctx context.Context, cutoff time.Time) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteAuditEventsOlderThan, cutoff)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const deleteCertificateByID = `-- name: DeleteCertificateByID :exec
@@ -253,6 +787,15 @@ func (q *Queries) DeleteCertificateByID(ctx context.Context, id string) error {
 	return err
 }
 
+const deleteCertificateTemplateByID = `-- name: DeleteCertificateTemplateByID :exec
+DELETE FROM certificate_templates WHERE id = ?1
+`
+
+func (q *Queries) DeleteCertificateTemplateByID(ctx context.Context, id string) error {
+	_, err := q.db.ExecContext(ctx, deleteCertificateTemplateByID, id)
+	return err
+}
+
 const deleteKeyByID = `-- name: DeleteKeyByID :exec
 DELETE FROM keys
 WHERE id = ?1
@@ -260,6 +803,15 @@ WHERE id = ?1
 
 func (q *Queries) DeleteKeyByID(ctx context.Context, id string) error {
 	_, err := q.db.ExecContext(ctx, deleteKeyByID, id)
+	return err
+}
+
+const deleteSetting = `-- name: DeleteSetting :exec
+DELETE FROM settings WHERE key = ?1
+`
+
+func (q *Queries) DeleteSetting(ctx context.Context, key string) error {
+	_, err := q.db.ExecContext(ctx, deleteSetting, key)
 	return err
 }
 
@@ -284,7 +836,7 @@ func (q *Queries) GetCRLByID(ctx context.Context, id string) (Crl, error) {
 }
 
 const getCSRByID = `-- name: GetCSRByID :one
-SELECT id, common_name, key_id, status, csr_pem, certificate_id, created_at FROM csrs WHERE id = ?1
+SELECT id, common_name, key_id, organization, organizational_unit, locality, province, country, key_algorithm, public_key_fingerprint, status, csr_pem, certificate_id, reviewed_at, review_reason, created_at FROM csrs WHERE id = ?1
 `
 
 func (q *Queries) GetCSRByID(ctx context.Context, id string) (Csr, error) {
@@ -294,44 +846,25 @@ func (q *Queries) GetCSRByID(ctx context.Context, id string) (Csr, error) {
 		&i.ID,
 		&i.CommonName,
 		&i.KeyID,
+		&i.Organization,
+		&i.OrganizationalUnit,
+		&i.Locality,
+		&i.Province,
+		&i.Country,
+		&i.KeyAlgorithm,
+		&i.PublicKeyFingerprint,
 		&i.Status,
 		&i.CsrPem,
 		&i.CertificateID,
-		&i.CreatedAt,
-	)
-	return i, err
-}
-
-const getCertificateByCN = `-- name: GetCertificateByCN :one
-SELECT id, serial_number, common_name, type, key_id, issuer_serial_number, not_before, not_after, skid, akid, is_revoked, revocation_reason, revocation_time, certificate_pem, status, created_at FROM certificates WHERE common_name = ?1
-`
-
-func (q *Queries) GetCertificateByCN(ctx context.Context, commonName string) (Certificate, error) {
-	row := q.db.QueryRowContext(ctx, getCertificateByCN, commonName)
-	var i Certificate
-	err := row.Scan(
-		&i.ID,
-		&i.SerialNumber,
-		&i.CommonName,
-		&i.Type,
-		&i.KeyID,
-		&i.IssuerSerialNumber,
-		&i.NotBefore,
-		&i.NotAfter,
-		&i.Skid,
-		&i.Akid,
-		&i.IsRevoked,
-		&i.RevocationReason,
-		&i.RevocationTime,
-		&i.CertificatePem,
-		&i.Status,
+		&i.ReviewedAt,
+		&i.ReviewReason,
 		&i.CreatedAt,
 	)
 	return i, err
 }
 
 const getCertificateByID = `-- name: GetCertificateByID :one
-SELECT id, serial_number, common_name, type, key_id, issuer_serial_number, not_before, not_after, skid, akid, is_revoked, revocation_reason, revocation_time, certificate_pem, status, created_at FROM certificates WHERE id = ?1
+SELECT id, serial_number, common_name, type, key_id, template_id, issuer_serial_number, issuer_id, organization, organizational_unit, locality, province, country, key_algorithm, key_size, curve, signature_algorithm, is_ca, path_length, key_usage, extended_key_usage, renewed_from_id, superseded_by_id, not_before, not_after, skid, akid, is_revoked, revocation_reason, revocation_time, certificate_pem, status, created_at FROM certificates WHERE id = ?1
 `
 
 func (q *Queries) GetCertificateByID(ctx context.Context, id string) (Certificate, error) {
@@ -343,35 +876,24 @@ func (q *Queries) GetCertificateByID(ctx context.Context, id string) (Certificat
 		&i.CommonName,
 		&i.Type,
 		&i.KeyID,
+		&i.TemplateID,
 		&i.IssuerSerialNumber,
-		&i.NotBefore,
-		&i.NotAfter,
-		&i.Skid,
-		&i.Akid,
-		&i.IsRevoked,
-		&i.RevocationReason,
-		&i.RevocationTime,
-		&i.CertificatePem,
-		&i.Status,
-		&i.CreatedAt,
-	)
-	return i, err
-}
-
-const getCertificateBySKID = `-- name: GetCertificateBySKID :one
-SELECT id, serial_number, common_name, type, key_id, issuer_serial_number, not_before, not_after, skid, akid, is_revoked, revocation_reason, revocation_time, certificate_pem, status, created_at FROM certificates WHERE skid = ?1
-`
-
-func (q *Queries) GetCertificateBySKID(ctx context.Context, skid string) (Certificate, error) {
-	row := q.db.QueryRowContext(ctx, getCertificateBySKID, skid)
-	var i Certificate
-	err := row.Scan(
-		&i.ID,
-		&i.SerialNumber,
-		&i.CommonName,
-		&i.Type,
-		&i.KeyID,
-		&i.IssuerSerialNumber,
+		&i.IssuerID,
+		&i.Organization,
+		&i.OrganizationalUnit,
+		&i.Locality,
+		&i.Province,
+		&i.Country,
+		&i.KeyAlgorithm,
+		&i.KeySize,
+		&i.Curve,
+		&i.SignatureAlgorithm,
+		&i.IsCa,
+		&i.PathLength,
+		&i.KeyUsage,
+		&i.ExtendedKeyUsage,
+		&i.RenewedFromID,
+		&i.SupersededByID,
 		&i.NotBefore,
 		&i.NotAfter,
 		&i.Skid,
@@ -387,7 +909,7 @@ func (q *Queries) GetCertificateBySKID(ctx context.Context, skid string) (Certif
 }
 
 const getCertificateBySN = `-- name: GetCertificateBySN :one
-SELECT id, serial_number, common_name, type, key_id, issuer_serial_number, not_before, not_after, skid, akid, is_revoked, revocation_reason, revocation_time, certificate_pem, status, created_at FROM certificates WHERE serial_number = ?1
+SELECT id, serial_number, common_name, type, key_id, template_id, issuer_serial_number, issuer_id, organization, organizational_unit, locality, province, country, key_algorithm, key_size, curve, signature_algorithm, is_ca, path_length, key_usage, extended_key_usage, renewed_from_id, superseded_by_id, not_before, not_after, skid, akid, is_revoked, revocation_reason, revocation_time, certificate_pem, status, created_at FROM certificates WHERE serial_number = ?1
 `
 
 func (q *Queries) GetCertificateBySN(ctx context.Context, serialNumber string) (Certificate, error) {
@@ -399,7 +921,24 @@ func (q *Queries) GetCertificateBySN(ctx context.Context, serialNumber string) (
 		&i.CommonName,
 		&i.Type,
 		&i.KeyID,
+		&i.TemplateID,
 		&i.IssuerSerialNumber,
+		&i.IssuerID,
+		&i.Organization,
+		&i.OrganizationalUnit,
+		&i.Locality,
+		&i.Province,
+		&i.Country,
+		&i.KeyAlgorithm,
+		&i.KeySize,
+		&i.Curve,
+		&i.SignatureAlgorithm,
+		&i.IsCa,
+		&i.PathLength,
+		&i.KeyUsage,
+		&i.ExtendedKeyUsage,
+		&i.RenewedFromID,
+		&i.SupersededByID,
 		&i.NotBefore,
 		&i.NotAfter,
 		&i.Skid,
@@ -425,8 +964,93 @@ func (q *Queries) GetCertificateSerialNumberByID(ctx context.Context, id string)
 	return serial_number, err
 }
 
+const getCertificateTemplateByID = `-- name: GetCertificateTemplateByID :one
+SELECT id, name, description, cert_type, key_algorithm, key_usage, extended_key_usage, validity_hours, path_length, is_ca, created_at, updated_at FROM certificate_templates WHERE id = ?1
+`
+
+func (q *Queries) GetCertificateTemplateByID(ctx context.Context, id string) (CertificateTemplate, error) {
+	row := q.db.QueryRowContext(ctx, getCertificateTemplateByID, id)
+	var i CertificateTemplate
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Description,
+		&i.CertType,
+		&i.KeyAlgorithm,
+		&i.KeyUsage,
+		&i.ExtendedKeyUsage,
+		&i.ValidityHours,
+		&i.PathLength,
+		&i.IsCa,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const getCertificatesBySKID = `-- name: GetCertificatesBySKID :many
+SELECT id, serial_number, common_name, type, key_id, template_id, issuer_serial_number, issuer_id, organization, organizational_unit, locality, province, country, key_algorithm, key_size, curve, signature_algorithm, is_ca, path_length, key_usage, extended_key_usage, renewed_from_id, superseded_by_id, not_before, not_after, skid, akid, is_revoked, revocation_reason, revocation_time, certificate_pem, status, created_at FROM certificates WHERE skid = ?1 ORDER BY rowid ASC
+`
+
+func (q *Queries) GetCertificatesBySKID(ctx context.Context, skid string) ([]Certificate, error) {
+	rows, err := q.db.QueryContext(ctx, getCertificatesBySKID, skid)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Certificate
+	for rows.Next() {
+		var i Certificate
+		if err := rows.Scan(
+			&i.ID,
+			&i.SerialNumber,
+			&i.CommonName,
+			&i.Type,
+			&i.KeyID,
+			&i.TemplateID,
+			&i.IssuerSerialNumber,
+			&i.IssuerID,
+			&i.Organization,
+			&i.OrganizationalUnit,
+			&i.Locality,
+			&i.Province,
+			&i.Country,
+			&i.KeyAlgorithm,
+			&i.KeySize,
+			&i.Curve,
+			&i.SignatureAlgorithm,
+			&i.IsCa,
+			&i.PathLength,
+			&i.KeyUsage,
+			&i.ExtendedKeyUsage,
+			&i.RenewedFromID,
+			&i.SupersededByID,
+			&i.NotBefore,
+			&i.NotAfter,
+			&i.Skid,
+			&i.Akid,
+			&i.IsRevoked,
+			&i.RevocationReason,
+			&i.RevocationTime,
+			&i.CertificatePem,
+			&i.Status,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getKeyByID = `-- name: GetKeyByID :one
-SELECT id, name, algorithm, private_key_pem, public_key_pem, created_at FROM keys WHERE id = ?1
+SELECT id, name, algorithm, private_key_pem, public_key_pem, key_type, key_size, curve, public_key_fingerprint, status, status_changed_at, created_at FROM keys WHERE id = ?1
 `
 
 func (q *Queries) GetKeyByID(ctx context.Context, id string) (Key, error) {
@@ -438,13 +1062,19 @@ func (q *Queries) GetKeyByID(ctx context.Context, id string) (Key, error) {
 		&i.Algorithm,
 		&i.PrivateKeyPem,
 		&i.PublicKeyPem,
+		&i.KeyType,
+		&i.KeySize,
+		&i.Curve,
+		&i.PublicKeyFingerprint,
+		&i.Status,
+		&i.StatusChangedAt,
 		&i.CreatedAt,
 	)
 	return i, err
 }
 
 const getKeyByName = `-- name: GetKeyByName :one
-SELECT id, name, algorithm, private_key_pem, public_key_pem, created_at FROM keys WHERE name = ?1
+SELECT id, name, algorithm, private_key_pem, public_key_pem, key_type, key_size, curve, public_key_fingerprint, status, status_changed_at, created_at FROM keys WHERE name = ?1
 `
 
 func (q *Queries) GetKeyByName(ctx context.Context, name string) (Key, error) {
@@ -456,6 +1086,12 @@ func (q *Queries) GetKeyByName(ctx context.Context, name string) (Key, error) {
 		&i.Algorithm,
 		&i.PrivateKeyPem,
 		&i.PublicKeyPem,
+		&i.KeyType,
+		&i.KeySize,
+		&i.Curve,
+		&i.PublicKeyFingerprint,
+		&i.Status,
+		&i.StatusChangedAt,
 		&i.CreatedAt,
 	)
 	return i, err
@@ -498,6 +1134,53 @@ func (q *Queries) GetLatestCRL(ctx context.Context, issuerID string) (GetLatestC
 	return i, err
 }
 
+const getSetting = `-- name: GetSetting :one
+SELECT "key", value, updated_at FROM settings WHERE key = ?1
+`
+
+func (q *Queries) GetSetting(ctx context.Context, key string) (Setting, error) {
+	row := q.db.QueryRowContext(ctx, getSetting, key)
+	var i Setting
+	err := row.Scan(&i.Key, &i.Value, &i.UpdatedAt)
+	return i, err
+}
+
+const listAllAuditEvents = `-- name: ListAllAuditEvents :many
+SELECT id, occurred_at, event_type, entity_type, entity_id, actor, source, details FROM audit_events ORDER BY occurred_at DESC, rowid DESC
+`
+
+func (q *Queries) ListAllAuditEvents(ctx context.Context) ([]AuditEvent, error) {
+	rows, err := q.db.QueryContext(ctx, listAllAuditEvents)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AuditEvent
+	for rows.Next() {
+		var i AuditEvent
+		if err := rows.Scan(
+			&i.ID,
+			&i.OccurredAt,
+			&i.EventType,
+			&i.EntityType,
+			&i.EntityID,
+			&i.Actor,
+			&i.Source,
+			&i.Details,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listAllCRLs = `-- name: ListAllCRLs :many
 SELECT id, name, crl_number, issuer_id, this_update, next_update, crl_pem, created_at FROM crls
 WHERE issuer_id = ?1
@@ -536,24 +1219,78 @@ func (q *Queries) ListAllCRLs(ctx context.Context, issuerID string) ([]Crl, erro
 	return items, nil
 }
 
+const listAllCRLsEveryIssuer = `-- name: ListAllCRLsEveryIssuer :many
+SELECT id, name, crl_number, issuer_id, this_update, next_update, crl_pem, created_at FROM crls
+ORDER BY rowid ASC
+LIMIT ?2
+OFFSET ?1
+`
+
+type ListAllCRLsEveryIssuerParams struct {
+	Offset int64 `json:"offset"`
+	Limit  int64 `json:"limit"`
+}
+
+func (q *Queries) ListAllCRLsEveryIssuer(ctx context.Context, arg ListAllCRLsEveryIssuerParams) ([]Crl, error) {
+	rows, err := q.db.QueryContext(ctx, listAllCRLsEveryIssuer, arg.Offset, arg.Limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Crl
+	for rows.Next() {
+		var i Crl
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.CrlNumber,
+			&i.IssuerID,
+			&i.ThisUpdate,
+			&i.NextUpdate,
+			&i.CrlPem,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listAllCSRs = `-- name: ListAllCSRs :many
-SELECT id, common_name, key_id, status, csr_pem, certificate_id
+SELECT id, common_name, key_id, key_algorithm, status, csr_pem, certificate_id, reviewed_at, created_at
 FROM csrs
 WHERE (CAST(?1 AS TEXT) IS NULL OR status = CAST(?1 AS TEXT))
+    AND (CAST(?2 AS TEXT) IS NULL
+        OR common_name LIKE '%' || CAST(?2 AS TEXT) || '%')
 ORDER BY rowid ASC
 `
+
+type ListAllCSRsParams struct {
+	Status sql.NullString `json:"status"`
+	Search sql.NullString `json:"search"`
+}
 
 type ListAllCSRsRow struct {
 	ID            string         `json:"id"`
 	CommonName    string         `json:"common_name"`
-	KeyID         string         `json:"key_id"`
+	KeyID         sql.NullString `json:"key_id"`
+	KeyAlgorithm  sql.NullString `json:"key_algorithm"`
 	Status        string         `json:"status"`
 	CsrPem        string         `json:"csr_pem"`
 	CertificateID sql.NullString `json:"certificate_id"`
+	ReviewedAt    sql.NullTime   `json:"reviewed_at"`
+	CreatedAt     time.Time      `json:"created_at"`
 }
 
-func (q *Queries) ListAllCSRs(ctx context.Context, status sql.NullString) ([]ListAllCSRsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listAllCSRs, status)
+func (q *Queries) ListAllCSRs(ctx context.Context, arg ListAllCSRsParams) ([]ListAllCSRsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listAllCSRs, arg.Status, arg.Search)
 	if err != nil {
 		return nil, err
 	}
@@ -565,9 +1302,12 @@ func (q *Queries) ListAllCSRs(ctx context.Context, status sql.NullString) ([]Lis
 			&i.ID,
 			&i.CommonName,
 			&i.KeyID,
+			&i.KeyAlgorithm,
 			&i.Status,
 			&i.CsrPem,
 			&i.CertificateID,
+			&i.ReviewedAt,
+			&i.CreatedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -589,7 +1329,7 @@ SELECT id, serial_number, common_name, type,
         WHEN not_after < CURRENT_TIMESTAMP THEN 'EXPIRED'
         ELSE 'ACTIVE'
     END AS status,
-    not_after, is_revoked, skid, akid, created_at
+    not_after, is_revoked, skid, akid, issuer_id, key_id, key_algorithm, created_at
 FROM certificates
 WHERE
     (CAST(?1 AS TEXT) IS NULL OR (CASE
@@ -598,29 +1338,41 @@ WHERE
         ELSE 'ACTIVE'
     END) = CAST(?1 AS TEXT))
     AND (CAST(?2 AS TEXT) IS NULL OR type = CAST(?2 AS TEXT))
+    AND (CAST(?3 AS TEXT) IS NULL
+        OR common_name LIKE '%' || CAST(?3 AS TEXT) || '%'
+        OR serial_number LIKE '%' || CAST(?3 AS TEXT) || '%'
+        OR EXISTS (
+            SELECT 1 FROM certificate_sans s
+            WHERE s.certificate_id = certificates.id
+              AND s.value LIKE '%' || CAST(?3 AS TEXT) || '%'
+        ))
 ORDER BY rowid ASC
 `
 
 type ListAllCertificatesParams struct {
 	Status sql.NullString `json:"status"`
 	Type   sql.NullString `json:"type"`
+	Search sql.NullString `json:"search"`
 }
 
 type ListAllCertificatesRow struct {
-	ID           string        `json:"id"`
-	SerialNumber string        `json:"serial_number"`
-	CommonName   string        `json:"common_name"`
-	Type         string        `json:"type"`
-	Status       string        `json:"status"`
-	NotAfter     time.Time     `json:"not_after"`
-	IsRevoked    sql.NullInt64 `json:"is_revoked"`
-	Skid         string        `json:"skid"`
-	Akid         string        `json:"akid"`
-	CreatedAt    sql.NullTime  `json:"created_at"`
+	ID           string         `json:"id"`
+	SerialNumber string         `json:"serial_number"`
+	CommonName   string         `json:"common_name"`
+	Type         string         `json:"type"`
+	Status       string         `json:"status"`
+	NotAfter     time.Time      `json:"not_after"`
+	IsRevoked    sql.NullInt64  `json:"is_revoked"`
+	Skid         string         `json:"skid"`
+	Akid         string         `json:"akid"`
+	IssuerID     sql.NullString `json:"issuer_id"`
+	KeyID        sql.NullString `json:"key_id"`
+	KeyAlgorithm sql.NullString `json:"key_algorithm"`
+	CreatedAt    time.Time      `json:"created_at"`
 }
 
 func (q *Queries) ListAllCertificates(ctx context.Context, arg ListAllCertificatesParams) ([]ListAllCertificatesRow, error) {
-	rows, err := q.db.QueryContext(ctx, listAllCertificates, arg.Status, arg.Type)
+	rows, err := q.db.QueryContext(ctx, listAllCertificates, arg.Status, arg.Type, arg.Search)
 	if err != nil {
 		return nil, err
 	}
@@ -638,6 +1390,9 @@ func (q *Queries) ListAllCertificates(ctx context.Context, arg ListAllCertificat
 			&i.IsRevoked,
 			&i.Skid,
 			&i.Akid,
+			&i.IssuerID,
+			&i.KeyID,
+			&i.KeyAlgorithm,
 			&i.CreatedAt,
 		); err != nil {
 			return nil, err
@@ -654,16 +1409,22 @@ func (q *Queries) ListAllCertificates(ctx context.Context, arg ListAllCertificat
 }
 
 const listAllKeys = `-- name: ListAllKeys :many
-SELECT id, name, algorithm, created_at
+SELECT id, name, algorithm, key_type, key_size, curve, public_key_fingerprint, status, status_changed_at, created_at
 FROM keys
 ORDER BY rowid ASC
 `
 
 type ListAllKeysRow struct {
-	ID        string       `json:"id"`
-	Name      string       `json:"name"`
-	Algorithm string       `json:"algorithm"`
-	CreatedAt sql.NullTime `json:"created_at"`
+	ID                   string         `json:"id"`
+	Name                 string         `json:"name"`
+	Algorithm            string         `json:"algorithm"`
+	KeyType              sql.NullString `json:"key_type"`
+	KeySize              sql.NullInt64  `json:"key_size"`
+	Curve                sql.NullString `json:"curve"`
+	PublicKeyFingerprint sql.NullString `json:"public_key_fingerprint"`
+	Status               string         `json:"status"`
+	StatusChangedAt      sql.NullTime   `json:"status_changed_at"`
+	CreatedAt            time.Time      `json:"created_at"`
 }
 
 func (q *Queries) ListAllKeys(ctx context.Context) ([]ListAllKeysRow, error) {
@@ -679,6 +1440,12 @@ func (q *Queries) ListAllKeys(ctx context.Context) ([]ListAllKeysRow, error) {
 			&i.ID,
 			&i.Name,
 			&i.Algorithm,
+			&i.KeyType,
+			&i.KeySize,
+			&i.Curve,
+			&i.PublicKeyFingerprint,
+			&i.Status,
+			&i.StatusChangedAt,
 			&i.CreatedAt,
 		); err != nil {
 			return nil, err
@@ -695,7 +1462,7 @@ func (q *Queries) ListAllKeys(ctx context.Context) ([]ListAllKeysRow, error) {
 }
 
 const listAllRevokedCertificates = `-- name: ListAllRevokedCertificates :many
-SELECT id, serial_number, common_name, type, key_id, issuer_serial_number, not_before, not_after, skid, akid, is_revoked, revocation_reason, revocation_time, certificate_pem, status, created_at FROM certificates
+SELECT id, serial_number, common_name, type, key_id, template_id, issuer_serial_number, issuer_id, organization, organizational_unit, locality, province, country, key_algorithm, key_size, curve, signature_algorithm, is_ca, path_length, key_usage, extended_key_usage, renewed_from_id, superseded_by_id, not_before, not_after, skid, akid, is_revoked, revocation_reason, revocation_time, certificate_pem, status, created_at FROM certificates
 WHERE
     issuer_serial_number = ?1
     AND is_revoked = 1
@@ -717,7 +1484,24 @@ func (q *Queries) ListAllRevokedCertificates(ctx context.Context, issuerSerialNu
 			&i.CommonName,
 			&i.Type,
 			&i.KeyID,
+			&i.TemplateID,
 			&i.IssuerSerialNumber,
+			&i.IssuerID,
+			&i.Organization,
+			&i.OrganizationalUnit,
+			&i.Locality,
+			&i.Province,
+			&i.Country,
+			&i.KeyAlgorithm,
+			&i.KeySize,
+			&i.Curve,
+			&i.SignatureAlgorithm,
+			&i.IsCa,
+			&i.PathLength,
+			&i.KeyUsage,
+			&i.ExtendedKeyUsage,
+			&i.RenewedFromID,
+			&i.SupersededByID,
 			&i.NotBefore,
 			&i.NotAfter,
 			&i.Skid,
@@ -728,6 +1512,154 @@ func (q *Queries) ListAllRevokedCertificates(ctx context.Context, issuerSerialNu
 			&i.CertificatePem,
 			&i.Status,
 			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listAuditEvents = `-- name: ListAuditEvents :many
+SELECT id, occurred_at, event_type, entity_type, entity_id, actor, source, details FROM audit_events
+ORDER BY occurred_at DESC, rowid DESC
+LIMIT ?2
+OFFSET ?1
+`
+
+type ListAuditEventsParams struct {
+	Offset int64 `json:"offset"`
+	Limit  int64 `json:"limit"`
+}
+
+func (q *Queries) ListAuditEvents(ctx context.Context, arg ListAuditEventsParams) ([]AuditEvent, error) {
+	rows, err := q.db.QueryContext(ctx, listAuditEvents, arg.Offset, arg.Limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AuditEvent
+	for rows.Next() {
+		var i AuditEvent
+		if err := rows.Scan(
+			&i.ID,
+			&i.OccurredAt,
+			&i.EventType,
+			&i.EntityType,
+			&i.EntityID,
+			&i.Actor,
+			&i.Source,
+			&i.Details,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listAuditEventsFiltered = `-- name: ListAuditEventsFiltered :many
+SELECT id, occurred_at, event_type, entity_type, entity_id, actor, source, details FROM audit_events
+WHERE (CAST(?1 AS TEXT) IS NULL OR event_type = CAST(?1 AS TEXT))
+  AND (CAST(?2 AS TEXT) IS NULL OR entity_type = CAST(?2 AS TEXT))
+  AND (CAST(?3 AS TEXT) IS NULL OR entity_id = CAST(?3 AS TEXT))
+  AND (CAST(?4 AS TEXT) IS NULL OR actor = CAST(?4 AS TEXT))
+  AND (CAST(?5 AS TEXT) IS NULL OR source = CAST(?5 AS TEXT))
+  AND (?6 IS NULL OR occurred_at >= ?6)
+  AND (?7 IS NULL OR occurred_at <= ?7)
+ORDER BY occurred_at DESC, rowid DESC
+LIMIT ?9
+OFFSET ?8
+`
+
+type ListAuditEventsFilteredParams struct {
+	EventType  sql.NullString `json:"event_type"`
+	EntityType sql.NullString `json:"entity_type"`
+	EntityID   sql.NullString `json:"entity_id"`
+	Actor      sql.NullString `json:"actor"`
+	Source     sql.NullString `json:"source"`
+	FromTime   interface{}    `json:"from_time"`
+	ToTime     interface{}    `json:"to_time"`
+	Offset     int64          `json:"offset"`
+	Limit      int64          `json:"limit"`
+}
+
+func (q *Queries) ListAuditEventsFiltered(ctx context.Context, arg ListAuditEventsFilteredParams) ([]AuditEvent, error) {
+	rows, err := q.db.QueryContext(ctx, listAuditEventsFiltered,
+		arg.EventType,
+		arg.EntityType,
+		arg.EntityID,
+		arg.Actor,
+		arg.Source,
+		arg.FromTime,
+		arg.ToTime,
+		arg.Offset,
+		arg.Limit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AuditEvent
+	for rows.Next() {
+		var i AuditEvent
+		if err := rows.Scan(
+			&i.ID,
+			&i.OccurredAt,
+			&i.EventType,
+			&i.EntityType,
+			&i.EntityID,
+			&i.Actor,
+			&i.Source,
+			&i.Details,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listCRLEntries = `-- name: ListCRLEntries :many
+SELECT crl_id, certificate_id, serial_number, revocation_reason, revocation_time
+FROM crl_entries
+WHERE crl_id = ?1
+ORDER BY serial_number ASC
+`
+
+func (q *Queries) ListCRLEntries(ctx context.Context, crlID string) ([]CrlEntry, error) {
+	rows, err := q.db.QueryContext(ctx, listCRLEntries, crlID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CrlEntry
+	for rows.Next() {
+		var i CrlEntry
+		if err := rows.Scan(
+			&i.CrlID,
+			&i.CertificateID,
+			&i.SerialNumber,
+			&i.RevocationReason,
+			&i.RevocationTime,
 		); err != nil {
 			return nil, err
 		}
@@ -788,17 +1720,50 @@ func (q *Queries) ListCRLs(ctx context.Context, arg ListCRLsParams) ([]Crl, erro
 	return items, nil
 }
 
+const listCSRSANs = `-- name: ListCSRSANs :many
+SELECT csr_id, kind, value
+FROM csr_sans
+WHERE csr_id = ?1
+ORDER BY kind ASC, value ASC
+`
+
+func (q *Queries) ListCSRSANs(ctx context.Context, csrID string) ([]CsrSan, error) {
+	rows, err := q.db.QueryContext(ctx, listCSRSANs, csrID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CsrSan
+	for rows.Next() {
+		var i CsrSan
+		if err := rows.Scan(&i.CsrID, &i.Kind, &i.Value); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listCSRs = `-- name: ListCSRs :many
-SELECT id, common_name, key_id, status, csr_pem, certificate_id
+SELECT id, common_name, key_id, key_algorithm, status, csr_pem, certificate_id, reviewed_at, created_at
 FROM csrs
 WHERE (CAST(?1 AS TEXT) IS NULL OR status = CAST(?1 AS TEXT))
+    AND (CAST(?2 AS TEXT) IS NULL
+        OR common_name LIKE '%' || CAST(?2 AS TEXT) || '%')
 ORDER BY rowid ASC
-LIMIT ?3
-OFFSET ?2
+LIMIT ?4
+OFFSET ?3
 `
 
 type ListCSRsParams struct {
 	Status sql.NullString `json:"status"`
+	Search sql.NullString `json:"search"`
 	Offset int64          `json:"offset"`
 	Limit  int64          `json:"limit"`
 }
@@ -806,14 +1771,22 @@ type ListCSRsParams struct {
 type ListCSRsRow struct {
 	ID            string         `json:"id"`
 	CommonName    string         `json:"common_name"`
-	KeyID         string         `json:"key_id"`
+	KeyID         sql.NullString `json:"key_id"`
+	KeyAlgorithm  sql.NullString `json:"key_algorithm"`
 	Status        string         `json:"status"`
 	CsrPem        string         `json:"csr_pem"`
 	CertificateID sql.NullString `json:"certificate_id"`
+	ReviewedAt    sql.NullTime   `json:"reviewed_at"`
+	CreatedAt     time.Time      `json:"created_at"`
 }
 
 func (q *Queries) ListCSRs(ctx context.Context, arg ListCSRsParams) ([]ListCSRsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listCSRs, arg.Status, arg.Offset, arg.Limit)
+	rows, err := q.db.QueryContext(ctx, listCSRs,
+		arg.Status,
+		arg.Search,
+		arg.Offset,
+		arg.Limit,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -825,9 +1798,82 @@ func (q *Queries) ListCSRs(ctx context.Context, arg ListCSRsParams) ([]ListCSRsR
 			&i.ID,
 			&i.CommonName,
 			&i.KeyID,
+			&i.KeyAlgorithm,
 			&i.Status,
 			&i.CsrPem,
 			&i.CertificateID,
+			&i.ReviewedAt,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listCertificateSANs = `-- name: ListCertificateSANs :many
+SELECT certificate_id, kind, value
+FROM certificate_sans
+WHERE certificate_id = ?1
+ORDER BY kind ASC, value ASC
+`
+
+func (q *Queries) ListCertificateSANs(ctx context.Context, certificateID string) ([]CertificateSan, error) {
+	rows, err := q.db.QueryContext(ctx, listCertificateSANs, certificateID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CertificateSan
+	for rows.Next() {
+		var i CertificateSan
+		if err := rows.Scan(&i.CertificateID, &i.Kind, &i.Value); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listCertificateTemplates = `-- name: ListCertificateTemplates :many
+SELECT id, name, description, cert_type, key_algorithm, key_usage, extended_key_usage, validity_hours, path_length, is_ca, created_at, updated_at FROM certificate_templates ORDER BY rowid ASC
+`
+
+func (q *Queries) ListCertificateTemplates(ctx context.Context) ([]CertificateTemplate, error) {
+	rows, err := q.db.QueryContext(ctx, listCertificateTemplates)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CertificateTemplate
+	for rows.Next() {
+		var i CertificateTemplate
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Description,
+			&i.CertType,
+			&i.KeyAlgorithm,
+			&i.KeyUsage,
+			&i.ExtendedKeyUsage,
+			&i.ValidityHours,
+			&i.PathLength,
+			&i.IsCa,
+			&i.CreatedAt,
+			&i.UpdatedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -849,7 +1895,7 @@ SELECT id, serial_number, common_name, type,
         WHEN not_after < CURRENT_TIMESTAMP THEN 'EXPIRED'
         ELSE 'ACTIVE'
     END AS status,
-    not_after, is_revoked, skid, akid, created_at
+    not_after, is_revoked, skid, akid, issuer_id, key_id, key_algorithm, created_at
 FROM certificates
 WHERE
     (CAST(?1 AS TEXT) IS NULL OR (CASE
@@ -858,35 +1904,48 @@ WHERE
         ELSE 'ACTIVE'
     END) = CAST(?1 AS TEXT))
     AND (CAST(?2 AS TEXT) IS NULL OR type = CAST(?2 AS TEXT))
+    AND (CAST(?3 AS TEXT) IS NULL
+        OR common_name LIKE '%' || CAST(?3 AS TEXT) || '%'
+        OR serial_number LIKE '%' || CAST(?3 AS TEXT) || '%'
+        OR EXISTS (
+            SELECT 1 FROM certificate_sans s
+            WHERE s.certificate_id = certificates.id
+              AND s.value LIKE '%' || CAST(?3 AS TEXT) || '%'
+        ))
 ORDER BY rowid ASC
-LIMIT ?4
-OFFSET ?3
+LIMIT ?5
+OFFSET ?4
 `
 
 type ListCertificatesParams struct {
 	Status sql.NullString `json:"status"`
 	Type   sql.NullString `json:"type"`
+	Search sql.NullString `json:"search"`
 	Offset int64          `json:"offset"`
 	Limit  int64          `json:"limit"`
 }
 
 type ListCertificatesRow struct {
-	ID           string        `json:"id"`
-	SerialNumber string        `json:"serial_number"`
-	CommonName   string        `json:"common_name"`
-	Type         string        `json:"type"`
-	Status       string        `json:"status"`
-	NotAfter     time.Time     `json:"not_after"`
-	IsRevoked    sql.NullInt64 `json:"is_revoked"`
-	Skid         string        `json:"skid"`
-	Akid         string        `json:"akid"`
-	CreatedAt    sql.NullTime  `json:"created_at"`
+	ID           string         `json:"id"`
+	SerialNumber string         `json:"serial_number"`
+	CommonName   string         `json:"common_name"`
+	Type         string         `json:"type"`
+	Status       string         `json:"status"`
+	NotAfter     time.Time      `json:"not_after"`
+	IsRevoked    sql.NullInt64  `json:"is_revoked"`
+	Skid         string         `json:"skid"`
+	Akid         string         `json:"akid"`
+	IssuerID     sql.NullString `json:"issuer_id"`
+	KeyID        sql.NullString `json:"key_id"`
+	KeyAlgorithm sql.NullString `json:"key_algorithm"`
+	CreatedAt    time.Time      `json:"created_at"`
 }
 
 func (q *Queries) ListCertificates(ctx context.Context, arg ListCertificatesParams) ([]ListCertificatesRow, error) {
 	rows, err := q.db.QueryContext(ctx, listCertificates,
 		arg.Status,
 		arg.Type,
+		arg.Search,
 		arg.Offset,
 		arg.Limit,
 	)
@@ -907,6 +1966,46 @@ func (q *Queries) ListCertificates(ctx context.Context, arg ListCertificatesPara
 			&i.IsRevoked,
 			&i.Skid,
 			&i.Akid,
+			&i.IssuerID,
+			&i.KeyID,
+			&i.KeyAlgorithm,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listEveryCRL = `-- name: ListEveryCRL :many
+SELECT id, name, crl_number, issuer_id, this_update, next_update, crl_pem, created_at FROM crls
+ORDER BY rowid ASC
+`
+
+func (q *Queries) ListEveryCRL(ctx context.Context) ([]Crl, error) {
+	rows, err := q.db.QueryContext(ctx, listEveryCRL)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Crl
+	for rows.Next() {
+		var i Crl
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.CrlNumber,
+			&i.IssuerID,
+			&i.ThisUpdate,
+			&i.NextUpdate,
+			&i.CrlPem,
 			&i.CreatedAt,
 		); err != nil {
 			return nil, err
@@ -923,7 +2022,7 @@ func (q *Queries) ListCertificates(ctx context.Context, arg ListCertificatesPara
 }
 
 const listKeys = `-- name: ListKeys :many
-SELECT id, name, algorithm, created_at
+SELECT id, name, algorithm, key_type, key_size, curve, public_key_fingerprint, status, status_changed_at, created_at
 FROM keys
 ORDER BY rowid ASC
 LIMIT ?2
@@ -936,10 +2035,16 @@ type ListKeysParams struct {
 }
 
 type ListKeysRow struct {
-	ID        string       `json:"id"`
-	Name      string       `json:"name"`
-	Algorithm string       `json:"algorithm"`
-	CreatedAt sql.NullTime `json:"created_at"`
+	ID                   string         `json:"id"`
+	Name                 string         `json:"name"`
+	Algorithm            string         `json:"algorithm"`
+	KeyType              sql.NullString `json:"key_type"`
+	KeySize              sql.NullInt64  `json:"key_size"`
+	Curve                sql.NullString `json:"curve"`
+	PublicKeyFingerprint sql.NullString `json:"public_key_fingerprint"`
+	Status               string         `json:"status"`
+	StatusChangedAt      sql.NullTime   `json:"status_changed_at"`
+	CreatedAt            time.Time      `json:"created_at"`
 }
 
 func (q *Queries) ListKeys(ctx context.Context, arg ListKeysParams) ([]ListKeysRow, error) {
@@ -955,6 +2060,12 @@ func (q *Queries) ListKeys(ctx context.Context, arg ListKeysParams) ([]ListKeysR
 			&i.ID,
 			&i.Name,
 			&i.Algorithm,
+			&i.KeyType,
+			&i.KeySize,
+			&i.Curve,
+			&i.PublicKeyFingerprint,
+			&i.Status,
+			&i.StatusChangedAt,
 			&i.CreatedAt,
 		); err != nil {
 			return nil, err
@@ -970,49 +2081,20 @@ func (q *Queries) ListKeys(ctx context.Context, arg ListKeysParams) ([]ListKeysR
 	return items, nil
 }
 
-const listRevokedCertificates = `-- name: ListRevokedCertificates :many
-SELECT id, serial_number, common_name, type, key_id, issuer_serial_number, not_before, not_after, skid, akid, is_revoked, revocation_reason, revocation_time, certificate_pem, status, created_at FROM certificates
-WHERE
-    issuer_serial_number = ?1
-    AND is_revoked = 1
-ORDER BY rowid ASC
-LIMIT ?3
-OFFSET ?2
+const listSettings = `-- name: ListSettings :many
+SELECT "key", value, updated_at FROM settings ORDER BY key ASC
 `
 
-type ListRevokedCertificatesParams struct {
-	IssuerSerialNumber sql.NullString `json:"issuer_serial_number"`
-	Offset             int64          `json:"offset"`
-	Limit              int64          `json:"limit"`
-}
-
-func (q *Queries) ListRevokedCertificates(ctx context.Context, arg ListRevokedCertificatesParams) ([]Certificate, error) {
-	rows, err := q.db.QueryContext(ctx, listRevokedCertificates, arg.IssuerSerialNumber, arg.Offset, arg.Limit)
+func (q *Queries) ListSettings(ctx context.Context) ([]Setting, error) {
+	rows, err := q.db.QueryContext(ctx, listSettings)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []Certificate
+	var items []Setting
 	for rows.Next() {
-		var i Certificate
-		if err := rows.Scan(
-			&i.ID,
-			&i.SerialNumber,
-			&i.CommonName,
-			&i.Type,
-			&i.KeyID,
-			&i.IssuerSerialNumber,
-			&i.NotBefore,
-			&i.NotAfter,
-			&i.Skid,
-			&i.Akid,
-			&i.IsRevoked,
-			&i.RevocationReason,
-			&i.RevocationTime,
-			&i.CertificatePem,
-			&i.Status,
-			&i.CreatedAt,
-		); err != nil {
+		var i Setting
+		if err := rows.Scan(&i.Key, &i.Value, &i.UpdatedAt); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -1024,6 +2106,28 @@ func (q *Queries) ListRevokedCertificates(ctx context.Context, arg ListRevokedCe
 		return nil, err
 	}
 	return items, nil
+}
+
+const rejectCSR = `-- name: RejectCSR :execrows
+UPDATE csrs
+SET status = 'REJECTED',
+    review_reason = ?1,
+    reviewed_at = ?2
+WHERE id = ?3 AND status = 'PENDING'
+`
+
+type RejectCSRParams struct {
+	ReviewReason sql.NullString `json:"review_reason"`
+	ReviewedAt   sql.NullTime   `json:"reviewed_at"`
+	ID           string         `json:"id"`
+}
+
+func (q *Queries) RejectCSR(ctx context.Context, arg RejectCSRParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, rejectCSR, arg.ReviewReason, arg.ReviewedAt, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const revokeCertificate = `-- name: RevokeCertificate :one
@@ -1034,7 +2138,7 @@ SET
     revocation_time = COALESCE(?3, revocation_time),
     status = COALESCE(?4, status)
 WHERE serial_number = ?5
-RETURNING id, serial_number, common_name, type, key_id, issuer_serial_number, not_before, not_after, skid, akid, is_revoked, revocation_reason, revocation_time, certificate_pem, status, created_at
+RETURNING id, serial_number, common_name, type, key_id, template_id, issuer_serial_number, issuer_id, organization, organizational_unit, locality, province, country, key_algorithm, key_size, curve, signature_algorithm, is_ca, path_length, key_usage, extended_key_usage, renewed_from_id, superseded_by_id, not_before, not_after, skid, akid, is_revoked, revocation_reason, revocation_time, certificate_pem, status, created_at
 `
 
 type RevokeCertificateParams struct {
@@ -1060,7 +2164,24 @@ func (q *Queries) RevokeCertificate(ctx context.Context, arg RevokeCertificatePa
 		&i.CommonName,
 		&i.Type,
 		&i.KeyID,
+		&i.TemplateID,
 		&i.IssuerSerialNumber,
+		&i.IssuerID,
+		&i.Organization,
+		&i.OrganizationalUnit,
+		&i.Locality,
+		&i.Province,
+		&i.Country,
+		&i.KeyAlgorithm,
+		&i.KeySize,
+		&i.Curve,
+		&i.SignatureAlgorithm,
+		&i.IsCa,
+		&i.PathLength,
+		&i.KeyUsage,
+		&i.ExtendedKeyUsage,
+		&i.RenewedFromID,
+		&i.SupersededByID,
 		&i.NotBefore,
 		&i.NotAfter,
 		&i.Skid,
@@ -1075,20 +2196,46 @@ func (q *Queries) RevokeCertificate(ctx context.Context, arg RevokeCertificatePa
 	return i, err
 }
 
+const setCertificateRenewal = `-- name: SetCertificateRenewal :exec
+UPDATE certificates
+SET renewed_from_id = COALESCE(?1, renewed_from_id),
+    superseded_by_id = COALESCE(?2, superseded_by_id)
+WHERE id = ?3
+`
+
+type SetCertificateRenewalParams struct {
+	RenewedFromID  sql.NullString `json:"renewed_from_id"`
+	SupersededByID sql.NullString `json:"superseded_by_id"`
+	ID             string         `json:"id"`
+}
+
+func (q *Queries) SetCertificateRenewal(ctx context.Context, arg SetCertificateRenewalParams) error {
+	_, err := q.db.ExecContext(ctx, setCertificateRenewal, arg.RenewedFromID, arg.SupersededByID, arg.ID)
+	return err
+}
+
 const updateCSRStatus = `-- name: UpdateCSRStatus :execrows
 UPDATE csrs
-SET status = ?1, certificate_id = ?2
-WHERE id = ?3 AND status = 'PENDING'
+SET status = ?1,
+    certificate_id = ?2,
+    reviewed_at = COALESCE(?3, reviewed_at)
+WHERE id = ?4 AND status = 'PENDING'
 `
 
 type UpdateCSRStatusParams struct {
 	Status        string         `json:"status"`
 	CertificateID sql.NullString `json:"certificate_id"`
+	ReviewedAt    sql.NullTime   `json:"reviewed_at"`
 	ID            string         `json:"id"`
 }
 
 func (q *Queries) UpdateCSRStatus(ctx context.Context, arg UpdateCSRStatusParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, updateCSRStatus, arg.Status, arg.CertificateID, arg.ID)
+	result, err := q.db.ExecContext(ctx, updateCSRStatus,
+		arg.Status,
+		arg.CertificateID,
+		arg.ReviewedAt,
+		arg.ID,
+	)
 	if err != nil {
 		return 0, err
 	}
@@ -1112,7 +2259,7 @@ SET
   not_after = COALESCE(?12, not_after),
   certificate_pem = COALESCE(?13, certificate_pem)
 WHERE serial_number = ?14
-RETURNING id, serial_number, common_name, type, key_id, issuer_serial_number, not_before, not_after, skid, akid, is_revoked, revocation_reason, revocation_time, certificate_pem, status, created_at
+RETURNING id, serial_number, common_name, type, key_id, template_id, issuer_serial_number, issuer_id, organization, organizational_unit, locality, province, country, key_algorithm, key_size, curve, signature_algorithm, is_ca, path_length, key_usage, extended_key_usage, renewed_from_id, superseded_by_id, not_before, not_after, skid, akid, is_revoked, revocation_reason, revocation_time, certificate_pem, status, created_at
 `
 
 type UpdateCertificateParams struct {
@@ -1156,7 +2303,24 @@ func (q *Queries) UpdateCertificate(ctx context.Context, arg UpdateCertificatePa
 		&i.CommonName,
 		&i.Type,
 		&i.KeyID,
+		&i.TemplateID,
 		&i.IssuerSerialNumber,
+		&i.IssuerID,
+		&i.Organization,
+		&i.OrganizationalUnit,
+		&i.Locality,
+		&i.Province,
+		&i.Country,
+		&i.KeyAlgorithm,
+		&i.KeySize,
+		&i.Curve,
+		&i.SignatureAlgorithm,
+		&i.IsCa,
+		&i.PathLength,
+		&i.KeyUsage,
+		&i.ExtendedKeyUsage,
+		&i.RenewedFromID,
+		&i.SupersededByID,
 		&i.NotBefore,
 		&i.NotAfter,
 		&i.Skid,
@@ -1171,11 +2335,71 @@ func (q *Queries) UpdateCertificate(ctx context.Context, arg UpdateCertificatePa
 	return i, err
 }
 
+const updateCertificateTemplate = `-- name: UpdateCertificateTemplate :one
+UPDATE certificate_templates
+SET name = ?1,
+    description = ?2,
+    cert_type = ?3,
+    key_algorithm = ?4,
+    key_usage = ?5,
+    extended_key_usage = ?6,
+    validity_hours = ?7,
+    path_length = ?8,
+    is_ca = ?9,
+    updated_at = CURRENT_TIMESTAMP
+WHERE id = ?10
+RETURNING id, name, description, cert_type, key_algorithm, key_usage, extended_key_usage, validity_hours, path_length, is_ca, created_at, updated_at
+`
+
+type UpdateCertificateTemplateParams struct {
+	Name             string         `json:"name"`
+	Description      sql.NullString `json:"description"`
+	CertType         string         `json:"cert_type"`
+	KeyAlgorithm     string         `json:"key_algorithm"`
+	KeyUsage         sql.NullString `json:"key_usage"`
+	ExtendedKeyUsage sql.NullString `json:"extended_key_usage"`
+	ValidityHours    int64          `json:"validity_hours"`
+	PathLength       sql.NullInt64  `json:"path_length"`
+	IsCa             int64          `json:"is_ca"`
+	ID               string         `json:"id"`
+}
+
+func (q *Queries) UpdateCertificateTemplate(ctx context.Context, arg UpdateCertificateTemplateParams) (CertificateTemplate, error) {
+	row := q.db.QueryRowContext(ctx, updateCertificateTemplate,
+		arg.Name,
+		arg.Description,
+		arg.CertType,
+		arg.KeyAlgorithm,
+		arg.KeyUsage,
+		arg.ExtendedKeyUsage,
+		arg.ValidityHours,
+		arg.PathLength,
+		arg.IsCa,
+		arg.ID,
+	)
+	var i CertificateTemplate
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Description,
+		&i.CertType,
+		&i.KeyAlgorithm,
+		&i.KeyUsage,
+		&i.ExtendedKeyUsage,
+		&i.ValidityHours,
+		&i.PathLength,
+		&i.IsCa,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const updateKeyName = `-- name: UpdateKeyName :one
 UPDATE keys
 SET name = ?1
 WHERE id = ?2
-RETURNING id, name, algorithm, private_key_pem, public_key_pem, created_at
+RETURNING id, name, algorithm, private_key_pem, public_key_pem, key_type, key_size, curve, public_key_fingerprint, status, status_changed_at, created_at
 `
 
 type UpdateKeyNameParams struct {
@@ -1192,7 +2416,67 @@ func (q *Queries) UpdateKeyName(ctx context.Context, arg UpdateKeyNameParams) (K
 		&i.Algorithm,
 		&i.PrivateKeyPem,
 		&i.PublicKeyPem,
+		&i.KeyType,
+		&i.KeySize,
+		&i.Curve,
+		&i.PublicKeyFingerprint,
+		&i.Status,
+		&i.StatusChangedAt,
 		&i.CreatedAt,
 	)
+	return i, err
+}
+
+const updateKeyStatus = `-- name: UpdateKeyStatus :one
+UPDATE keys
+SET status = ?1,
+    status_changed_at = CURRENT_TIMESTAMP
+WHERE id = ?2
+RETURNING id, name, algorithm, private_key_pem, public_key_pem, key_type, key_size, curve, public_key_fingerprint, status, status_changed_at, created_at
+`
+
+type UpdateKeyStatusParams struct {
+	Status string `json:"status"`
+	ID     string `json:"id"`
+}
+
+func (q *Queries) UpdateKeyStatus(ctx context.Context, arg UpdateKeyStatusParams) (Key, error) {
+	row := q.db.QueryRowContext(ctx, updateKeyStatus, arg.Status, arg.ID)
+	var i Key
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Algorithm,
+		&i.PrivateKeyPem,
+		&i.PublicKeyPem,
+		&i.KeyType,
+		&i.KeySize,
+		&i.Curve,
+		&i.PublicKeyFingerprint,
+		&i.Status,
+		&i.StatusChangedAt,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const upsertSetting = `-- name: UpsertSetting :one
+INSERT INTO settings (key, value)
+VALUES (?1, ?2)
+ON CONFLICT(key) DO UPDATE SET
+    value = excluded.value,
+    updated_at = CURRENT_TIMESTAMP
+RETURNING "key", value, updated_at
+`
+
+type UpsertSettingParams struct {
+	Key   string `json:"key"`
+	Value string `json:"value"`
+}
+
+func (q *Queries) UpsertSetting(ctx context.Context, arg UpsertSettingParams) (Setting, error) {
+	row := q.db.QueryRowContext(ctx, upsertSetting, arg.Key, arg.Value)
+	var i Setting
+	err := row.Scan(&i.Key, &i.Value, &i.UpdatedAt)
 	return i, err
 }

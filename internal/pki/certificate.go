@@ -15,7 +15,6 @@
 package pki
 
 import (
-	"bytes"
 	stdcrypto "crypto"
 	"crypto/rand"
 	"crypto/rsa"
@@ -150,7 +149,7 @@ func IssueCertificate(opts CertOptions) (*x509.Certificate, error) {
 		if !ok {
 			return nil, errors.New("parent private key does not implement crypto.Signer")
 		}
-		if !samePublicKey(signer.Public(), opts.ParentCert.PublicKey) {
+		if !crypto.PublicKeysEqual(signer.Public(), opts.ParentCert.PublicKey) {
 			return nil, errors.New("parent private key does not match parent certificate")
 		}
 
@@ -170,19 +169,6 @@ func IssueCertificate(opts CertOptions) (*x509.Certificate, error) {
 	}
 
 	return cert, nil
-}
-
-// samePublicKey compares two public keys by their PKIX encoding.
-func samePublicKey(a, b any) bool {
-	derA, err := x509.MarshalPKIXPublicKey(a)
-	if err != nil {
-		return false
-	}
-	derB, err := x509.MarshalPKIXPublicKey(b)
-	if err != nil {
-		return false
-	}
-	return bytes.Equal(derA, derB)
 }
 
 // GetBaseTemplate generates the basic certificate scaffolding.

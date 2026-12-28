@@ -20,7 +20,7 @@ import (
 )
 
 func GetInMemoryDB(dbName string) (*sql.DB, error) {
-	dsn := fmt.Sprintf("file:%s?mode=memory&cache=shared&_pragma=foreign_keys(1)", dbName)
+	dsn := fmt.Sprintf("file:%s?mode=memory&cache=shared&_pragma=foreign_keys(1)&_time_format=datetime&_timezone=UTC", dbName)
 
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {

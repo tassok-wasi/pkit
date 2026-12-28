@@ -53,7 +53,7 @@ func TestListCmd_Run(t *testing.T) {
 			SerialNumber: c.serial,
 			CommonName:   c.cn,
 			Type:         c.cType,
-			KeyID:        dbKey.ID,
+			KeyID:        sql.NullString{String: dbKey.ID, Valid: true},
 			Skid:         "skid-" + c.serial,
 			Akid:         "akid-" + c.serial,
 			Status:       c.status,
@@ -63,6 +63,12 @@ func TestListCmd_Run(t *testing.T) {
 				}
 				return false
 			}()},
+			RevocationTime: func() sql.NullTime {
+				if c.isRevoked == 1 {
+					return sql.NullTime{Time: time.Now(), Valid: true}
+				}
+				return sql.NullTime{}
+			}(),
 			NotBefore:      time.Now(),
 			NotAfter:       time.Now().Add(24 * time.Hour),
 			CertificatePem: "dummy_pem",
@@ -135,7 +141,7 @@ func TestListCertificatesEffectiveExpiredStatus(t *testing.T) {
 		SerialNumber:   serial,
 		CommonName:     "Expired Status Cert",
 		Type:           "LEAF",
-		KeyID:          key.ID,
+		KeyID:          sql.NullString{String: key.ID, Valid: true},
 		Skid:           "expired-status-skid",
 		Akid:           "expired-status-akid",
 		Status:         "ACTIVE",

@@ -5,7 +5,7 @@
 // You may obtain a copy of the License at
 
 //     http://www.apache.org/licenses/LICENSE-2.0
-
+//
 // Unless required by applicable law or agreed to in writing, software
 // distributed under the License is distributed on an "AS IS" BASIS,
 // WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
@@ -14,13 +14,8 @@
 
 package export
 
-import (
-	"github.com/tassok-wasi/pkit/internal/cli/cert/export/bundle"
-	"github.com/tassok-wasi/pkit/internal/cli/cert/export/chain"
-)
-
 type ExportCmd struct {
-	Standalone StandaloneCmd    `cmd:"" help:"Export a standalone certificate to PEM or DER format."`
-	Chain      chain.ChainCmd   `cmd:"" help:"Export a full or CA trust certificate chain to PEM or PKCS#7 format."`
-	Bundle     bundle.BundleCmd `cmd:"" help:"Export a certificate and private key bundle to PKCS#12 or PEM format."`
+	Standalone StandaloneCmd `cmd:"" help:"Export a standalone certificate to PEM or DER format."`
+	Chain      ChainCmd      `cmd:"" help:"Export a full or CA trust certificate chain to PEM or PKCS#7 format."`
+	Bundle     BundleCmd     `cmd:"" help:"Export a certificate and private key bundle to PKCS#12 or PEM format."`
 }

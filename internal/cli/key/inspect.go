@@ -25,8 +25,8 @@ import (
 	"strings"
 	"text/tabwriter"
 
-	"github.com/tassok-wasi/pkit/internal/crypto"
 	"github.com/tassok-wasi/pkit/internal/service"
+	"github.com/tassok-wasi/pkit/internal/util"
 )
 
 type InspectCmd struct {
@@ -68,7 +68,7 @@ func (ic *InspectCmd) inspectPrivateKey(w *tabwriter.Writer, key any, validate b
 		fmt.Fprintln(w, "  Algorithm:\tRSA")
 		fmt.Fprintf(w, "  Modulus Size:\t%d-bit\n", k.Size()*8)
 		fmt.Fprintf(w, "  Public Exponent (e):\t%d (0x%x)\n", k.E, k.E)
-		fmt.Fprintf(w, "  Modulus Fingerprint:\t%s...\n", crypto.TruncateHex(k.N.Bytes()))
+		fmt.Fprintf(w, "  Modulus Fingerprint:\t%s...\n", util.TruncateHex(k.N.Bytes()))
 		fmt.Fprintf(w, "  Prime P Size:\t%d bits\n", len(k.Primes[0].Bytes())*8)
 		fmt.Fprintf(w, "  Prime Q Size:\t%d bits\n", len(k.Primes[1].Bytes())*8)
 		if validate {
@@ -82,7 +82,7 @@ func (ic *InspectCmd) inspectPrivateKey(w *tabwriter.Writer, key any, validate b
 	case *ecdsa.PrivateKey:
 		fmt.Fprintln(w, "  Algorithm:\tECDSA")
 		fmt.Fprintf(w, "  Curve:\t%s\n", k.Params().Name)
-		fmt.Fprintf(w, "  Order (N):\t%s...\n", crypto.TruncateHex(k.Params().N.Bytes()))
+		fmt.Fprintf(w, "  Order (N):\t%s...\n", util.TruncateHex(k.Params().N.Bytes()))
 		fmt.Fprintln(w, "  Private Scalar (D):\t[hidden]")
 		if validate {
 			if _, err := k.ECDH(); err == nil {
@@ -94,7 +94,7 @@ func (ic *InspectCmd) inspectPrivateKey(w *tabwriter.Writer, key any, validate b
 
 	case ed25519.PrivateKey:
 		fmt.Fprintln(w, "  Algorithm:\tEd25519")
-		fmt.Fprintf(w, "  Seed:\t%s...\n", crypto.TruncateHex(k.Seed()))
+		fmt.Fprintf(w, "  Seed:\t%s...\n", util.TruncateHex(k.Seed()))
 		fmt.Fprintf(w, "  Public Key (derived):\t%s\n", hex.EncodeToString(k.Public().(ed25519.PublicKey)))
 
 	default:
@@ -109,13 +109,13 @@ func (ic *InspectCmd) inspectPublicKey(w *tabwriter.Writer, key any, validate bo
 		fmt.Fprintln(w, "  Algorithm:\tRSA")
 		fmt.Fprintf(w, "  Modulus Size:\t%d-bit\n", k.Size()*8)
 		fmt.Fprintf(w, "  Public Exponent (e):\t%d (0x%x)\n", k.E, k.E)
-		fmt.Fprintf(w, "  Modulus Fingerprint:\t%s...\n", crypto.TruncateHex(k.N.Bytes()))
+		fmt.Fprintf(w, "  Modulus Fingerprint:\t%s...\n", util.TruncateHex(k.N.Bytes()))
 
 	case *ecdsa.PublicKey:
 		fmt.Fprintln(w, "  Algorithm:\tECDSA")
 		fmt.Fprintf(w, "  Curve:\t%s\n", k.Params().Name)
 		if pubBytes, err := k.Bytes(); err == nil {
-			fmt.Fprintf(w, "  Uncompressed Point:\t%s...\n", crypto.TruncateHex(pubBytes))
+			fmt.Fprintf(w, "  Uncompressed Point:\t%s...\n", util.TruncateHex(pubBytes))
 		}
 		if validate {
 			if _, err := k.ECDH(); err == nil {

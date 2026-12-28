@@ -29,6 +29,8 @@ type CertCmd struct {
 	Diff     DiffCmd          `cmd:"" help:"Compare two certificates and highlight structural differences."`
 	Revoke   RevokeCmd        `cmd:"" help:"Revoke an active certificate with a specified reason code."`
 	Rotate   RotateCmd        `cmd:"" help:"Rotate an existing certificate with a newly generated key pair."`
+	Renew    RenewCmd         `cmd:"" help:"Renew an existing certificate, preserving its subject and extensions."`
+	Expiring ExpiringCmd      `cmd:"" name:"expiring" help:"List certificates expiring within a window."`
 	Delete   DeleteCmd        `cmd:"" help:"Delete an existing certificate from the database."`
 	Export   export.ExportCmd `cmd:"" help:"Export certificates, full chains, CA trust chains, or PKCS#12 bundles."`
 }

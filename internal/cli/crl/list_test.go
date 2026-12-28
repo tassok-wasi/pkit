@@ -18,6 +18,7 @@ import (
 	"crypto/rand"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"database/sql"
 	"math/big"
 	"testing"
 	"time"
@@ -59,7 +60,7 @@ func TestListCmd_Run(t *testing.T) {
 		SerialNumber:   "8001",
 		CommonName:     "CRL List Issuer CA",
 		Type:           "CA",
-		KeyID:          dbKey.ID,
+		KeyID:          sql.NullString{String: dbKey.ID, Valid: true},
 		Skid:           "crl-list-skid",
 		Akid:           "crl-list-akid",
 		Status:         "ACTIVE",

@@ -61,7 +61,7 @@ func TestLeafCmd_Run(t *testing.T) {
 		SerialNumber:   "9301",
 		CommonName:     "Export Leaf Test Cert",
 		Type:           "LEAF",
-		KeyID:          dbKey.ID,
+		KeyID:          sql.NullString{String: dbKey.ID, Valid: true},
 		Skid:           "exp-leaf-skid",
 		Akid:           "exp-leaf-akid",
 		Status:         "ACTIVE",

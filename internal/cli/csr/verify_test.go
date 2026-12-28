@@ -18,6 +18,7 @@ import (
 	"crypto/rand"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"database/sql"
 	"testing"
 
 	"github.com/tassok-wasi/pkit/internal/crypto"
@@ -51,7 +52,7 @@ func TestVerifyCmd_Run(t *testing.T) {
 		CommonName: "verify.example.com",
 		CsrPem:     string(pemCSR),
 		Status:     "PENDING",
-		KeyID:      dbKey.ID,
+		KeyID:      sql.NullString{String: dbKey.ID, Valid: true},
 	})
 	if err != nil {
 		t.Fatalf("failed to seed CSR: %v", err)

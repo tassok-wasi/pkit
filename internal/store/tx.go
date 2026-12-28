@@ -31,11 +31,7 @@ func RunInTx(ctx context.Context, db *sql.DB, fn func(txQuerier sqlc.Querier) er
 
 	txQueries := sqlc.New(tx)
 
-	err = fn(txQueries)
-	if err != nil {
-		if rbErr := tx.Rollback(); rbErr != nil {
-			return fmt.Errorf("tx error: %v, rollback failed: %v", err, rbErr)
-		}
+	if err := fn(txQueries); err != nil {
 		return err
 	}
 

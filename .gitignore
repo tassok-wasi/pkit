@@ -1,2 +1,5 @@
 bin/
-dist/
+frontend/dist/
+**/node_modules
+.task/
+build/

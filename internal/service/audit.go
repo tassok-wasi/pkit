@@ -1,0 +1,393 @@
+// Copyright 2026 Tassok Imam Wasi
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package service
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"strings"
+	"time"
+
+	pkgerr "github.com/tassok-wasi/pkit/internal/err"
+	"github.com/tassok-wasi/pkit/internal/logger"
+	"github.com/tassok-wasi/pkit/internal/store/sqlc"
+)
+
+// Audit event catalog:
+//   - KEY_CREATED {name, algorithm}, KEY_RENAMED {name}, KEY_DELETED {},
+//     KEY_STATUS_CHANGED {old_status, new_status}
+//   - CERTIFICATE_ISSUED {common_name, type, serial, template_id?}, CERTIFICATE_REVOKED {reason},
+//     CERTIFICATE_ROTATED {previous_id}, CERTIFICATE_DELETED {serial}
+//   - CSR_CREATED {common_name}, CSR_IMPORTED {common_name}, CSR_SIGNED {certificate_id, template_id?},
+//     CSR_REJECTED {reason}
+//   - CRL_GENERATED {issuer_id, crl_number, entries},
+//     CRL_AUTO_GENERATE_FAILED {issuer_id, error}
+//   - TEMPLATE_CREATED {name}, TEMPLATE_UPDATED {name}, TEMPLATE_DELETED {}
+//   - SETTING_UPDATED {key}, SETTING_DELETED {key}
+//   - VAULT_INITIALIZED {}, VAULT_UNLOCKED {}, VAULT_PASSWORD_CHANGED {},
+//     VAULT_BACKED_UP {path}, VAULT_BACKUP_DELETED {path},
+//     VAULT_BACKUPS_DELETED {requested, all?, deleted?, count?},
+//     VAULT_INTEGRITY_CHECKED {ok}, VAULT_RESTORED {backup, safety_backup}
+//   - <ENTITY>_EXPORTED {format}
+//   - AUDIT_EVENTS_PRUNED {deleted, keep_days?, keep_latest?}
+// Audit writes are best-effort and happen after successful mutations; failures
+// are logged without hiding the primary operation result.
+
+// audit writes an audit event. Audit failures are logged but do not fail the
+// primary operation; the event table is best-effort operational history.
+func (s *Service) audit(ctx context.Context, eventType, entityType, entityID string, details map[string]any) {
+	s.auditWithSource(ctx, "", eventType, entityType, entityID, details)
+}
+
+func (s *Service) auditWithSource(ctx context.Context, sourceOverride, eventType, entityType, entityID string, details map[string]any) {
+	source := sourceOverride
+	if source == "" {
+		source = s.auditSource
+	}
+	if source == "" {
+		source = "system"
+	}
+	params := sqlc.CreateAuditEventParams{
+		EventType:  eventType,
+		EntityType: nullString(entityType),
+		EntityID:   nullString(entityID),
+		Actor:      nullString(s.auditActor),
+		Source:     nullString(source),
+	}
+	if len(details) > 0 {
+		payload, err := json.Marshal(details)
+		if err != nil {
+			logger.Warn("failed to encode audit details", "event_type", eventType, "error", err)
+		} else {
+			params.Details = sql.NullString{String: string(payload), Valid: true}
+		}
+	}
+	if _, err := s.q.CreateAuditEvent(ctx, params); err != nil {
+		logger.Warn("failed to write audit event", "event_type", eventType, "entity_id", entityID, "error", err)
+	}
+}
+
+// RecordExport writes an export audit event after an adapter successfully
+// writes the artifact to its destination.
+func (s *Service) RecordExport(ctx context.Context, entityType, entityID, format string) {
+	eventType := strings.ToUpper(entityType) + "_EXPORTED"
+	s.audit(ctx, eventType, entityType, entityID, map[string]any{"format": format})
+}
+
+// ListAuditEvents returns newest events first with optional pagination.
+func (s *Service) ListAuditEvents(ctx context.Context, limit, offset int) ([]sqlc.AuditEvent, error) {
+	if limit == 0 && offset == 0 {
+		events, err := s.q.ListAllAuditEvents(ctx)
+		if err != nil {
+			return nil, dbError("audit events", err)
+		}
+		return events, nil
+	}
+	events, err := s.q.ListAuditEvents(ctx, sqlc.ListAuditEventsParams{
+		Limit:  int64(limit),
+		Offset: int64(offset),
+	})
+	if err != nil {
+		return nil, dbError("audit events", err)
+	}
+	return events, nil
+}
+
+// AuditEventFilter filters and paginates audit events. Zero-value fields are
+// treated as unset filters.
+type AuditEventFilter struct {
+	EventType  string
+	EntityType string
+	EntityID   string
+	Actor      string
+	Source     string
+	From       time.Time
+	To         time.Time
+	Limit      int
+	Offset     int
+}
+
+// AuditEventPage is a paginated GUI-safe audit event result.
+type AuditEventPage struct {
+	Items  []AuditEventDetail
+	Total  int64
+	Limit  int
+	Offset int
+}
+
+// AuditRetentionRequest describes explicit audit retention cleanup. Neither
+// limit is applied automatically; callers must invoke PruneAuditEvents.
+type AuditRetentionRequest struct {
+	KeepDays   int
+	KeepLatest int
+}
+
+// QueryAuditEvents returns filtered audit events newest-first with total count
+// and decoded details.
+func (s *Service) QueryAuditEvents(ctx context.Context, filter AuditEventFilter) (AuditEventPage, error) {
+	if filter.Limit < 0 || filter.Offset < 0 {
+		return AuditEventPage{}, pkgerr.Validation("audit limit and offset must not be negative")
+	}
+	if !filter.From.IsZero() && !filter.To.IsZero() && filter.From.After(filter.To) {
+		return AuditEventPage{}, pkgerr.Validation("audit from time must not be after to time")
+	}
+	countParams := sqlc.CountAuditEventsFilteredParams{
+		EventType:  nullString(filter.EventType),
+		EntityType: nullString(filter.EntityType),
+		EntityID:   nullString(filter.EntityID),
+		Actor:      nullString(filter.Actor),
+		Source:     nullString(filter.Source),
+		FromTime:   nullableTime(filter.From),
+		ToTime:     nullableTime(filter.To),
+	}
+	total, err := s.q.CountAuditEventsFiltered(ctx, countParams)
+	if err != nil {
+		return AuditEventPage{}, dbError("audit events", err)
+	}
+	limit := int64(filter.Limit)
+	if filter.Limit == 0 {
+		limit = -1
+	}
+	listParams := sqlc.ListAuditEventsFilteredParams{
+		EventType:  countParams.EventType,
+		EntityType: countParams.EntityType,
+		EntityID:   countParams.EntityID,
+		Actor:      countParams.Actor,
+		Source:     countParams.Source,
+		FromTime:   countParams.FromTime,
+		ToTime:     countParams.ToTime,
+		Limit:      limit,
+		Offset:     int64(filter.Offset),
+	}
+	events, err := s.q.ListAuditEventsFiltered(ctx, listParams)
+	if err != nil {
+		return AuditEventPage{}, dbError("audit events", err)
+	}
+	items := make([]AuditEventDetail, 0, len(events))
+	for _, rec := range events {
+		items = append(items, auditDetailFromRecord(rec))
+	}
+	return AuditEventPage{
+		Items:  items,
+		Total:  total,
+		Limit:  filter.Limit,
+		Offset: filter.Offset,
+	}, nil
+}
+
+func nullableTime(t time.Time) any {
+	if t.IsZero() {
+		return nil
+	}
+	return t.UTC()
+}
+
+// PruneAuditEvents explicitly deletes audit events matching the retention
+// request and returns the number deleted. It is never called automatically.
+func (s *Service) PruneAuditEvents(ctx context.Context, req AuditRetentionRequest) (int64, error) {
+	if req.KeepDays < 0 || req.KeepLatest < 0 {
+		return 0, pkgerr.Validation("audit retention values must not be negative")
+	}
+	if req.KeepDays == 0 && req.KeepLatest == 0 {
+		return 0, pkgerr.Validation("audit retention requires KeepDays or KeepLatest")
+	}
+	var deleted int64
+	if req.KeepDays > 0 {
+		cutoff := time.Now().UTC().AddDate(0, 0, -req.KeepDays)
+		n, err := s.q.DeleteAuditEventsOlderThan(ctx, cutoff)
+		if err != nil {
+			return 0, dbError("audit events", err)
+		}
+		deleted += n
+	}
+	if req.KeepLatest > 0 {
+		n, err := s.q.DeleteAuditEventsKeepLatest(ctx, int64(req.KeepLatest))
+		if err != nil {
+			return 0, dbError("audit events", err)
+		}
+		deleted += n
+	}
+	details := map[string]any{"deleted": deleted}
+	if req.KeepDays > 0 {
+		details["keep_days"] = req.KeepDays
+	}
+	if req.KeepLatest > 0 {
+		details["keep_latest"] = req.KeepLatest
+	}
+	s.audit(ctx, "AUDIT_EVENTS_PRUNED", "audit", "", details)
+	return deleted, nil
+}
+
+// ListCertificateSANs returns stored SAN rows for a certificate.
+func (s *Service) ListCertificateSANs(ctx context.Context, certificateID string) ([]sqlc.CertificateSan, error) {
+	if _, err := s.getCertificateRecord(ctx, certificateID); err != nil {
+		return nil, dbError("certificate", err)
+	}
+	sans, err := s.q.ListCertificateSANs(ctx, certificateID)
+	if err != nil {
+		return nil, dbError("certificate SANs", err)
+	}
+	return sans, nil
+}
+
+// ListCSRSANs returns stored SAN rows for a CSR.
+func (s *Service) ListCSRSANs(ctx context.Context, csrID string) ([]sqlc.CsrSan, error) {
+	if _, err := s.q.GetCSRByID(ctx, csrID); err != nil {
+		return nil, dbError("CSR", err)
+	}
+	sans, err := s.q.ListCSRSANs(ctx, csrID)
+	if err != nil {
+		return nil, dbError("CSR SANs", err)
+	}
+	return sans, nil
+}
+
+// ListCRLEntries returns the immutable revoked-entry snapshot for a CRL.
+func (s *Service) ListCRLEntries(ctx context.Context, crlID string) ([]sqlc.CrlEntry, error) {
+	if _, err := s.q.GetCRLByID(ctx, crlID); err != nil {
+		return nil, dbError("CRL", err)
+	}
+	entries, err := s.q.ListCRLEntries(ctx, crlID)
+	if err != nil {
+		return nil, dbError("CRL entries", err)
+	}
+	return entries, nil
+}
+
+// Certificate template operations.
+
+// CertificateTemplateRequest is the editable template definition.
+type CertificateTemplateRequest struct {
+	Name             string
+	Description      string
+	CertType         string
+	KeyAlgorithm     string
+	KeyUsage         string
+	ExtendedKeyUsage string
+	ValidityHours    int64
+	PathLength       *int
+	IsCA             bool
+}
+
+func (r CertificateTemplateRequest) validate() error {
+	if r.Name == "" {
+		return pkgerr.Validation("template name cannot be empty")
+	}
+	switch r.CertType {
+	case "CA", "INTERMEDIATE", "LEAF":
+	default:
+		return pkgerr.Validation("unsupported certificate type %q", r.CertType)
+	}
+	if r.ValidityHours <= 0 {
+		return pkgerr.Validation("validity hours must be greater than zero")
+	}
+	if r.PathLength != nil && *r.PathLength < 0 {
+		return pkgerr.Validation("path length must not be negative")
+	}
+	return nil
+}
+
+func (r CertificateTemplateRequest) params() (name string, description sql.NullString, certType string, keyAlgorithm string, keyUsage, extKeyUsage sql.NullString, validityHours int64, pathLength sql.NullInt64, isCA int64) {
+	keyAlgorithm = r.KeyAlgorithm
+	if keyAlgorithm == "" {
+		keyAlgorithm = "ed25519"
+	}
+	isCA = 0
+	if r.IsCA {
+		isCA = 1
+	}
+	if r.PathLength != nil {
+		pathLength = sql.NullInt64{Int64: int64(*r.PathLength), Valid: true}
+	}
+	return r.Name, nullString(r.Description), r.CertType, keyAlgorithm, nullString(r.KeyUsage), nullString(r.ExtendedKeyUsage), r.ValidityHours, pathLength, isCA
+}
+
+func (s *Service) CreateCertificateTemplate(ctx context.Context, req CertificateTemplateRequest) (sqlc.CertificateTemplate, error) {
+	if err := req.validate(); err != nil {
+		return sqlc.CertificateTemplate{}, err
+	}
+	name, description, certType, keyAlgorithm, keyUsage, extKeyUsage, validityHours, pathLength, isCA := req.params()
+	created, err := createWithIDRetry("certificate_templates", func() (sqlc.CertificateTemplate, error) {
+		return s.q.CreateCertificateTemplate(ctx, sqlc.CreateCertificateTemplateParams{
+			Name:             name,
+			Description:      description,
+			CertType:         certType,
+			KeyAlgorithm:     keyAlgorithm,
+			KeyUsage:         keyUsage,
+			ExtendedKeyUsage: extKeyUsage,
+			ValidityHours:    validityHours,
+			PathLength:       pathLength,
+			IsCa:             isCA,
+		})
+	})
+	if err != nil {
+		return sqlc.CertificateTemplate{}, dbError("certificate template", err)
+	}
+	s.audit(ctx, "TEMPLATE_CREATED", "certificate_template", created.ID, map[string]any{"name": created.Name})
+	logger.Debug("certificate template created", "id", created.ID, "name", created.Name)
+	return created, nil
+}
+
+func (s *Service) UpdateCertificateTemplate(ctx context.Context, id string, req CertificateTemplateRequest) (sqlc.CertificateTemplate, error) {
+	if err := req.validate(); err != nil {
+		return sqlc.CertificateTemplate{}, err
+	}
+	name, description, certType, keyAlgorithm, keyUsage, extKeyUsage, validityHours, pathLength, isCA := req.params()
+	updated, err := s.q.UpdateCertificateTemplate(ctx, sqlc.UpdateCertificateTemplateParams{
+		Name:             name,
+		Description:      description,
+		CertType:         certType,
+		KeyAlgorithm:     keyAlgorithm,
+		KeyUsage:         keyUsage,
+		ExtendedKeyUsage: extKeyUsage,
+		ValidityHours:    validityHours,
+		PathLength:       pathLength,
+		IsCa:             isCA,
+		ID:               id,
+	})
+	if err != nil {
+		return sqlc.CertificateTemplate{}, dbError("certificate template", err)
+	}
+	s.audit(ctx, "TEMPLATE_UPDATED", "certificate_template", id, map[string]any{"name": updated.Name})
+	return updated, nil
+}
+
+func (s *Service) GetCertificateTemplate(ctx context.Context, id string) (sqlc.CertificateTemplate, error) {
+	tpl, err := s.q.GetCertificateTemplateByID(ctx, id)
+	if err != nil {
+		return sqlc.CertificateTemplate{}, dbError("certificate template", err)
+	}
+	return tpl, nil
+}
+
+func (s *Service) ListCertificateTemplates(ctx context.Context) ([]sqlc.CertificateTemplate, error) {
+	templates, err := s.q.ListCertificateTemplates(ctx)
+	if err != nil {
+		return nil, dbError("certificate templates", err)
+	}
+	return templates, nil
+}
+
+func (s *Service) DeleteCertificateTemplate(ctx context.Context, id string) error {
+	if _, err := s.q.GetCertificateTemplateByID(ctx, id); err != nil {
+		return dbError("certificate template", err)
+	}
+	if err := s.q.DeleteCertificateTemplateByID(ctx, id); err != nil {
+		return dbError("certificate template", err)
+	}
+	s.audit(ctx, "TEMPLATE_DELETED", "certificate_template", id, nil)
+	return nil
+}

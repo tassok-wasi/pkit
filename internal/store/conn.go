@@ -23,7 +23,7 @@ import (
 )
 
 // SchemaVersion is the supported on-disk schema version.
-const SchemaVersion = 1
+const SchemaVersion = 5
 
 // GetConnection opens a database connection
 func GetConnection(dbPath string) (*sql.DB, error) {
@@ -31,9 +31,7 @@ func GetConnection(dbPath string) (*sql.DB, error) {
 		return nil, fmt.Errorf("database file does not exist at %s. Run 'pkit init' first", dbPath)
 	}
 
-	dsn := fmt.Sprintf("file:%s?_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)&_pragma=synchronous(NORMAL)", dbPath)
-
-	db, err := sql.Open("sqlite", dsn)
+	db, err := sql.Open("sqlite", sqliteDSN(dbPath, false))
 	if err != nil {
 		return nil, fmt.Errorf("failed to open sqlite database: %w", err)
 	}
@@ -43,6 +41,16 @@ func GetConnection(dbPath string) (*sql.DB, error) {
 		return nil, fmt.Errorf("cannot connect to database: %w", err)
 	}
 
+	// Connection pool settings: single connection keeps migrations and WAL
+	// pragmas deterministic and is safe for sequential CLI/gui operations.
+	db.SetMaxOpenConns(1)
+	db.SetMaxIdleConns(1)
+	db.SetConnMaxLifetime(1 * time.Hour)
+
+	if err := Migrate(db, dbPath); err != nil {
+		db.Close()
+		return nil, err
+	}
 	if err := checkSchemaVersion(db); err != nil {
 		db.Close()
 		return nil, err
@@ -51,11 +59,6 @@ func GetConnection(dbPath string) (*sql.DB, error) {
 		db.Close()
 		return nil, err
 	}
-
-	// Connection Pool Settings optimized for sequential CLI usage with transactions
-	db.SetMaxOpenConns(1)
-	db.SetMaxIdleConns(1)
-	db.SetConnMaxLifetime(1 * time.Hour)
 
 	if err := db.Ping(); err != nil {
 		db.Close()
@@ -70,10 +73,21 @@ func checkSchemaVersion(db *sql.DB) error {
 	if err := db.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
 		return fmt.Errorf("failed to read database schema version: %w", err)
 	}
-	if version != SchemaVersion {
-		return fmt.Errorf("unsupported database schema version %d (expected %d); recreate the database with 'pkit init'", version, SchemaVersion)
+	if version > SchemaVersion {
+		return fmt.Errorf("database schema version %d is newer than supported version %d; update pkit", version, SchemaVersion)
+	}
+	if version < SchemaVersion {
+		return fmt.Errorf("database schema version %d is older than supported version %d", version, SchemaVersion)
 	}
 	return nil
+}
+
+// sqliteDSN returns the canonical connection DSN for a pkit SQLite database.
+func sqliteDSN(path string, readOnly bool) string {
+	if readOnly {
+		return fmt.Sprintf("file:%s?mode=ro&_pragma=busy_timeout(5000)&_time_format=datetime&_timezone=UTC", path)
+	}
+	return fmt.Sprintf("file:%s?_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)&_pragma=synchronous(NORMAL)&_time_format=datetime&_timezone=UTC", path)
 }
 
 func secureDBFiles(dbPath string) error {

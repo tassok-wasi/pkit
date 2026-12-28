@@ -16,19 +16,24 @@ package crl
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/tassok-wasi/pkit/internal/service"
 )
 
 type GenerateCmd struct {
-	IssuerID string `name:"iss" help:"ID of the issuing certificate to generate the CRL."`
-	TTL      string `name:"ttl" default:"168h" required:"" help:"Validity duration/time-to-live until next update for the CRL (e.g., 168h, 7d, 1y)."`
+	IssuerID string `name:"iss" required:"" help:"ID of the issuing certificate to generate the CRL."`
+	TTL      string `name:"ttl" help:"Validity duration/time-to-live until next update (default: crl.default_validity_hours setting)."`
 }
 
 func (gc *GenerateCmd) Run(ctx context.Context, svc *service.Service) error {
-	_, err := svc.GenerateCRL(ctx, service.GenerateCRLRequest{
+	detail, err := svc.GenerateCRLDetail(ctx, service.GenerateCRLRequest{
 		IssuerID: gc.IssuerID,
 		TTL:      gc.TTL,
 	})
-	return err
+	if err != nil {
+		return err
+	}
+	fmt.Printf("CRL generated: %s (number %d, entries %d)\n", detail.ID, detail.CRLNumber, detail.EntryCount)
+	return nil
 }

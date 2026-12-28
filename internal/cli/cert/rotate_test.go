@@ -18,6 +18,7 @@ import (
 	"crypto/rand"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"database/sql"
 	"math/big"
 	"testing"
 	"time"
@@ -81,7 +82,7 @@ func TestRotateCmd_Run(t *testing.T) {
 		SerialNumber:   "6001",
 		CommonName:     "Rotate Root CA",
 		Type:           "CA",
-		KeyID:          dbKey1.ID,
+		KeyID:          sql.NullString{String: dbKey1.ID, Valid: true},
 		Skid:           "rotate-skid",
 		Akid:           "rotate-akid",
 		Status:         "ACTIVE",

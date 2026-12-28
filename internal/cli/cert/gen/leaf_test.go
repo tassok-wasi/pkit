@@ -54,7 +54,7 @@ func TestLeafCmd_Run(t *testing.T) {
 		SerialNumber:   "9101",
 		CommonName:     "Leaf Signing Issuer CA",
 		Type:           string(pki.TypeRootCA),
-		KeyID:          dbIssuerKey.ID,
+		KeyID:          sql.NullString{String: dbIssuerKey.ID, Valid: true},
 		Skid:           "leaf-issuer-skid",
 		Akid:           "leaf-issuer-akid",
 		Status:         "ACTIVE",

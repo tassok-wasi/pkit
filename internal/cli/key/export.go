@@ -18,6 +18,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/tassok-wasi/pkit/internal/export"
 	"github.com/tassok-wasi/pkit/internal/service"
 )
 
@@ -29,15 +30,25 @@ type ExportCmd struct {
 }
 
 func (ec *ExportCmd) Run(ctx context.Context, svc *service.Service) error {
-	privKeyFilePath, pubKeyFilePath, err := svc.ExportKey(ctx, service.ExportKeyRequest{
+	privateArtifact, publicArtifact, err := svc.RenderKey(ctx, service.ExportKeyRequest{
 		ID:     ec.ID,
-		Path:   ec.Path,
 		Format: ec.Format,
 		Blob:   ec.Blob,
 	})
 	if err != nil {
 		return err
 	}
+	privKeyFilePath, pubKeyFilePath, err := export.ResolveKeyPaths(ec.Path, privateArtifact.Filename, publicArtifact.Filename)
+	if err != nil {
+		return err
+	}
+	if err := export.Write(privKeyFilePath, privateArtifact); err != nil {
+		return err
+	}
+	if err := export.Write(pubKeyFilePath, publicArtifact); err != nil {
+		return err
+	}
+	svc.RecordExport(ctx, "key", ec.ID, privateArtifact.Format)
 
 	fmt.Printf("Successfully exported Private Key to: %s\n", privKeyFilePath)
 	fmt.Printf("Successfully exported Public Key to:  %s\n", pubKeyFilePath)

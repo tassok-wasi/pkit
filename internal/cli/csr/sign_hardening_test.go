@@ -18,6 +18,7 @@ import (
 	"crypto/rand"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"database/sql"
 	"math/big"
 	"strconv"
 	"testing"
@@ -75,7 +76,7 @@ func seedSigningIssuer(t *testing.T) (sqlc.Key, sqlc.Certificate) {
 		SerialNumber:   serialString,
 		CommonName:     "Hardening Issuer CA",
 		Type:           "CA",
-		KeyID:          dbKey.ID,
+		KeyID:          sql.NullString{String: dbKey.ID, Valid: true},
 		Skid:           "hardening-issuer-skid",
 		Akid:           "hardening-issuer-skid",
 		Status:         "ACTIVE",
@@ -118,7 +119,7 @@ func seedPendingCSR(t *testing.T, name, commonName string, kp *pki.KeyPair) sqlc
 
 	record, err := testQuerier.CreateCSR(testCtx, sqlc.CreateCSRParams{
 		CommonName: commonName,
-		KeyID:      dbKey.ID,
+		KeyID:      sql.NullString{String: dbKey.ID, Valid: true},
 		Status:     "PENDING",
 		CsrPem:     string(pemBytes),
 	})

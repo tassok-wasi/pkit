@@ -18,6 +18,7 @@ import (
 	"crypto/rand"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"database/sql"
 	"os"
 	"path/filepath"
 	"testing"
@@ -53,7 +54,7 @@ func TestExportCmd_Run(t *testing.T) {
 		CommonName: "export.example.com",
 		CsrPem:     string(pemCSR),
 		Status:     "PENDING",
-		KeyID:      keys.ID,
+		KeyID:      sql.NullString{String: keys.ID, Valid: true},
 	})
 	if err != nil {
 		t.Fatalf("failed to seed CSR: %v", err)

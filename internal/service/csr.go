@@ -15,10 +15,7 @@
 package service
 
 import (
-	"bytes"
 	"context"
-	"crypto/ecdsa"
-	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
@@ -28,11 +25,16 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/tassok-wasi/pkit/internal/crypto"
+	pkgerr "github.com/tassok-wasi/pkit/internal/err"
+	"github.com/tassok-wasi/pkit/internal/export"
+	"github.com/tassok-wasi/pkit/internal/logger"
 	"github.com/tassok-wasi/pkit/internal/pki"
 	store "github.com/tassok-wasi/pkit/internal/store"
 	"github.com/tassok-wasi/pkit/internal/store/sqlc"
+	"github.com/tassok-wasi/pkit/internal/util"
 )
 
 // GenerateCSRRequest describes a certificate signing request to generate.
@@ -43,11 +45,14 @@ type GenerateCSRRequest struct {
 	KeyID   string
 }
 
-// ListCSRsRequest filters and paginates a CSR listing.
+// ListCSRsRequest filters, sorts, and paginates a CSR listing.
 type ListCSRsRequest struct {
-	Limit  int
-	Offset int
-	Status string
+	Limit   int
+	Offset  int
+	Status  string
+	Search  string
+	SortBy  string
+	SortDir string
 }
 
 // CSRSummary is a normalized row for listing CSRs.
@@ -55,8 +60,12 @@ type CSRSummary struct {
 	ID            string
 	CommonName    string
 	KeyID         string
+	KeyAlgorithm  string
 	Status        string
+	IsExternal    bool
 	CertificateID sql.NullString
+	ReviewedAt    sql.NullTime
+	CreatedAt     time.Time
 }
 
 // SignCSRRequest describes signing a pending CSR into a certificate.
@@ -68,6 +77,7 @@ type SignCSRRequest struct {
 	ExtKeyUsages []string
 	PathLen      *int
 	IssuerID     string
+	TemplateID   string
 }
 
 // CSRVerifyResult carries the outcome of a CSR integrity check.
@@ -81,7 +91,7 @@ type CSRVerifyResult struct {
 func (s *Service) GenerateCSR(ctx context.Context, req GenerateCSRRequest) (created sqlc.Csr, retErr error) {
 	dbKey, autoKey, err := s.resolveKey(ctx, req.KeyID, req.Subject.CommonName, pki.TypeLeaf, req.KeyType)
 	if err != nil {
-		return sqlc.Csr{}, fmt.Errorf("failed to resolve key for CSR: %w", err)
+		return sqlc.Csr{}, pkgerr.Wrap(pkgerr.KindValidation, err, "failed to resolve key for CSR")
 	}
 	if autoKey {
 		defer func() {
@@ -91,9 +101,9 @@ func (s *Service) GenerateCSR(ctx context.Context, req GenerateCSRRequest) (crea
 		}()
 	}
 
-	privateKey, _, err := parseKeyRecord(dbKey)
+	privateKey, publicKey, err := parseKeyRecord(dbKey)
 	if err != nil {
-		return sqlc.Csr{}, err
+		return sqlc.Csr{}, wrapError(err, "failed to decrypt or parse key")
 	}
 
 	keyType := strings.ToLower(strings.TrimSpace(dbKey.Algorithm))
@@ -105,7 +115,7 @@ func (s *Service) GenerateCSR(ctx context.Context, req GenerateCSRRequest) (crea
 	}
 	signatureAlgo, err := crypto.GetSignatureAlgorithm(keyType)
 	if err != nil {
-		return sqlc.Csr{}, err
+		return sqlc.Csr{}, pkgerr.Validation("invalid key type for CSR signing: %v", err)
 	}
 
 	csrTemplate := x509.CertificateRequest{
@@ -119,44 +129,165 @@ func (s *Service) GenerateCSR(ctx context.Context, req GenerateCSRRequest) (crea
 
 	csr, err := x509.CreateCertificateRequest(rand.Reader, &csrTemplate, privateKey)
 	if err != nil {
-		return sqlc.Csr{}, fmt.Errorf("failed to create CSR: %w", err)
+		return sqlc.Csr{}, pkgerr.Internal(err, "failed to create CSR")
 	}
 
 	csrPem, err := crypto.EncodeToPem(csr, "CERTIFICATE REQUEST")
 	if err != nil {
-		return sqlc.Csr{}, err
+		return sqlc.Csr{}, pkgerr.Internal(err, "failed to encode CSR")
 	}
 
-	created, retErr = createWithIDRetry("csrs", func() (sqlc.Csr, error) {
-		return s.q.CreateCSR(ctx, sqlc.CreateCSRParams{
-			CommonName:    csrTemplate.Subject.CommonName,
-			KeyID:         dbKey.ID,
-			Status:        "PENDING",
-			CsrPem:        string(csrPem),
-			CertificateID: sql.NullString{},
+	org, orgUnit, locality, province, country := subjectColumns(csrTemplate.Subject)
+	keyAlg, _, _ := publicKeyMetadata(publicKey)
+
+	csrSANs := csrSANRows(&csrTemplate)
+
+	err = store.RunInTx(ctx, s.db, func(txQuerier sqlc.Querier) error {
+		var txErr error
+		created, txErr = createWithIDRetry("csrs", func() (sqlc.Csr, error) {
+			return txQuerier.CreateCSR(ctx, sqlc.CreateCSRParams{
+				CommonName:           csrTemplate.Subject.CommonName,
+				KeyID:                sql.NullString{String: dbKey.ID, Valid: true},
+				Organization:         org,
+				OrganizationalUnit:   orgUnit,
+				Locality:             locality,
+				Province:             province,
+				Country:              country,
+				KeyAlgorithm:         nullString(keyAlg),
+				PublicKeyFingerprint: nullString(publicKeyFingerprint(publicKey)),
+				Status:               "PENDING",
+				CsrPem:               string(csrPem),
+				CertificateID:        sql.NullString{},
+			})
 		})
+		if txErr != nil {
+			return dbError("CSR", txErr)
+		}
+		for _, san := range csrSANs {
+			if txErr := txQuerier.CreateCSRSAN(ctx, sqlc.CreateCSRSANParams{
+				CsrID: created.ID,
+				Kind:  san.kind,
+				Value: san.value,
+			}); txErr != nil {
+				return pkgerr.Wrap(pkgerr.KindInternal, txErr, "failed to store CSR SAN")
+			}
+		}
+		return nil
 	})
-	return created, retErr
+	if err != nil {
+		retErr = wrapError(err, "transaction failed, data rolled back")
+		return sqlc.Csr{}, retErr
+	}
+	s.audit(ctx, "CSR_CREATED", "csr", created.ID, map[string]any{"common_name": created.CommonName})
+	logger.Debug("CSR generated", "id", created.ID, "common_name", created.CommonName)
+	return created, nil
+}
+
+// ImportCSR validates and stores an externally generated CSR. The CSR has no
+// local key_id; it can still be signed using its embedded public key.
+func (s *Service) ImportCSR(ctx context.Context, csrPEM string) (sqlc.Csr, error) {
+	parsed, err := crypto.ParseCSR(strings.TrimSpace(csrPEM))
+	if err != nil {
+		return sqlc.Csr{}, pkgerr.Validation("invalid CSR PEM: %v", err)
+	}
+	if err := parsed.CheckSignature(); err != nil {
+		return sqlc.Csr{}, pkgerr.Validation("CSR signature verification failed: %v", err)
+	}
+
+	canonicalPEM, err := crypto.EncodeToPem(parsed.Raw, "CERTIFICATE REQUEST")
+	if err != nil {
+		return sqlc.Csr{}, pkgerr.Internal(err, "failed to encode imported CSR")
+	}
+	org, orgUnit, locality, province, country := subjectColumns(parsed.Subject)
+	keyAlg, _, _ := publicKeyMetadata(parsed.PublicKey)
+	sans := csrSANRows(parsed)
+
+	var created sqlc.Csr
+	err = store.RunInTx(ctx, s.db, func(txQuerier sqlc.Querier) error {
+		var txErr error
+		created, txErr = createWithIDRetry("csrs", func() (sqlc.Csr, error) {
+			return txQuerier.CreateCSR(ctx, sqlc.CreateCSRParams{
+				CommonName:           parsed.Subject.CommonName,
+				KeyID:                sql.NullString{},
+				Organization:         org,
+				OrganizationalUnit:   orgUnit,
+				Locality:             locality,
+				Province:             province,
+				Country:              country,
+				KeyAlgorithm:         nullString(keyAlg),
+				PublicKeyFingerprint: nullString(publicKeyFingerprint(parsed.PublicKey)),
+				Status:               "PENDING",
+				CsrPem:               string(canonicalPEM),
+				CertificateID:        sql.NullString{},
+			})
+		})
+		if txErr != nil {
+			return dbError("CSR", txErr)
+		}
+		for _, san := range sans {
+			if txErr := txQuerier.CreateCSRSAN(ctx, sqlc.CreateCSRSANParams{
+				CsrID: created.ID,
+				Kind:  san.kind,
+				Value: san.value,
+			}); txErr != nil {
+				return pkgerr.Wrap(pkgerr.KindInternal, txErr, "failed to store CSR SAN")
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return sqlc.Csr{}, wrapError(err, "transaction failed, data rolled back")
+	}
+	s.audit(ctx, "CSR_IMPORTED", "csr", created.ID, map[string]any{"common_name": created.CommonName})
+	logger.Debug("CSR imported", "id", created.ID, "common_name", created.CommonName)
+	return created, nil
+}
+
+// csrSANRows extracts SAN rows from a certificate request.
+func csrSANRows(csr *x509.CertificateRequest) []certificateSANRow {
+	rows := make([]certificateSANRow, 0)
+	for _, name := range csr.DNSNames {
+		rows = append(rows, certificateSANRow{kind: "DNS", value: name})
+	}
+	for _, ip := range csr.IPAddresses {
+		rows = append(rows, certificateSANRow{kind: "IP", value: ip.String()})
+	}
+	for _, email := range csr.EmailAddresses {
+		rows = append(rows, certificateSANRow{kind: "EMAIL", value: email})
+	}
+	for _, uri := range csr.URIs {
+		rows = append(rows, certificateSANRow{kind: "URI", value: uri.String()})
+	}
+	return rows
 }
 
 // ListCSRs returns CSRs matching the given filters.
 func (s *Service) ListCSRs(ctx context.Context, req ListCSRsRequest) ([]CSRSummary, error) {
 	statusFilter := sql.NullString{String: req.Status, Valid: req.Status != ""}
+	search := strings.TrimSpace(req.Search)
+	searchFilter := sql.NullString{String: search, Valid: search != ""}
 
 	var summaries []CSRSummary
 
 	if req.Limit == 0 && req.Offset == 0 {
-		csrs, err := s.q.ListAllCSRs(ctx, statusFilter)
+		csrs, err := s.q.ListAllCSRs(ctx, sqlc.ListAllCSRsParams{
+			Status: statusFilter,
+			Search: searchFilter,
+		})
 		if err != nil {
-			return nil, fmt.Errorf("failed to fetch CSRs from DB: %w", err)
+			return nil, dbError("CSRs", err)
 		}
 		for _, c := range csrs {
 			summaries = append(summaries, CSRSummary{
 				ID:            c.ID,
 				CommonName:    c.CommonName,
-				KeyID:         c.KeyID,
+				KeyID:         c.KeyID.String,
+				KeyAlgorithm:  c.KeyAlgorithm.String,
 				Status:        c.Status,
+				IsExternal:    !c.KeyID.Valid || c.KeyID.String == "",
 				CertificateID: c.CertificateID,
+				ReviewedAt:    c.ReviewedAt,
+				CreatedAt:     c.CreatedAt,
 			})
 		}
 		return summaries, nil
@@ -164,19 +295,24 @@ func (s *Service) ListCSRs(ctx context.Context, req ListCSRsRequest) ([]CSRSumma
 
 	csrs, err := s.q.ListCSRs(ctx, sqlc.ListCSRsParams{
 		Status: statusFilter,
+		Search: searchFilter,
 		Limit:  int64(req.Limit),
 		Offset: int64(req.Offset),
 	})
 	if err != nil {
-		return nil, fmt.Errorf("failed to fetch CSRs from DB: %w", err)
+		return nil, dbError("CSRs", err)
 	}
 	for _, c := range csrs {
 		summaries = append(summaries, CSRSummary{
 			ID:            c.ID,
 			CommonName:    c.CommonName,
-			KeyID:         c.KeyID,
+			KeyID:         c.KeyID.String,
+			KeyAlgorithm:  c.KeyAlgorithm.String,
 			Status:        c.Status,
+			IsExternal:    !c.KeyID.Valid || c.KeyID.String == "",
 			CertificateID: c.CertificateID,
+			ReviewedAt:    c.ReviewedAt,
+			CreatedAt:     c.CreatedAt,
 		})
 	}
 	return summaries, nil
@@ -186,7 +322,7 @@ func (s *Service) ListCSRs(ctx context.Context, req ListCSRsRequest) ([]CSRSumma
 func (s *Service) GetCSR(ctx context.Context, id string) (sqlc.Csr, error) {
 	rec, err := s.q.GetCSRByID(ctx, id)
 	if err != nil {
-		return sqlc.Csr{}, fmt.Errorf("failed to fetch CSR from DB: %w", err)
+		return sqlc.Csr{}, dbError("CSR", err)
 	}
 	return rec, nil
 }
@@ -195,21 +331,25 @@ func (s *Service) GetCSR(ctx context.Context, id string) (sqlc.Csr, error) {
 func (s *Service) GetParsedCSR(ctx context.Context, id string) (*x509.CertificateRequest, error) {
 	rec, err := s.q.GetCSRByID(ctx, id)
 	if err != nil {
-		return nil, fmt.Errorf("failed to fetch CSR from DB: %w", err)
+		return nil, dbError("CSR", err)
 	}
-	return crypto.ParseCSR(rec.CsrPem)
+	csr, err := crypto.ParseCSR(rec.CsrPem)
+	if err != nil {
+		return nil, pkgerr.Internal(err, "failed to parse CSR")
+	}
+	return csr, nil
 }
 
 // VerifyCSR checks the self-signature, key strength, and stored-key match of a CSR.
 func (s *Service) VerifyCSR(ctx context.Context, id string) (CSRVerifyResult, error) {
 	csrRecord, err := s.q.GetCSRByID(ctx, id)
 	if err != nil {
-		return CSRVerifyResult{}, fmt.Errorf("failed to fetch CSR from DB: %w", err)
+		return CSRVerifyResult{}, dbError("CSR", err)
 	}
 
 	parsedCSR, err := crypto.ParseCSR(csrRecord.CsrPem)
 	if err != nil {
-		return CSRVerifyResult{}, err
+		return CSRVerifyResult{}, pkgerr.Internal(err, "failed to parse CSR")
 	}
 
 	var issues []string
@@ -230,14 +370,14 @@ func (s *Service) VerifyCSR(ctx context.Context, id string) (CSRVerifyResult, er
 		keyDetail = fmt.Sprintf("%T", pub)
 	}
 
-	if csrRecord.KeyID != "" {
-		keyRecord, err := s.q.GetKeyByID(ctx, csrRecord.KeyID)
+	if csrRecord.KeyID.Valid && csrRecord.KeyID.String != "" {
+		keyRecord, err := s.q.GetKeyByID(ctx, csrRecord.KeyID.String)
 		if err == nil {
 			keyBlock, _ := pem.Decode([]byte(keyRecord.PublicKeyPem))
 			if keyBlock != nil {
 				storedPubKey, err := x509.ParsePKIXPublicKey(keyBlock.Bytes)
 				if err == nil {
-					if !pubKeysEqual(parsedCSR.PublicKey, storedPubKey) {
+					if !crypto.PublicKeysEqual(parsedCSR.PublicKey, storedPubKey) {
 						issues = append(issues, "Key Match: Public key does NOT match stored key pair")
 					}
 				}
@@ -269,20 +409,20 @@ func (s *Service) ValidateCSR(ctx context.Context, id string) (pki.ValidationRes
 func (s *Service) DiffCSRs(ctx context.Context, id1, id2 string) (DiffResult, error) {
 	rec1, err := s.q.GetCSRByID(ctx, id1)
 	if err != nil {
-		return DiffResult{}, fmt.Errorf("failed to fetch CSR ID %s: %w", id1, err)
+		return DiffResult{}, dbError("CSR "+id1, err)
 	}
 	rec2, err := s.q.GetCSRByID(ctx, id2)
 	if err != nil {
-		return DiffResult{}, fmt.Errorf("failed to fetch CSR ID %s: %w", id2, err)
+		return DiffResult{}, dbError("CSR "+id2, err)
 	}
 
 	csr1, err := crypto.ParseCSR(rec1.CsrPem)
 	if err != nil {
-		return DiffResult{}, fmt.Errorf("failed to parse CSR ID %s: %w", id1, err)
+		return DiffResult{}, pkgerr.Internal(err, "failed to parse CSR %s", id1)
 	}
 	csr2, err := crypto.ParseCSR(rec2.CsrPem)
 	if err != nil {
-		return DiffResult{}, fmt.Errorf("failed to parse CSR ID %s: %w", id2, err)
+		return DiffResult{}, pkgerr.Internal(err, "failed to parse CSR %s", id2)
 	}
 
 	return DiffResult{
@@ -294,56 +434,68 @@ func (s *Service) DiffCSRs(ctx context.Context, id1, id2 string) (DiffResult, er
 
 // SignCSR issues a certificate from a pending CSR and marks the CSR as signed.
 func (s *Service) SignCSR(ctx context.Context, req SignCSRRequest) (sqlc.Certificate, error) {
-	hours, err := crypto.ParseTTLToHours(req.TTL)
+	tpl, err := s.loadTemplate(ctx, req.TemplateID)
 	if err != nil {
-		return sqlc.Certificate{}, fmt.Errorf("invalid TTL value: %w", err)
+		return sqlc.Certificate{}, err
+	}
+	applySignCSRTemplate(&req, tpl)
+	templateID := ""
+	if tpl != nil {
+		templateID = tpl.ID
+	}
+
+	hours, err := util.ParseTTLToHours(req.TTL)
+	if err != nil {
+		return sqlc.Certificate{}, pkgerr.Validation("invalid TTL value: %v", err)
 	}
 
 	dbCsr, err := s.q.GetCSRByID(ctx, req.ID)
 	if err != nil {
-		return sqlc.Certificate{}, fmt.Errorf("failed to fetch CSR from DB: %w", err)
+		return sqlc.Certificate{}, dbError("CSR", err)
 	}
 	if dbCsr.Status != "PENDING" {
-		return sqlc.Certificate{}, fmt.Errorf("CSR %s is not pending (status: %s)", dbCsr.ID, dbCsr.Status)
+		return sqlc.Certificate{}, pkgerr.Conflict("CSR %s is not pending (status: %s)", dbCsr.ID, dbCsr.Status)
 	}
 
 	csr, err := crypto.ParseCSR(dbCsr.CsrPem)
 	if err != nil {
-		return sqlc.Certificate{}, err
+		return sqlc.Certificate{}, pkgerr.Internal(err, "failed to parse CSR")
 	}
 	if err := csr.CheckSignature(); err != nil {
-		return sqlc.Certificate{}, fmt.Errorf("CSR signature verification failed: %w", err)
+		return sqlc.Certificate{}, pkgerr.Validation("CSR signature verification failed: %v", err)
 	}
 
-	keyRecord, err := s.q.GetKeyByID(ctx, dbCsr.KeyID)
-	if err != nil {
-		return sqlc.Certificate{}, fmt.Errorf("failed to fetch CSR key from DB: %w", err)
-	}
-	_, storedPublicKey, err := parseKeyRecord(keyRecord)
-	if err != nil {
-		return sqlc.Certificate{}, err
-	}
-	if !pubKeysEqual(csr.PublicKey, storedPublicKey) {
-		return sqlc.Certificate{}, errors.New("CSR public key does not match the associated stored key pair")
+	if dbCsr.KeyID.Valid && dbCsr.KeyID.String != "" {
+		keyRecord, err := s.q.GetKeyByID(ctx, dbCsr.KeyID.String)
+		if err != nil {
+			return sqlc.Certificate{}, dbError("CSR key", err)
+		}
+		_, storedPublicKey, err := parseKeyRecord(keyRecord)
+		if err != nil {
+			return sqlc.Certificate{}, wrapError(err, "failed to decrypt or parse key")
+		}
+		if !crypto.PublicKeysEqual(csr.PublicKey, storedPublicKey) {
+			return sqlc.Certificate{}, pkgerr.Validation("CSR public key does not match the associated stored key pair")
+		}
 	}
 
 	certType := pki.CertType(req.Type)
 	if certType != pki.TypeLeaf && certType != pki.TypeIntermediate {
-		return sqlc.Certificate{}, fmt.Errorf("unsupported certificate type for CSR signing: %s", req.Type)
+		return sqlc.Certificate{}, pkgerr.Validation("unsupported certificate type for CSR signing: %s", req.Type)
 	}
 
-	issuerCert, issuerPrivateKey, issuerSerial, err := s.resolveIssuer(ctx, req.IssuerID)
+	issuerCert, issuerPrivateKey, issuerSerial, issuerID, err := s.resolveIssuer(ctx, req.IssuerID)
 	if err != nil {
 		return sqlc.Certificate{}, err
 	}
 
 	keyUsages, err := crypto.ParseKeyUsages(req.KeyUsages)
 	if err != nil {
-		return sqlc.Certificate{}, err
+		return sqlc.Certificate{}, pkgerr.Validation("invalid key usage: %v", err)
 	}
 	extKeyUsages, err := crypto.ParseExtKeyUsages(req.ExtKeyUsages)
 	if err != nil {
-		return sqlc.Certificate{}, err
+		return sqlc.Certificate{}, pkgerr.Validation("invalid extended key usage: %v", err)
 	}
 
 	cert, err := pki.IssueCertificate(pki.CertOptions{
@@ -368,43 +520,78 @@ func (s *Service) SignCSR(ctx context.Context, req SignCSRRequest) (sqlc.Certifi
 		PathLen: req.PathLen,
 	})
 	if err != nil {
-		return sqlc.Certificate{}, fmt.Errorf("failed to issue certificate: %w", err)
+		return sqlc.Certificate{}, pkgerr.Validation("failed to issue certificate: %v", err)
 	}
 
 	var created sqlc.Certificate
 	err = store.RunInTx(ctx, s.db, func(txQuerier sqlc.Querier) error {
 		var txErr error
-		created, txErr = s.storeCertificate(ctx, txQuerier, cert, certType, dbCsr.KeyID, issuerSerial)
+		created, txErr = s.storeCertificate(ctx, txQuerier, cert, certType, dbCsr.KeyID.String, templateID, issuerSerial, issuerID)
 		if txErr != nil {
-			return fmt.Errorf("failed to create Certificate in DB: %w", txErr)
+			return wrapError(txErr, "failed to create certificate")
 		}
 
 		updated, txErr := txQuerier.UpdateCSRStatus(ctx, sqlc.UpdateCSRStatusParams{
 			Status:        "SIGNED",
 			CertificateID: sql.NullString{String: created.ID, Valid: true},
+			ReviewedAt:    sql.NullTime{Time: time.Now().UTC(), Valid: true},
 			ID:            dbCsr.ID,
 		})
 		if txErr != nil {
-			return fmt.Errorf("failed to update csr status: %w", txErr)
+			return dbError("CSR", txErr)
 		}
 		if updated != 1 {
-			return fmt.Errorf("CSR %s is no longer pending", dbCsr.ID)
+			return pkgerr.Conflict("CSR %s is no longer pending", dbCsr.ID)
 		}
 
 		return nil
 	})
 	if err != nil {
-		return sqlc.Certificate{}, fmt.Errorf("transaction failed, data rolled back: %w", err)
+		return sqlc.Certificate{}, wrapError(err, "transaction failed, data rolled back")
 	}
-
+	signDetails := map[string]any{"certificate_id": created.ID}
+	if templateID != "" {
+		signDetails["template_id"] = templateID
+	}
+	s.audit(ctx, "CSR_SIGNED", "csr", dbCsr.ID, signDetails)
+	logger.Debug("CSR signed", "csr_id", dbCsr.ID, "certificate_id", created.ID)
 	return created, nil
 }
 
-// ExportCSR writes a CSR to disk in PEM or DER format and returns the path.
-func (s *Service) ExportCSR(ctx context.Context, req ExportRequest) (string, error) {
+// RejectCSR marks a pending CSR as rejected with a review reason.
+func (s *Service) RejectCSR(ctx context.Context, id string, reason string) error {
+	reason = strings.TrimSpace(reason)
+	if reason == "" {
+		return pkgerr.Validation("rejection reason cannot be empty")
+	}
+	dbCsr, err := s.q.GetCSRByID(ctx, id)
+	if err != nil {
+		return dbError("CSR", err)
+	}
+	if dbCsr.Status != "PENDING" {
+		return pkgerr.Conflict("CSR %s is not pending (status: %s)", dbCsr.ID, dbCsr.Status)
+	}
+	updated, err := s.q.RejectCSR(ctx, sqlc.RejectCSRParams{
+		ReviewReason: sql.NullString{String: reason, Valid: true},
+		ReviewedAt:   sql.NullTime{Time: time.Now().UTC(), Valid: true},
+		ID:           id,
+	})
+	if err != nil {
+		return dbError("CSR", err)
+	}
+	if updated != 1 {
+		return pkgerr.Conflict("CSR %s is no longer pending", id)
+	}
+	s.audit(ctx, "CSR_REJECTED", "csr", id, map[string]any{"reason": reason})
+	logger.Debug("CSR rejected", "id", id, "reason", reason)
+	return nil
+}
+
+// RenderCSR builds a CSR export artifact in PEM or DER format.
+func (s *Service) RenderCSR(ctx context.Context, req ExportRequest) (export.Artifact, error) {
 	dbCsr, err := s.q.GetCSRByID(ctx, req.ID)
 	if err != nil {
-		return "", fmt.Errorf("failed to fetch CSR from DB: %w", err)
+		return export.Artifact{}, dbError("CSR", err)
 	}
 
 	format := strings.ToLower(strings.TrimSpace(req.Format))
@@ -414,7 +601,6 @@ func (s *Service) ExportCSR(ctx context.Context, req ExportRequest) (string, err
 
 	var data []byte
 	var ext string
-
 	switch format {
 	case "pem":
 		ext = ".pem"
@@ -423,47 +609,15 @@ func (s *Service) ExportCSR(ctx context.Context, req ExportRequest) (string, err
 		ext = ".der"
 		block, _ := pem.Decode([]byte(dbCsr.CsrPem))
 		if block == nil {
-			return "", errors.New("failed to decode PEM block into DER")
+			return export.Artifact{}, pkgerr.Internal(errors.New("decode failed"), "failed to decode PEM block into DER")
 		}
 		data = block.Bytes
 	default:
-		return "", fmt.Errorf("unsupported format '%s': expected 'pem' or 'der'", req.Format)
+		return export.Artifact{}, pkgerr.Unsupported("unsupported format %q: expected 'pem' or 'der'", req.Format)
 	}
 
-	defaultFilename := fmt.Sprintf("%s_csr", crypto.ToSnakeCase(dbCsr.CommonName))
-	csrFilePath, err := crypto.ResolveDestinationPath(req.Path, defaultFilename, ext)
-	if err != nil {
-		return "", fmt.Errorf("failed to resolve target path: %w", err)
-	}
-
-	if err := writeFile(csrFilePath, data, 0o644); err != nil {
-		return "", err
-	}
-
-	return csrFilePath, nil
-}
-
-// pubKeysEqual compares two public keys for cryptographic equality.
-func pubKeysEqual(a, b any) bool {
-	switch keyA := a.(type) {
-	case *rsa.PublicKey:
-		keyB, ok := b.(*rsa.PublicKey)
-		return ok && keyA.N.Cmp(keyB.N) == 0 && keyA.E == keyB.E
-	case *ecdsa.PublicKey:
-		keyB, ok := b.(*ecdsa.PublicKey)
-		if !ok || keyA.Curve != keyB.Curve {
-			return false
-		}
-		derA, errA := x509.MarshalPKIXPublicKey(keyA)
-		derB, errB := x509.MarshalPKIXPublicKey(keyB)
-		if errA != nil || errB != nil {
-			return false
-		}
-		return bytes.Equal(derA, derB)
-	case ed25519.PublicKey:
-		keyB, ok := b.(ed25519.PublicKey)
-		return ok && bytes.Equal(keyA, keyB)
-	default:
-		return false
-	}
+	defaultFilename := fmt.Sprintf("%s_csr", util.ToSnakeCase(dbCsr.CommonName))
+	filename := export.DefaultFilename(defaultFilename, ext)
+	logger.Debug("CSR rendered for export", "id", dbCsr.ID, "format", format)
+	return export.Artifact{Filename: filename, Content: data, Mode: 0o644, Format: format}, nil
 }

@@ -19,47 +19,72 @@ import (
 	"fmt"
 	"os"
 	"text/tabwriter"
+	"time"
 
 	"github.com/tassok-wasi/pkit/internal/service"
 )
 
 type ListCmd struct {
-	Limit    int    `name:"limit" short:"l" help:"Maximum number of CRLs to display."`
-	Offset   int    `name:"offset" short:"o" help:"Number of initial rows to skip for pagination."`
-	IssuerID string `name:"iss" required:"" help:"Filter CRLs by the issuing certificate's ID."`
+	Limit         int    `name:"limit" short:"l" help:"Maximum number of CRLs to display."`
+	Offset        int    `name:"offset" short:"o" help:"Number of initial rows to skip for pagination."`
+	IssuerID      string `name:"iss" help:"Filter CRLs by the issuing certificate's ID."`
+	ExpiresBefore string `name:"expires-before" help:"Only CRLs expiring before this time (YYYY-MM-DD or RFC3339)."`
+	ExpiresAfter  string `name:"expires-after" help:"Only CRLs expiring after this time (YYYY-MM-DD or RFC3339)."`
+	SortBy        string `name:"sort-by" help:"Sort field (id, crl_number, issuer_id, this_update, next_update, created_at)."`
+	SortDir       string `name:"sort-dir" help:"Sort direction (asc or desc)."`
+}
+
+func parseTime(value string) (time.Time, error) {
+	if value == "" {
+		return time.Time{}, nil
+	}
+	if t, err := time.Parse(time.RFC3339, value); err == nil {
+		return t, nil
+	}
+	if t, err := time.Parse("2006-01-02", value); err == nil {
+		return t, nil
+	}
+	return time.Time{}, fmt.Errorf("invalid time %q: use YYYY-MM-DD or RFC3339", value)
 }
 
 func (lc *ListCmd) Run(ctx context.Context, svc *service.Service) error {
-	w := tabwriter.NewWriter(os.Stdout, 0, 0, 4, ' ', 0)
-
-	fmt.Fprintln(w, "ID\tNAME\tCRL NUMBER\tTHIS UPDATE\tNEXT UPDATE")
-	fmt.Fprintln(w, "--\t----\t----------\t-----------\t-----------")
-
-	crls, err := svc.ListCRLs(ctx, service.ListCRLsRequest{
-		Limit:    lc.Limit,
-		Offset:   lc.Offset,
-		IssuerID: lc.IssuerID,
+	expiresBefore, err := parseTime(lc.ExpiresBefore)
+	if err != nil {
+		return err
+	}
+	expiresAfter, err := parseTime(lc.ExpiresAfter)
+	if err != nil {
+		return err
+	}
+	page, err := svc.QueryCRLs(ctx, service.ListCRLsRequest{
+		Limit:         lc.Limit,
+		Offset:        lc.Offset,
+		IssuerID:      lc.IssuerID,
+		ExpiresBefore: expiresBefore,
+		ExpiresAfter:  expiresAfter,
+		SortBy:        lc.SortBy,
+		SortDir:       lc.SortDir,
 	})
 	if err != nil {
 		return err
 	}
-
-	if len(crls) == 0 {
-		fmt.Printf("No CRLs found for issuer ID: %s\n", lc.IssuerID)
+	if len(page.Items) == 0 {
+		fmt.Printf("No CRLs found (total: %d).\n", page.Total)
 		return nil
 	}
 
-	for _, crl := range crls {
-		thisUpdateStr := crl.ThisUpdate.Format("2006-01-02 15:04:05")
-		nextUpdateStr := crl.NextUpdate.Format("2006-01-02 15:04:05")
-
-		fmt.Fprintf(w, "%s\t%s\t%d\t%s\t%s\n",
-			crl.ID,
-			crl.Name,
-			crl.CrlNumber,
-			thisUpdateStr,
-			nextUpdateStr,
-		)
+	w := tabwriter.NewWriter(os.Stdout, 0, 0, 4, ' ', 0)
+	fmt.Fprintln(w, "ID\tNAME\tCRL NUMBER\tISSUER ID\tENTRIES\tTHIS UPDATE\tNEXT UPDATE")
+	fmt.Fprintln(w, "--\t----\t----------\t---------\t-------\t-----------\t-----------")
+	for _, item := range page.Items {
+		fmt.Fprintf(w, "%s\t%s\t%d\t%s\t%d\t%s\t%s\n",
+			item.ID, item.Name, item.CRLNumber, item.IssuerID, item.EntryCount,
+			item.ThisUpdate.Format("2006-01-02 15:04:05"),
+			item.NextUpdate.Format("2006-01-02 15:04:05"))
 	}
-	return w.Flush()
+	if err := w.Flush(); err != nil {
+		return err
+	}
+	fmt.Printf("\nShowing %d of %d CRL(s).\n", len(page.Items), page.Total)
+	return nil
 }

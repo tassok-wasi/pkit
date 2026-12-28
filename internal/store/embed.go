@@ -13,7 +13,15 @@
 // limitations under the License.
 package store
 
-import _ "embed"
+import (
+	"embed"
+)
 
 //go:embed schema.sql
 var Schema string
+
+// migrations holds the ordered goose migrations. Schema is the final schema
+// snapshot used by sqlc and by in-memory test databases.
+//
+//go:embed migrations/*.sql
+var Migrations embed.FS

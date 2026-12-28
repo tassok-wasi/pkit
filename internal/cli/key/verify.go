@@ -16,7 +16,7 @@ package key
 
 import (
 	"context"
-	"log"
+	"fmt"
 
 	"github.com/tassok-wasi/pkit/internal/service"
 )
@@ -30,7 +30,7 @@ func (vc *VerifyCmd) Run(ctx context.Context, svc *service.Service) error {
 		return err
 	}
 
-	log.Println("Success: The stored private key matches the stored public key.")
+	fmt.Println("Success: The stored private key matches the stored public key.")
 
 	return nil
 }

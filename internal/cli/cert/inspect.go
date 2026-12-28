@@ -27,6 +27,7 @@ import (
 
 	"github.com/tassok-wasi/pkit/internal/crypto"
 	"github.com/tassok-wasi/pkit/internal/service"
+	"github.com/tassok-wasi/pkit/internal/util"
 )
 
 type InspectCmd struct {
@@ -99,8 +100,8 @@ func (ic *InspectCmd) outputJSON(cert *x509.Certificate, keyAlgo, keySize string
 	if ic.Fingerprint {
 		sum1 := sha1.Sum(cert.Raw)
 		sum256 := sha256.Sum256(cert.Raw)
-		out.SHA1 = crypto.FormatFingerprint(sum1[:])
-		out.SHA256 = crypto.FormatFingerprint(sum256[:])
+		out.SHA1 = util.FormatFingerprint(sum1[:])
+		out.SHA256 = util.FormatFingerprint(sum256[:])
 	}
 
 	jsonBytes, err := json.MarshalIndent(out, "", "  ")
@@ -174,8 +175,8 @@ func (ic *InspectCmd) outputPretty(cert *x509.Certificate, keyAlgo, keySize stri
 		fmt.Fprintln(w, "[ Certificate Fingerprints ]")
 		sum1 := sha1.Sum(cert.Raw)
 		sum256 := sha256.Sum256(cert.Raw)
-		fmt.Fprintf(w, "  SHA-1:\t%s\n", crypto.FormatFingerprint(sum1[:]))
-		fmt.Fprintf(w, "  SHA-256:\t%s\n", crypto.FormatFingerprint(sum256[:]))
+		fmt.Fprintf(w, "  SHA-1:\t%s\n", util.FormatFingerprint(sum1[:]))
+		fmt.Fprintf(w, "  SHA-256:\t%s\n", util.FormatFingerprint(sum256[:]))
 		fmt.Fprintln(w, strings.Repeat("─", 60))
 	}
 

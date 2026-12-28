@@ -18,6 +18,7 @@ import (
 	"crypto/rand"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"database/sql"
 	"testing"
 
 	"github.com/tassok-wasi/pkit/internal/crypto"
@@ -50,7 +51,7 @@ func TestInspectCmd_Run(t *testing.T) {
 
 	dbCSR, err := testQuerier.CreateCSR(testCtx, sqlc.CreateCSRParams{
 		CommonName: "inspect.example.com",
-		KeyID:      dbKey.ID,
+		KeyID:      sql.NullString{String: dbKey.ID, Valid: true},
 		CsrPem:     string(pemCSR),
 		Status:     "PENDING",
 	})

@@ -18,6 +18,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/tassok-wasi/pkit/internal/export"
 	"github.com/tassok-wasi/pkit/internal/service"
 )
 
@@ -28,14 +29,21 @@ type ExportCmd struct {
 }
 
 func (ec *ExportCmd) Run(ctx context.Context, svc *service.Service) error {
-	csrFilePath, err := svc.ExportCSR(ctx, service.ExportRequest{
+	artifact, err := svc.RenderCSR(ctx, service.ExportRequest{
 		ID:     ec.ID,
-		Path:   ec.Path,
 		Format: ec.Format,
 	})
 	if err != nil {
 		return err
 	}
+	csrFilePath, err := export.ResolvePath(ec.Path, artifact.Filename)
+	if err != nil {
+		return err
+	}
+	if err := export.Write(csrFilePath, artifact); err != nil {
+		return err
+	}
+	svc.RecordExport(ctx, "csr", ec.ID, artifact.Format)
 
 	fmt.Printf("Successfully exported CSR to: %s\n", csrFilePath)
 	return nil

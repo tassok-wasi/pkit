@@ -21,10 +21,8 @@ import (
 	"crypto/rsa"
 	"crypto/x509"
 	"encoding/asn1"
-	"encoding/hex"
 	"fmt"
 	"math/big"
-	"strings"
 )
 
 // GetSerialNumber generates a random 128-bit certificate serial number.
@@ -63,27 +61,6 @@ func GetKeyDetails(key any) (algoType string, sizeInfo string) {
 		sizeInfo = "N/A"
 	}
 	return algoType, sizeInfo
-}
-
-// TruncateHex renders the first 16 bytes of a byte slice as hex.
-func TruncateHex(b []byte) string {
-	if len(b) == 0 {
-		return "empty"
-	}
-	fullHex := hex.EncodeToString(b)
-	if len(fullHex) > 32 {
-		return fullHex[:32]
-	}
-	return fullHex
-}
-
-// FormatFingerprint formats a byte slice fingerprint into standard double-spaced format (e.g., "AA:BB:CC:...").
-func FormatFingerprint(b []byte) string {
-	var parts []string
-	for _, val := range b {
-		parts = append(parts, fmt.Sprintf("%02X", val))
-	}
-	return strings.Join(parts, ":")
 }
 
 // Structural definition for parsing RFC 5280 Authority Key Identifier

@@ -55,7 +55,7 @@ func TestIntermediateCmd_Run(t *testing.T) {
 		SerialNumber:   "9001",
 		CommonName:     "Parent Root CA",
 		Type:           "CA",
-		KeyID:          dbRootKey.ID,
+		KeyID:          sql.NullString{String: dbRootKey.ID, Valid: true},
 		Skid:           "parent-skid",
 		Akid:           "parent-akid",
 		Status:         "ACTIVE",

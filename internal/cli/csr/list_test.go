@@ -15,6 +15,7 @@
 package csr
 
 import (
+	"database/sql"
 	"testing"
 
 	"github.com/tassok-wasi/pkit/internal/crypto"
@@ -42,7 +43,7 @@ func TestListCmd_Run(t *testing.T) {
 		CommonName: "list.example.com",
 		CsrPem:     "PEM_DATA",
 		Status:     "PENDING",
-		KeyID:      dbKey.ID,
+		KeyID:      sql.NullString{String: dbKey.ID, Valid: true},
 	})
 	if err != nil {
 		t.Fatalf("failed to seed CSR: %v", err)

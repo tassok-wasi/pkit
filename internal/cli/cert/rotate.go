@@ -15,7 +15,7 @@ package cert
 
 import (
 	"context"
-	"log"
+	"fmt"
 
 	"github.com/tassok-wasi/pkit/internal/service"
 )
@@ -28,20 +28,22 @@ type RotateCmd struct {
 }
 
 func (rc *RotateCmd) Run(ctx context.Context, svc *service.Service) error {
-	oldCert, err := svc.GetCertificate(ctx, rc.ID)
+	oldCert, err := svc.GetCertificateDetail(ctx, rc.ID)
 	if err != nil {
 		return err
 	}
 
-	if _, err := svc.RotateCertificate(ctx, service.RotateRequest{
+	detail, err := svc.RotateCertificateDetail(ctx, service.RotateRequest{
 		ID:       rc.ID,
 		IssuerID: rc.IssuerID,
 		KeyID:    rc.KeyID,
 		KeyType:  rc.KeyType,
-	}); err != nil {
+	})
+	if err != nil {
 		return err
 	}
 
-	log.Printf("Success: Successfully rotated certificate (Old Serial: %s, Type: %s)", oldCert.SerialNumber, oldCert.Type)
+	fmt.Printf("Certificate rotated: %s (old serial %s, new serial %s, type %s)\n",
+		detail.ID, oldCert.SerialNumber, detail.SerialNumber, detail.Type)
 	return nil
 }

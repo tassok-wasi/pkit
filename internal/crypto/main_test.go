@@ -17,13 +17,14 @@ package crypto
 import (
 	"os"
 	"testing"
-
-	"github.com/zalando/go-keyring"
 )
 
-// TestMain installs an in-memory keyring so the suite does not depend on a
-// real OS secret service (D-Bus) being available.
+// TestMain activates a test DEK so crypto tests do not depend on user input.
 func TestMain(m *testing.M) {
-	keyring.MockInit()
+	if dek, err := GenerateDEK(); err != nil {
+		panic(err)
+	} else if err := SetActiveDEK(dek); err != nil {
+		panic(err)
+	}
 	os.Exit(m.Run())
 }

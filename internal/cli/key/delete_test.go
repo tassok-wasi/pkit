@@ -15,6 +15,7 @@
 package key
 
 import (
+	"database/sql"
 	"testing"
 	"time"
 
@@ -46,7 +47,7 @@ func TestDeleteCmd_Run(t *testing.T) {
 		SerialNumber:       "delete-key-cert-1",
 		CommonName:         "Delete Key Cert",
 		Type:               "LEAF",
-		KeyID:              inUseKey.ID,
+		KeyID:              sql.NullString{String: inUseKey.ID, Valid: true},
 		IssuerSerialNumber: sqlc.CreateCertificateParams{}.IssuerSerialNumber,
 		Skid:               "delete-key-cert-skid",
 		Akid:               "delete-key-cert-akid",

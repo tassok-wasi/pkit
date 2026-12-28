@@ -18,16 +18,11 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"log"
 	"os"
 	"path/filepath"
 
 	"github.com/tassok-wasi/pkit/internal/cli"
-	"github.com/tassok-wasi/pkit/internal/cli/cert"
-	"github.com/tassok-wasi/pkit/internal/cli/crl"
-	"github.com/tassok-wasi/pkit/internal/cli/csr"
-	"github.com/tassok-wasi/pkit/internal/cli/key"
-	"github.com/tassok-wasi/pkit/internal/crypto"
+	"github.com/tassok-wasi/pkit/internal/cli/auth"
 	"github.com/tassok-wasi/pkit/internal/service"
 	"github.com/tassok-wasi/pkit/internal/store"
 	"github.com/tassok-wasi/pkit/internal/store/sqlc"
@@ -35,80 +30,97 @@ import (
 	"github.com/alecthomas/kong"
 )
 
-type CLI struct {
-	Init cli.InitCmd `cmd:"" help:"Initialize the application, environment configuration, and database storage."`
-
-	Cert cert.CertCmd `cmd:"" help:"Manage X.509 certificates (generate, inspect, verify, revoke, rotate, export)."`
-	Key  key.KeyCmd   `cmd:"" help:"Manage cryptographic key pairs (list, inspect, verify integrity, export)."`
-	CSR  csr.CSRCmd   `cmd:"" help:"Manage Certificate Signing Requests (generate, inspect, sign, export)."`
-	CRL  crl.CrlCmd   `cmd:"" help:"Manage Certificate Revocation Lists (generate, inspect, verify, export)."`
-}
-
-func (c *CLI) AfterApply(ctx *kong.Context) error {
-	currentCmd := ctx.Selected().Name
-
-	if currentCmd == "init" {
-		return nil
-	}
-
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return fmt.Errorf("could not get user home directory: %w", err)
-	}
-
-	appDataPath := filepath.Join(home, ".pkit")
-	dbPath := filepath.Join(appDataPath, "pkit.db")
-
-	if _, err := os.Stat(dbPath); os.IsNotExist(err) {
-		return fmt.Errorf("application not initialized. Please run 'pkit init' first")
-	}
-
-	if _, err := crypto.GetMasterKey(); err != nil {
-		return fmt.Errorf("application not properly initialized. Please run 'pkit init' first")
-	}
-
-	return nil
-}
-
 func main() {
-	app := CLI{}
-
+	ctx := context.Background()
 	home, err := os.UserHomeDir()
 	if err != nil {
-		log.Fatalf("could not get user home directory: %v", err)
+		fatal(fmt.Errorf("could not get user home directory: %w", err))
+	}
+	dbPath := filepath.Join(home, ".pkit", "pkit.db")
+
+	// No arguments starts the interactive session mode.
+	if len(os.Args) == 1 {
+		if err := runSession(ctx, dbPath); err != nil {
+			fatal(err)
+		}
+		return
 	}
 
-	appDataPath := filepath.Join(home, ".pkit")
-	dbPath := filepath.Join(appDataPath, "pkit.db")
-
-	var connection *sql.DB
-	var svc *service.Service
-
-	ctx := context.Background()
-
-	kongCtx := kong.Parse(&app,
+	app := &cli.CLI{}
+	kongCtx := kong.Parse(app,
 		kong.Name("pkit"),
 		kong.Description("A complete internal PKI lifecycle management toolkit."),
 		kong.ConfigureHelp(kong.HelpOptions{NoExpandSubcommands: true}),
 		kong.BindTo(ctx, (*context.Context)(nil)),
 	)
 
-	if kongCtx.Selected().Name != "init" {
-		connection, err = store.GetConnection(dbPath)
-		if err != nil {
-			log.Fatalf("Database connection error: %v", err)
+	selected := kongCtx.Selected().Name
+	if selected == "init" {
+		if err := kongCtx.Run(); err != nil {
+			fatal(err)
 		}
-		defer connection.Close()
-
-		if err := connection.Ping(); err != nil {
-			log.Fatalf("Cannot connect to database: %v", err)
-		}
-
-		svc = service.New(connection, sqlc.New(connection))
-		kongCtx.Bind(svc)
+		return
 	}
 
-	if err := kongCtx.Run(); err != nil {
-		log.Fatal(err)
+	if selected == "shell" {
+		if err := runSession(ctx, dbPath); err != nil {
+			fatal(err)
+		}
+		return
 	}
+
+	connection, svc, err := openUnlockedService(ctx, dbPath)
+	if err != nil {
+		fatal(err)
+	}
+	defer connection.Close()
+	defer svc.LockVault()
+
+	if err := kongCtx.Run(svc); err != nil {
+		fatal(err)
+	}
+}
+
+func fatal(err error) {
+	fmt.Fprintln(os.Stderr, err)
+	os.Exit(1)
+}
+
+func openUnlockedService(ctx context.Context, dbPath string) (*sql.DB, *service.Service, error) {
+	if _, err := os.Stat(dbPath); os.IsNotExist(err) {
+		return nil, nil, fmt.Errorf("application not initialized. Please run 'pkit init' first")
+	}
+
+	connection, err := store.GetConnection(dbPath)
+	if err != nil {
+		return nil, nil, fmt.Errorf("database connection error: %w", err)
+	}
+	if err := connection.Ping(); err != nil {
+		_ = connection.Close()
+		return nil, nil, fmt.Errorf("cannot connect to database: %w", err)
+	}
+
+	svc := service.New(connection, sqlc.New(connection))
+	svc.SetAuditContext("cli", "")
+
+	password, err := auth.ReadPassword("Enter vault password: ")
+	if err != nil {
+		_ = connection.Close()
+		return nil, nil, fmt.Errorf("password prompt error: %w", err)
+	}
+	if err := svc.UnlockVault(ctx, password); err != nil {
+		_ = connection.Close()
+		return nil, nil, fmt.Errorf("vault unlock error: %w", err)
+	}
+	return connection, svc, nil
+}
+
+func runSession(ctx context.Context, dbPath string) error {
+	connection, svc, err := openUnlockedService(ctx, dbPath)
+	if err != nil {
+		return err
+	}
+	defer connection.Close()
+	defer svc.LockVault()
+	return cli.RunSession(ctx, svc, os.Stdin, os.Stdout)
 }

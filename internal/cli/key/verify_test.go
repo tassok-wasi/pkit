@@ -18,6 +18,7 @@ import (
 	"crypto/rand"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"database/sql"
 	"math/big"
 	"testing"
 	"time"
@@ -69,7 +70,7 @@ func TestVerifyCmd_Run(t *testing.T) {
 		SerialNumber:   "1001",
 		CommonName:     "Verify Test Cert",
 		Type:           "LEAF",
-		KeyID:          dbKey.ID,
+		KeyID:          sql.NullString{String: dbKey.ID, Valid: true},
 		Skid:           "skid-123",
 		Akid:           "akid-123",
 		Status:         "ACTIVE",

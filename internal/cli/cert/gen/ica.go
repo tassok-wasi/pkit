@@ -17,7 +17,7 @@ package gen
 import (
 	"context"
 	"crypto/x509/pkix"
-	"log"
+	"fmt"
 
 	"github.com/tassok-wasi/pkit/internal/pki"
 	"github.com/tassok-wasi/pkit/internal/service"
@@ -32,18 +32,23 @@ type ICACmd struct {
 	Province           []string `name:"st" help:"State or province (ST) name(s) for the certificate subject."`
 	StreetAddress      []string `name:"street" help:"Street address(es) for the certificate subject."`
 	PostalCode         []string `name:"postal-code" help:"Postal code(s) for the certificate subject."`
-	TTL                string   `name:"ttl" required:"" default:"17280h" help:"Validity duration/time-to-live for the certificate (e.g., 8760h, 30d, 10y)."`
+	TTL                string   `name:"ttl" help:"Validity duration/time-to-live for the certificate (default: 17280h unless a template supplies it)."`
 	KeyUsages          []string `name:"ku" enum:"digital-signature,content-commitment,key-encipherment,data-encipherment,key-agreement,cert-sign,crl-sign,encipher-only,decipher-only" help:"Key usage extensions to enable (can be specified multiple times or comma-separated)."`
 	ExtKeyUsages       []string `name:"eku" enum:"any,server-auth,client-auth,code-signing,email-protection,time-stamping,ocsp-signing" help:"Extended key usage (EKU) extensions to enable (can be specified multiple times or comma-separated)."`
 	PathLen            *int     `name:"path-len" help:"Maximum allowed path length for downstream CA certificates (omit for no constraint, 0 for leaf-only)."`
 
-	IssuerID string `name:"iss" help:"ID of the issuing parent certificate."`
-	KeyID    string `name:"kid" short:"k" help:"ID of the key pair; a new key is generated automatically when omitted."`
-	KeyType  string `name:"key-type" enum:"rsa-2048,rsa-4096,ecdsa-256,ecdsa-384,ecdsa-521,ed25519" default:"ed25519" help:"Algorithm for the automatically generated key pair (ignored when --kid is provided)."`
+	IssuerID   string `name:"iss" help:"ID of the issuing parent certificate."`
+	KeyID      string `name:"kid" short:"k" help:"ID of the key pair; a new key is generated automatically when omitted."`
+	KeyType    string `name:"key-type" help:"Algorithm for the automatically generated key pair (default: ed25519, unless a template supplies it)."`
+	TemplateID string `name:"template" help:"ID of a certificate template to apply."`
 }
 
 func (ic *ICACmd) Run(ctx context.Context, svc *service.Service) error {
-	_, err := svc.IssueCertificate(ctx, service.IssueRequest{
+	ttl := ic.TTL
+	if ttl == "" && ic.TemplateID == "" {
+		ttl = "17280h"
+	}
+	detail, err := svc.IssueCertificateDetail(ctx, service.IssueRequest{
 		Type: pki.TypeIntermediate,
 		Subject: pkix.Name{
 			Country:            ic.Country,
@@ -55,19 +60,18 @@ func (ic *ICACmd) Run(ctx context.Context, svc *service.Service) error {
 			PostalCode:         ic.PostalCode,
 			CommonName:         ic.CommonName,
 		},
-		TTL:          ic.TTL,
+		TTL:          ttl,
 		KeyID:        ic.KeyID,
 		KeyType:      ic.KeyType,
 		IssuerID:     ic.IssuerID,
 		KeyUsages:    ic.KeyUsages,
 		ExtKeyUsages: ic.ExtKeyUsages,
 		PathLen:      ic.PathLen,
+		TemplateID:   ic.TemplateID,
 	})
 	if err != nil {
 		return err
 	}
-
-	log.Println("Success: successfully Created Certificate.")
-
+	fmt.Printf("Certificate created: %s (serial %s, type %s)\n", detail.ID, detail.SerialNumber, detail.Type)
 	return nil
 }

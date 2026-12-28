@@ -65,7 +65,7 @@ func TestInspectCmd_Run(t *testing.T) {
 		SerialNumber:   "2001",
 		CommonName:     "Inspect Target Cert",
 		Type:           "LEAF",
-		KeyID:          dbKey.ID,
+		KeyID:          sql.NullString{String: dbKey.ID, Valid: true},
 		Skid:           "inspect-skid",
 		Akid:           "inspect-akid",
 		Status:         "ACTIVE",

@@ -17,7 +17,7 @@ package csr
 import (
 	"context"
 	"crypto/x509/pkix"
-	"log"
+	"fmt"
 
 	"github.com/tassok-wasi/pkit/internal/crypto"
 	"github.com/tassok-wasi/pkit/internal/pki"
@@ -52,7 +52,7 @@ func (gc *GenerateCmd) Run(ctx context.Context, svc *service.Service) error {
 		return err
 	}
 
-	_, err = svc.GenerateCSR(ctx, service.GenerateCSRRequest{
+	detail, err := svc.GenerateCSRDetail(ctx, service.GenerateCSRRequest{
 		Subject: pkix.Name{
 			Country:            gc.Country,
 			Organization:       gc.Organization,
@@ -76,7 +76,6 @@ func (gc *GenerateCmd) Run(ctx context.Context, svc *service.Service) error {
 		return err
 	}
 
-	log.Println("Success: successfully Created Certificate Signing Request.")
-
+	fmt.Printf("CSR created: %s (%s, status %s)\n", detail.ID, detail.CommonName, detail.Status)
 	return nil
 }

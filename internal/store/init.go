@@ -14,7 +14,6 @@
 package store
 
 import (
-	"context"
 	"database/sql"
 	"fmt"
 	"log"
@@ -22,7 +21,7 @@ import (
 	"path/filepath"
 )
 
-// InitializeDB handles creating the folder, the file, and running the schema
+// InitializeDB handles creating the folder, the file, and applying migrations.
 func InitializeDB(dbDir string) error {
 	if err := os.MkdirAll(dbDir, 0o700); err != nil {
 		return fmt.Errorf("failed to create directory: %w", err)
@@ -35,20 +34,19 @@ func InitializeDB(dbDir string) error {
 	dbPath := filepath.Join(dbDir, "pkit.db")
 	fmt.Printf("Initializing database at: %s\n", dbPath)
 
-	dsn := fmt.Sprintf("file:%s?_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=synchronous(NORMAL)", dbPath)
-
-	db, err := sql.Open("sqlite", dsn)
+	db, err := sql.Open("sqlite", sqliteDSN(dbPath, false))
 	if err != nil {
 		return fmt.Errorf("failed to open database: %w", err)
 	}
 	defer db.Close()
+	db.SetMaxOpenConns(1)
 
 	if err := db.Ping(); err != nil {
 		return fmt.Errorf("failed to reach database: %w", err)
 	}
 
-	if _, err := db.ExecContext(context.Background(), Schema); err != nil {
-		return fmt.Errorf("failed to execute schema initialization: %w", err)
+	if err := Migrate(db, dbPath); err != nil {
+		return fmt.Errorf("failed to initialize database schema: %w", err)
 	}
 	if err := secureDBFiles(dbPath); err != nil {
 		return err

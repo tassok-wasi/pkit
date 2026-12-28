@@ -1,6 +1,6 @@
 # pkit - PKI Lifecycle Management Toolkit
 
-`pkit` is a complete internal Public Key Infrastructure (PKI) lifecycle management CLI tool. It provides comprehensive management of cryptographic keys, X.509 certificates, Certificate Signing Requests (CSRs), and Certificate Revocation Lists (CRLs) with a SQLite-backed persistent database and OS keyring integration.
+`pkit` is a complete internal Public Key Infrastructure (PKI) lifecycle management CLI tool. It provides comprehensive management of cryptographic keys, X.509 certificates, Certificate Signing Requests (CSRs), and Certificate Revocation Lists (CRLs) with a SQLite-backed persistent database and password-protected envelope encryption.
 
 ---
 
@@ -10,7 +10,7 @@
 - **Certificate Management:** Generate Root CAs, Intermediate CAs, and Leaf certificates; inspect, validate, verify chains, revoke, rotate, and delete certificates
 - **CSR Management:** Generate, inspect, sign, and export Certificate Signing Requests
 - **CRL Management:** Generate, inspect, verify, and export Certificate Revocation Lists
-- **Secure Storage:** Private keys are encrypted using AES-GCM with a master key stored in the OS keyring
+- **Secure Storage:** Private keys are encrypted using AES-256-GCM with a data encryption key (DEK) that is wrapped with an Argon2id-derived key and stored in the database settings table
 - **Export Formats:** PEM, DER, PKCS#12, and PKCS#7 support
 
 ---
@@ -31,7 +31,20 @@ go install github.com/tassok-wasi/pkit@latest
 pkit init
 ```
 
-This creates the database (`~/.pkit/pkit.db`) and generates a master key stored in your OS keyring.
+This creates the database (`~/.pkit/pkit.db`), asks for a vault password, and generates a random data encryption key (DEK). The DEK is wrapped with a key derived from your password using Argon2id and stored in the `settings` table. The password itself is never stored. Commands prompt for the password to unwrap the DEK; set `PKIT_PASSWORD` to supply it non-interactively.
+
+### Interactive Session and Headless Usage
+
+Run `pkit` with no arguments (or `pkit shell`) to unlock the vault once and enter an interactive session. Type `help` to list commands, `help <command>` for details, `unlock`/`lock` to manage the active vault key, and `exit` or `quit` to leave.
+
+For scripts and headless use, run one-shot commands with `PKIT_PASSWORD`:
+
+```bash
+PKIT_PASSWORD=secret pkit key list
+PKIT_PASSWORD=secret pkit vault backup
+```
+
+Change the vault password non-interactively with `PKIT_PASSWORD` and `PKIT_NEW_PASSWORD`. Additional command groups cover vault backups/restore/integrity (`pkit vault`), settings (`pkit settings`), certificate templates (`pkit template`), and audit events (`pkit audit`).
 
 ### 2. Generate a Key Pair
 
@@ -369,8 +382,9 @@ pkit crl export 4d5e6f708192 --path ./crl --format der
 
 ## Security Notes
 
-- **Private keys are encrypted** using AES-256-GCM before being stored in the database
-- **Master key** is stored in the OS keyring (macOS Keychain, Windows Credential Manager, or Linux Secret Service)
+- **Private keys are encrypted** using AES-256-GCM with a random 32-byte DEK before being stored in the database
+- **Envelope encryption** wraps the DEK with an Argon2id-derived key. Only the wrapped DEK (salt, KDF parameters, and ciphertext) is stored in the `settings` table; no password or password hash is persisted
+- **Password changes** re-wrap the existing DEK with a new key, so stored encrypted data does not need to be re-encrypted
 - **Sensitive files** are written with `0600` permissions
 - **Database** uses WAL journal mode and foreign key constraints
 

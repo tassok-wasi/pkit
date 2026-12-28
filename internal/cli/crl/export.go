@@ -18,6 +18,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/tassok-wasi/pkit/internal/export"
 	"github.com/tassok-wasi/pkit/internal/service"
 )
 
@@ -28,14 +29,21 @@ type ExportCmd struct {
 }
 
 func (ec *ExportCmd) Run(ctx context.Context, svc *service.Service) error {
-	crlFilePath, err := svc.ExportCRL(ctx, service.ExportRequest{
+	artifact, err := svc.RenderCRL(ctx, service.ExportRequest{
 		ID:     ec.ID,
-		Path:   ec.Path,
 		Format: ec.Format,
 	})
 	if err != nil {
 		return err
 	}
+	crlFilePath, err := export.ResolvePath(ec.Path, artifact.Filename)
+	if err != nil {
+		return err
+	}
+	if err := export.Write(crlFilePath, artifact); err != nil {
+		return err
+	}
+	svc.RecordExport(ctx, "crl", ec.ID, artifact.Format)
 
 	fmt.Printf("Successfully exported CRL to: %s\n", crlFilePath)
 	return nil

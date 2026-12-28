@@ -24,54 +24,42 @@ import (
 )
 
 type ListCmd struct {
-	Limit  int    `name:"limit" short:"l" help:"Maximum number of CSRs to display."`
-	Offset int    `name:"offset" short:"o" help:"Number of initial rows to skip for pagination."`
-	Status string `name:"status" short:"s" help:"Filter CSRs by status (e.g., PENDING, REJECTED, SIGNED)."`
+	Limit   int    `name:"limit" short:"l" help:"Maximum number of CSRs to display."`
+	Offset  int    `name:"offset" short:"o" help:"Number of initial rows to skip for pagination."`
+	Status  string `name:"status" short:"s" help:"Filter CSRs by status (e.g., PENDING, REJECTED, SIGNED)."`
+	Search  string `name:"search" help:"Search common name or subject fields."`
+	SortBy  string `name:"sort-by" help:"Sort field (id, common_name, status, key_algorithm, created_at)."`
+	SortDir string `name:"sort-dir" help:"Sort direction (asc or desc)."`
 }
 
 func (lc *ListCmd) Run(ctx context.Context, svc *service.Service) error {
-	summaries, err := svc.ListCSRs(ctx, service.ListCSRsRequest{
-		Limit:  lc.Limit,
-		Offset: lc.Offset,
-		Status: lc.Status,
+	page, err := svc.QueryCSRs(ctx, service.ListCSRsRequest{
+		Limit:   lc.Limit,
+		Offset:  lc.Offset,
+		Status:  lc.Status,
+		Search:  lc.Search,
+		SortBy:  lc.SortBy,
+		SortDir: lc.SortDir,
 	})
 	if err != nil {
 		return err
 	}
-
-	if len(summaries) == 0 {
-		fmt.Println("No CSRs found.")
+	if len(page.Items) == 0 {
+		fmt.Printf("No CSRs found (total: %d).\n", page.Total)
 		return nil
 	}
 
 	w := tabwriter.NewWriter(os.Stdout, 0, 0, 4, ' ', 0)
-
-	if lc.Status == "SIGNED" {
-		fmt.Fprintln(w, "ID\tCOMMON NAME\tKEY ID\tSTATUS\tCERTIFICATE SERIAL NUMBER")
-		fmt.Fprintln(w, "--\t-----------\t------\t------\t-------------------------")
-	} else {
-		fmt.Fprintln(w, "ID\tCOMMON NAME\tKEY ID\tSTATUS")
-		fmt.Fprintln(w, "--\t-----------\t------\t------")
+	fmt.Fprintln(w, "ID\tCOMMON NAME\tKEY ID\tALGORITHM\tSTATUS\tEXTERNAL\tCERTIFICATE ID")
+	fmt.Fprintln(w, "--\t-----------\t------\t---------\t------\t--------\t--------------")
+	for _, csr := range page.Items {
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%t\t%s\n",
+			csr.ID, csr.CommonName, csr.KeyID, csr.KeyAlgorithm,
+			csr.Status, csr.IsExternal, csr.CertificateID.String)
 	}
-
-	for _, csr := range summaries {
-		if lc.Status == "SIGNED" {
-			fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n",
-				csr.ID,
-				csr.CommonName,
-				csr.KeyID,
-				csr.Status,
-				csr.CertificateID.String,
-			)
-		} else {
-			fmt.Fprintf(w, "%s\t%s\t%s\t%s\n",
-				csr.ID,
-				csr.CommonName,
-				csr.KeyID,
-				csr.Status,
-			)
-		}
+	if err := w.Flush(); err != nil {
+		return err
 	}
-
-	return w.Flush()
+	fmt.Printf("\nShowing %d of %d CSR(s).\n", len(page.Items), page.Total)
+	return nil
 }

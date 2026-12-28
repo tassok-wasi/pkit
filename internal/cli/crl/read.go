@@ -43,7 +43,7 @@ func (rc *ReadCmd) Run(ctx context.Context, svc *service.Service) error {
 	fmt.Fprintf(w, "Issuer ID:\t%s\n", crl.IssuerID)
 	fmt.Fprintf(w, "This Update:\t%s\n", crl.ThisUpdate.Format("2006-01-02 15:04:05"))
 	fmt.Fprintf(w, "Next Update:\t%s\n", crl.NextUpdate.Format("2006-01-02 15:04:05"))
-	fmt.Fprintf(w, "Created At:\t%s\n", crl.CreatedAt.Time.Format("2006-01-02 15:04:05"))
+	fmt.Fprintf(w, "Created At:\t%s\n", crl.CreatedAt.Format("2006-01-02 15:04:05"))
 
 	fmt.Fprintln(w, "\nRAW PEM DATA")
 	fmt.Fprintln(w, "------------")

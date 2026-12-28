@@ -19,20 +19,20 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"database/sql"
-	"encoding/hex"
 	"encoding/pem"
 	"errors"
-	"fmt"
 	"math/big"
-	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/tassok-wasi/pkit/internal/crypto"
+	pkgerr "github.com/tassok-wasi/pkit/internal/err"
+	"github.com/tassok-wasi/pkit/internal/export"
+	"github.com/tassok-wasi/pkit/internal/logger"
 	"github.com/tassok-wasi/pkit/internal/pki"
 	store "github.com/tassok-wasi/pkit/internal/store"
 	"github.com/tassok-wasi/pkit/internal/store/sqlc"
+	"github.com/tassok-wasi/pkit/internal/util"
 
 	"software.sslmate.com/src/go-pkcs12"
 )
@@ -49,6 +49,7 @@ type IssueRequest struct {
 	KeyUsages    []string
 	ExtKeyUsages []string
 	PathLen      *int
+	TemplateID   string
 }
 
 // RotateRequest describes a certificate rotation.
@@ -59,12 +60,19 @@ type RotateRequest struct {
 	KeyType  string
 }
 
-// ListCertificatesRequest filters and paginates a certificate listing.
+// ListCertificatesRequest filters, sorts, and paginates a certificate listing.
 type ListCertificatesRequest struct {
-	Limit  int
-	Offset int
-	Status string
-	Type   string
+	Limit         int
+	Offset        int
+	Status        string
+	Type          string
+	Search        string
+	IssuerID      string
+	Algorithm     string
+	ExpiresBefore time.Time
+	ExpiresAfter  time.Time
+	SortBy        string
+	SortDir       string
 }
 
 // CertificateSummary is a normalized row for listing certificates.
@@ -74,6 +82,14 @@ type CertificateSummary struct {
 	CommonName   string
 	Type         string
 	Status       string
+	NotAfter     time.Time
+	IsRevoked    bool
+	IsKeyless    bool
+	Skid         string
+	Akid         string
+	IssuerID     string
+	KeyID        string
+	KeyAlgorithm string
 	CreatedAt    time.Time
 }
 
@@ -84,19 +100,17 @@ type DiffResult struct {
 	Diffs []pki.FieldDiff
 }
 
-// ExportRequest describes a single-artifact export to disk.
+// ExportRequest describes a single-artifact export to render.
 type ExportRequest struct {
 	ID     string
-	Path   string
 	Format string
 	// TrustOnly exports only the CA trust chain, excluding the leaf certificate.
 	TrustOnly bool
 }
 
-// ExportBundleRequest describes a certificate + key bundle export.
+// ExportBundleRequest describes a certificate + key bundle export to render.
 type ExportBundleRequest struct {
 	ID         string
-	Path       string
 	Format     string
 	PassPhrase string
 }
@@ -104,14 +118,24 @@ type ExportBundleRequest struct {
 // IssueCertificate issues a Root CA, Intermediate CA, or Leaf certificate and
 // persists it.
 func (s *Service) IssueCertificate(ctx context.Context, req IssueRequest) (created sqlc.Certificate, retErr error) {
-	hours, err := crypto.ParseTTLToHours(req.TTL)
+	tpl, err := s.loadTemplate(ctx, req.TemplateID)
 	if err != nil {
-		return sqlc.Certificate{}, fmt.Errorf("invalid TTL value: %w", err)
+		return sqlc.Certificate{}, err
+	}
+	applyIssueTemplate(&req, tpl)
+	templateID := ""
+	if tpl != nil {
+		templateID = tpl.ID
+	}
+
+	hours, err := util.ParseTTLToHours(req.TTL)
+	if err != nil {
+		return sqlc.Certificate{}, pkgerr.Validation("invalid TTL value: %v", err)
 	}
 
 	dbKey, autoKey, err := s.resolveKey(ctx, req.KeyID, req.Subject.CommonName, req.Type, req.KeyType)
 	if err != nil {
-		return sqlc.Certificate{}, fmt.Errorf("failed to resolve key for certificate: %w", err)
+		return sqlc.Certificate{}, pkgerr.Wrap(pkgerr.KindValidation, err, "failed to resolve key for certificate")
 	}
 	if autoKey {
 		defer func() {
@@ -122,15 +146,15 @@ func (s *Service) IssueCertificate(ctx context.Context, req IssueRequest) (creat
 	}
 	privateKey, publicKey, err := parseKeyRecord(dbKey)
 	if err != nil {
-		return sqlc.Certificate{}, err
+		return sqlc.Certificate{}, wrapError(err, "failed to decrypt or parse key")
 	}
 
 	var parentCert *x509.Certificate
 	var parentKey any
-	var issuerSerial string
+	var issuerSerial, issuerID string
 
 	if req.Type != pki.TypeRootCA {
-		parentCert, parentKey, issuerSerial, err = s.resolveIssuer(ctx, req.IssuerID)
+		parentCert, parentKey, issuerSerial, issuerID, err = s.resolveIssuer(ctx, req.IssuerID)
 		if err != nil {
 			return sqlc.Certificate{}, err
 		}
@@ -138,11 +162,11 @@ func (s *Service) IssueCertificate(ctx context.Context, req IssueRequest) (creat
 
 	keyUsages, err := crypto.ParseKeyUsages(req.KeyUsages)
 	if err != nil {
-		return sqlc.Certificate{}, err
+		return sqlc.Certificate{}, pkgerr.Validation("invalid key usage: %v", err)
 	}
 	extKeyUsages, err := crypto.ParseExtKeyUsages(req.ExtKeyUsages)
 	if err != nil {
-		return sqlc.Certificate{}, err
+		return sqlc.Certificate{}, pkgerr.Validation("invalid extended key usage: %v", err)
 	}
 
 	cert, err := pki.IssueCertificate(pki.CertOptions{
@@ -163,17 +187,37 @@ func (s *Service) IssueCertificate(ctx context.Context, req IssueRequest) (creat
 		PathLen: req.PathLen,
 	})
 	if err != nil {
-		return sqlc.Certificate{}, fmt.Errorf("failed to issue certificate: %w", err)
+		return sqlc.Certificate{}, pkgerr.Validation("failed to issue certificate: %v", err)
 	}
 
-	created, retErr = s.storeCertificate(ctx, s.q, cert, req.Type, dbKey.ID, issuerSerial)
-	return created, retErr
+	err = store.RunInTx(ctx, s.db, func(txQuerier sqlc.Querier) error {
+		var txErr error
+		created, txErr = s.storeCertificate(ctx, txQuerier, cert, req.Type, dbKey.ID, templateID, issuerSerial, issuerID)
+		return txErr
+	})
+	if err != nil {
+		retErr = wrapError(err, "transaction failed, data rolled back")
+		return sqlc.Certificate{}, retErr
+	}
+	issueDetails := map[string]any{
+		"common_name": created.CommonName,
+		"type":        created.Type,
+		"serial":      created.SerialNumber,
+	}
+	if templateID != "" {
+		issueDetails["template_id"] = templateID
+	}
+	s.audit(ctx, "CERTIFICATE_ISSUED", "certificate", created.ID, issueDetails)
+	logger.Debug("certificate issued", "id", created.ID, "common_name", created.CommonName, "type", created.Type)
+	return created, nil
 }
 
 // ListCertificates returns certificates matching the given filters.
 func (s *Service) ListCertificates(ctx context.Context, req ListCertificatesRequest) ([]CertificateSummary, error) {
 	statusFilter := sql.NullString{String: req.Status, Valid: req.Status != ""}
 	typeFilter := sql.NullString{String: req.Type, Valid: req.Type != ""}
+	search := strings.TrimSpace(req.Search)
+	searchFilter := sql.NullString{String: search, Valid: search != ""}
 
 	var summaries []CertificateSummary
 
@@ -181,9 +225,10 @@ func (s *Service) ListCertificates(ctx context.Context, req ListCertificatesRequ
 		certs, err := s.q.ListAllCertificates(ctx, sqlc.ListAllCertificatesParams{
 			Status: statusFilter,
 			Type:   typeFilter,
+			Search: searchFilter,
 		})
 		if err != nil {
-			return nil, fmt.Errorf("failed to fetch certificates from DB: %w", err)
+			return nil, dbError("certificates", err)
 		}
 		for _, c := range certs {
 			summaries = append(summaries, CertificateSummary{
@@ -192,7 +237,15 @@ func (s *Service) ListCertificates(ctx context.Context, req ListCertificatesRequ
 				CommonName:   c.CommonName,
 				Type:         c.Type,
 				Status:       c.Status,
-				CreatedAt:    c.CreatedAt.Time,
+				NotAfter:     c.NotAfter,
+				IsRevoked:    c.IsRevoked.Valid && c.IsRevoked.Int64 == 1,
+				IsKeyless:    !c.KeyID.Valid || c.KeyID.String == "",
+				Skid:         c.Skid,
+				Akid:         c.Akid,
+				IssuerID:     c.IssuerID.String,
+				KeyID:        c.KeyID.String,
+				KeyAlgorithm: c.KeyAlgorithm.String,
+				CreatedAt:    c.CreatedAt,
 			})
 		}
 		return summaries, nil
@@ -201,11 +254,12 @@ func (s *Service) ListCertificates(ctx context.Context, req ListCertificatesRequ
 	certs, err := s.q.ListCertificates(ctx, sqlc.ListCertificatesParams{
 		Status: statusFilter,
 		Type:   typeFilter,
+		Search: searchFilter,
 		Limit:  int64(req.Limit),
 		Offset: int64(req.Offset),
 	})
 	if err != nil {
-		return nil, fmt.Errorf("failed to fetch certificates from DB: %w", err)
+		return nil, dbError("certificates", err)
 	}
 	for _, c := range certs {
 		summaries = append(summaries, CertificateSummary{
@@ -214,7 +268,15 @@ func (s *Service) ListCertificates(ctx context.Context, req ListCertificatesRequ
 			CommonName:   c.CommonName,
 			Type:         c.Type,
 			Status:       c.Status,
-			CreatedAt:    c.CreatedAt.Time,
+			NotAfter:     c.NotAfter,
+			IsRevoked:    c.IsRevoked.Valid && c.IsRevoked.Int64 == 1,
+			IsKeyless:    !c.KeyID.Valid || c.KeyID.String == "",
+			Skid:         c.Skid,
+			Akid:         c.Akid,
+			IssuerID:     c.IssuerID.String,
+			KeyID:        c.KeyID.String,
+			KeyAlgorithm: c.KeyAlgorithm.String,
+			CreatedAt:    c.CreatedAt,
 		})
 	}
 	return summaries, nil
@@ -224,7 +286,7 @@ func (s *Service) ListCertificates(ctx context.Context, req ListCertificatesRequ
 func (s *Service) GetCertificate(ctx context.Context, id string) (sqlc.Certificate, error) {
 	rec, err := s.getCertificateRecord(ctx, id)
 	if err != nil {
-		return sqlc.Certificate{}, fmt.Errorf("failed to fetch certificate from DB: %w", err)
+		return sqlc.Certificate{}, dbError("certificate", err)
 	}
 	if rec.Status != "REVOKED" && time.Now().After(rec.NotAfter) {
 		rec.Status = "EXPIRED"
@@ -234,45 +296,74 @@ func (s *Service) GetCertificate(ctx context.Context, id string) (sqlc.Certifica
 
 // GetCertificateSerialNumber returns the serial number of a stored certificate.
 func (s *Service) GetCertificateSerialNumber(ctx context.Context, id string) (string, error) {
-	return s.q.GetCertificateSerialNumberByID(ctx, id)
+	serial, err := s.q.GetCertificateSerialNumberByID(ctx, id)
+	if err != nil {
+		return "", dbError("certificate", err)
+	}
+	return serial, nil
 }
 
 // GetParsedCertificate returns the parsed X.509 certificate for a stored record.
 func (s *Service) GetParsedCertificate(ctx context.Context, id string) (*x509.Certificate, error) {
 	rec, err := s.getCertificateRecord(ctx, id)
 	if err != nil {
-		return nil, fmt.Errorf("failed to fetch certificate from DB: %w", err)
+		return nil, dbError("certificate", err)
 	}
-	return parseCertificateRecord(rec)
+	cert, err := parseCertificateRecord(rec)
+	if err != nil {
+		return nil, pkgerr.Internal(err, "failed to parse certificate")
+	}
+	return cert, nil
 }
 
 // RevokeCertificate marks a certificate as revoked with the given reason.
+// When crl.auto_generate_on_revoke is true, a new CRL for the issuer is
+// generated immediately after the revocation commits (documented two-step: the
+// revocation is durable even if the subsequent CRL generation fails).
 func (s *Service) RevokeCertificate(ctx context.Context, id string, reason string) error {
 	dbCert, err := s.getCertificateRecord(ctx, id)
 	if err != nil {
-		return fmt.Errorf("failed to fetch certificate from DB: %w", err)
+		return dbError("certificate", err)
 	}
 
 	if dbCert.IsRevoked.Int64 == 1 {
-		return fmt.Errorf("certificate with ID %s is already revoked", id)
+		return pkgerr.Conflict("certificate with ID %s is already revoked", id)
 	}
 
 	revReasonCode, err := crypto.ParseRevocationReason(reason)
 	if err != nil {
-		return err
+		return pkgerr.Validation("invalid revocation reason: %v", err)
 	}
 
 	_, err = s.q.RevokeCertificate(ctx, sqlc.RevokeCertificateParams{
 		Status:           "REVOKED",
 		IsRevoked:        sql.NullInt64{Int64: 1, Valid: true},
-		RevocationTime:   sql.NullTime{Time: time.Now(), Valid: true},
+		RevocationTime:   sql.NullTime{Time: time.Now().UTC(), Valid: true},
 		RevocationReason: sql.NullInt64{Int64: int64(revReasonCode), Valid: true},
 		SerialNumber:     dbCert.SerialNumber,
 	})
 	if err != nil {
-		return fmt.Errorf("failed to Revoke Certificate: %w", err)
+		return dbError("certificate", err)
 	}
+	s.audit(ctx, "CERTIFICATE_REVOKED", "certificate", id, map[string]any{"reason": reason})
+	logger.Debug("certificate revoked", "id", id, "reason", reason)
 
+	autoCRL, err := s.GetSetting(ctx, SettingCRLAutoGenerateOnRevoke)
+	if err != nil {
+		return wrapError(err, "certificate revoked, but failed to read automatic CRL setting")
+	}
+	if strings.EqualFold(strings.TrimSpace(autoCRL), "true") && dbCert.IssuerID.Valid && dbCert.IssuerID.String != "" {
+		if _, err := s.generateCRL(ctx, GenerateCRLRequest{IssuerID: dbCert.IssuerID.String}, "system"); err != nil {
+			// Revocation is already committed. Do not return an error that would
+			// make callers retry and receive an "already revoked" conflict;
+			// record the auto-CRL failure for diagnostics instead.
+			logger.Warn("automatic CRL generation failed", "certificate_id", id, "issuer_id", dbCert.IssuerID.String, "error", err)
+			s.auditWithSource(ctx, "system", "CRL_AUTO_GENERATE_FAILED", "certificate", id, map[string]any{
+				"issuer_id": dbCert.IssuerID.String,
+				"error":     err.Error(),
+			})
+		}
+	}
 	return nil
 }
 
@@ -281,18 +372,18 @@ func (s *Service) RevokeCertificate(ctx context.Context, id string, reason strin
 func (s *Service) RotateCertificate(ctx context.Context, req RotateRequest) (created sqlc.Certificate, retErr error) {
 	dbCert, err := s.getCertificateRecord(ctx, req.ID)
 	if err != nil {
-		return sqlc.Certificate{}, fmt.Errorf("failed to fetch certificate from DB: %w", err)
+		return sqlc.Certificate{}, dbError("certificate", err)
 	}
 	cert, err := parseCertificateRecord(dbCert)
 	if err != nil {
-		return sqlc.Certificate{}, fmt.Errorf("failed to parse certificate: %w", err)
+		return sqlc.Certificate{}, pkgerr.Internal(err, "failed to parse certificate")
 	}
 
 	certType := pki.CertType(dbCert.Type)
 
 	keyPair, autoKey, err := s.resolveKey(ctx, req.KeyID, cert.Subject.CommonName, certType, req.KeyType)
 	if err != nil {
-		return sqlc.Certificate{}, fmt.Errorf("failed to resolve key for rotated certificate: %w", err)
+		return sqlc.Certificate{}, pkgerr.Wrap(pkgerr.KindInternal, err, "failed to resolve key for rotated certificate")
 	}
 	if autoKey {
 		defer func() {
@@ -303,27 +394,27 @@ func (s *Service) RotateCertificate(ctx context.Context, req RotateRequest) (cre
 	}
 	privateKey, publicKey, err := parseKeyRecord(keyPair)
 	if err != nil {
-		return sqlc.Certificate{}, fmt.Errorf("failed to parse keys: %w", err)
+		return sqlc.Certificate{}, wrapError(err, "failed to parse keys")
 	}
 
 	if dbCert.IsRevoked.Valid && dbCert.IsRevoked.Int64 == 1 {
-		return sqlc.Certificate{}, fmt.Errorf("failed to rotate certificate: certificate is revoked")
+		return sqlc.Certificate{}, pkgerr.Validation("failed to rotate certificate: certificate is revoked")
 	}
 
 	var issuerCert *x509.Certificate
 	var issuerPrivateKey any
-	var issuerSerial string
+	var issuerSerial, issuerID string
 
 	if certType != pki.TypeRootCA {
 		if req.IssuerID == "" {
-			return sqlc.Certificate{}, fmt.Errorf("issuer ID (--iss) is required when rotating Intermediate or Leaf certificates")
+			return sqlc.Certificate{}, pkgerr.Validation("issuer ID is required when rotating Intermediate or Leaf certificates")
 		}
-		issuerCert, issuerPrivateKey, issuerSerial, err = s.resolveIssuer(ctx, req.IssuerID)
+		issuerCert, issuerPrivateKey, issuerSerial, issuerID, err = s.resolveIssuer(ctx, req.IssuerID)
 		if err != nil {
 			return sqlc.Certificate{}, err
 		}
 		if time.Now().After(issuerCert.NotAfter) {
-			return sqlc.Certificate{}, fmt.Errorf("failed to rotate certificate: specified issuer (ID: %s) has expired", req.IssuerID)
+			return sqlc.Certificate{}, pkgerr.Validation("failed to rotate certificate: specified issuer (ID: %s) has expired", req.IssuerID)
 		}
 	}
 
@@ -342,11 +433,11 @@ func (s *Service) RotateCertificate(ctx context.Context, req RotateRequest) (cre
 
 	keyUsages, err := crypto.ParseKeyUsages(crypto.MarshalKeyUsage(cert.KeyUsage))
 	if err != nil {
-		return sqlc.Certificate{}, err
+		return sqlc.Certificate{}, pkgerr.Internal(err, "failed to map existing key usage")
 	}
 	extKeyUsages, err := crypto.ParseExtKeyUsages(crypto.MarshalExtKeyUsages(cert.ExtKeyUsage))
 	if err != nil {
-		return sqlc.Certificate{}, err
+		return sqlc.Certificate{}, pkgerr.Internal(err, "failed to map existing extended key usage")
 	}
 
 	newCert, err := pki.IssueCertificate(pki.CertOptions{
@@ -372,14 +463,14 @@ func (s *Service) RotateCertificate(ctx context.Context, req RotateRequest) (cre
 		PathLen: pathLen,
 	})
 	if err != nil {
-		return sqlc.Certificate{}, fmt.Errorf("failed to issue rotated Certificate: %w", err)
+		return sqlc.Certificate{}, pkgerr.Validation("failed to issue rotated certificate: %v", err)
 	}
 
 	err = store.RunInTx(ctx, s.db, func(txQuerier sqlc.Querier) error {
 		var txErr error
-		created, txErr = s.storeCertificate(ctx, txQuerier, newCert, certType, keyPair.ID, issuerSerial)
+		created, txErr = s.storeCertificate(ctx, txQuerier, newCert, certType, keyPair.ID, dbCert.TemplateID.String, issuerSerial, issuerID)
 		if txErr != nil {
-			return fmt.Errorf("failed to insert new rotated Certificate in DB: %w", txErr)
+			return wrapError(txErr, "failed to insert new rotated certificate")
 		}
 
 		_, txErr = txQuerier.UpdateCertificate(ctx, sqlc.UpdateCertificateParams{
@@ -390,36 +481,72 @@ func (s *Service) RotateCertificate(ctx context.Context, req RotateRequest) (cre
 			SerialNumber:     dbCert.SerialNumber,
 		})
 		if txErr != nil {
-			return fmt.Errorf("failed to update old Certificate status in DB: %w", txErr)
+			return dbError("certificate", txErr)
+		}
+
+		if txErr = txQuerier.SetCertificateRenewal(ctx, sqlc.SetCertificateRenewalParams{
+			SupersededByID: sql.NullString{String: created.ID, Valid: true},
+			ID:             dbCert.ID,
+		}); txErr != nil {
+			return dbError("certificate", txErr)
+		}
+		if txErr = txQuerier.SetCertificateRenewal(ctx, sqlc.SetCertificateRenewalParams{
+			RenewedFromID: sql.NullString{String: dbCert.ID, Valid: true},
+			ID:            created.ID,
+		}); txErr != nil {
+			return dbError("certificate", txErr)
 		}
 
 		return nil
 	})
 	if err != nil {
-		return sqlc.Certificate{}, fmt.Errorf("transaction failed, data rolled back: %w", err)
+		retErr = wrapError(err, "transaction failed, data rolled back")
+		return sqlc.Certificate{}, retErr
 	}
-
-	return created, retErr
+	s.audit(ctx, "CERTIFICATE_ROTATED", "certificate", created.ID, map[string]any{"previous_id": dbCert.ID})
+	logger.Debug("certificate rotated", "id", created.ID, "previous_id", dbCert.ID)
+	return created, nil
 }
 
 // DeleteCertificate removes a certificate from the database.
 func (s *Service) DeleteCertificate(ctx context.Context, id string) error {
 	dbCert, err := s.getCertificateRecord(ctx, id)
 	if err != nil {
-		return fmt.Errorf("failed to fetch certificate from DB: %w", err)
+		return dbError("certificate", err)
 	}
 
 	dependents, err := s.q.CountCertificatesByIssuerSerialNumber(ctx, sql.NullString{String: dbCert.SerialNumber, Valid: true})
 	if err != nil {
-		return fmt.Errorf("failed to check certificate dependents: %w", err)
+		return dbError("certificate dependents", err)
 	}
+	byID, err := s.q.CountCertificatesByIssuerID(ctx, sql.NullString{String: dbCert.ID, Valid: true})
+	if err != nil {
+		return dbError("certificate dependents", err)
+	}
+	dependents += byID
 	if dependents > 0 {
-		return fmt.Errorf("cannot delete certificate: it is the issuer of %d certificate(s)", dependents)
+		return pkgerr.InUse("cannot delete certificate: it is the issuer of %d certificate(s)", dependents)
+	}
+	crls, err := s.q.CountCRLsByIssuerID(ctx, dbCert.ID)
+	if err != nil {
+		return dbError("certificate dependents", err)
+	}
+	if crls > 0 {
+		return pkgerr.InUse("cannot delete certificate: %d CRL(s) reference it as issuer", crls)
+	}
+	csrs, err := s.q.CountCSRsByCertificateID(ctx, sql.NullString{String: dbCert.ID, Valid: true})
+	if err != nil {
+		return dbError("certificate dependents", err)
+	}
+	if csrs > 0 {
+		return pkgerr.InUse("cannot delete certificate: %d CSR(s) reference it", csrs)
 	}
 
 	if err := s.q.DeleteCertificateByID(ctx, id); err != nil {
-		return fmt.Errorf("failed to delete certificate from DB: %w", err)
+		return dbError("certificate", err)
 	}
+	s.audit(ctx, "CERTIFICATE_DELETED", "certificate", id, map[string]any{"serial": dbCert.SerialNumber})
+	logger.Debug("certificate deleted", "id", id)
 	return nil
 }
 
@@ -435,11 +562,11 @@ func (s *Service) VerifyCertificateChain(ctx context.Context, id string) ([]*x50
 
 	if cert.Subject.String() == cert.Issuer.String() {
 		if err := cert.CheckSignatureFrom(cert); err != nil {
-			return nil, fmt.Errorf("root certificate self-signature verification failed: %w", err)
+			return nil, pkgerr.Validation("root certificate self-signature verification failed: %v", err)
 		}
 		now := time.Now()
 		if now.Before(cert.NotBefore) || now.After(cert.NotAfter) {
-			return nil, fmt.Errorf("root certificate is outside its validity period")
+			return nil, pkgerr.Validation("root certificate is outside its validity period")
 		}
 		chain = []*x509.Certificate{cert}
 	} else {
@@ -464,30 +591,37 @@ func (s *Service) VerifyCertificateChain(ctx context.Context, id string) ([]*x50
 		Intermediates: intermediates,
 		KeyUsages:     []x509.ExtKeyUsage{x509.ExtKeyUsageAny},
 	}); err != nil {
-		return nil, fmt.Errorf("trust chain verification failed: %w", err)
+		return nil, pkgerr.Validation("trust chain verification failed: %v", err)
 	}
 
 	for i := 0; i < len(chain)-1; i++ {
-		issuerDB, err := s.q.GetCertificateBySKID(ctx, hex.EncodeToString(chain[i].AuthorityKeyId))
+		issuerDB, err := s.findIssuerForCertificate(ctx, chain[i])
 		if err != nil {
-			return nil, fmt.Errorf("failed to resolve issuer for revocation check: %w", err)
+			return nil, wrapError(err, "failed to resolve issuer for revocation check")
 		}
 		crlRow, err := s.q.GetLatestCRL(ctx, issuerDB.ID)
 		if errors.Is(err, sql.ErrNoRows) {
 			continue
 		}
 		if err != nil {
-			return nil, fmt.Errorf("failed to fetch issuer CRL: %w", err)
+			return nil, dbError("issuer CRL", err)
 		}
 		crl, err := crypto.ParseCRL([]byte(crlRow.CrlPem))
 		if err != nil {
-			return nil, fmt.Errorf("failed to parse issuer CRL: %w", err)
+			return nil, pkgerr.Internal(err, "failed to parse issuer CRL")
 		}
 		if err := crl.CheckSignatureFrom(chain[i+1]); err != nil {
-			return nil, fmt.Errorf("issuer CRL signature verification failed: %w", err)
+			return nil, pkgerr.Validation("issuer CRL signature verification failed: %v", err)
+		}
+		now := time.Now()
+		if now.Before(crl.ThisUpdate) {
+			return nil, pkgerr.Validation("issuer CRL is not valid yet")
+		}
+		if crl.NextUpdate.IsZero() || now.After(crl.NextUpdate) {
+			return nil, pkgerr.Validation("issuer CRL is expired")
 		}
 		if serialRevoked(crl, chain[i].SerialNumber) {
-			return nil, fmt.Errorf("certificate %s is revoked", chain[i].Subject.CommonName)
+			return nil, pkgerr.Validation("certificate %s is revoked", chain[i].Subject.CommonName)
 		}
 	}
 
@@ -495,11 +629,6 @@ func (s *Service) VerifyCertificateChain(ctx context.Context, id string) ([]*x50
 }
 
 func serialRevoked(crl *x509.RevocationList, serial *big.Int) bool {
-	for _, entry := range crl.RevokedCertificateEntries {
-		if entry.SerialNumber.Cmp(serial) == 0 {
-			return true
-		}
-	}
 	for _, entry := range crl.RevokedCertificateEntries {
 		if entry.SerialNumber.Cmp(serial) == 0 {
 			return true
@@ -521,11 +650,11 @@ func (s *Service) ValidateCertificate(ctx context.Context, id string) (pki.Valid
 func (s *Service) DiffCertificates(ctx context.Context, id1, id2 string) (DiffResult, error) {
 	cert1, err := s.GetParsedCertificate(ctx, id1)
 	if err != nil {
-		return DiffResult{}, fmt.Errorf("failed to fetch certificate ID %s: %w", id1, err)
+		return DiffResult{}, err
 	}
 	cert2, err := s.GetParsedCertificate(ctx, id2)
 	if err != nil {
-		return DiffResult{}, fmt.Errorf("failed to fetch certificate ID %s: %w", id2, err)
+		return DiffResult{}, err
 	}
 
 	return DiffResult{
@@ -535,12 +664,11 @@ func (s *Service) DiffCertificates(ctx context.Context, id1, id2 string) (DiffRe
 	}, nil
 }
 
-// ExportCertificate writes a single certificate to disk in PEM or DER format
-// and returns the written path.
-func (s *Service) ExportCertificate(ctx context.Context, req ExportRequest) (string, error) {
+// RenderCertificate builds a single certificate export artifact in PEM or DER.
+func (s *Service) RenderCertificate(ctx context.Context, req ExportRequest) (export.Artifact, error) {
 	dbCert, err := s.getCertificateRecord(ctx, req.ID)
 	if err != nil {
-		return "", fmt.Errorf("failed to get Certificate from db: %w", err)
+		return export.Artifact{}, dbError("certificate", err)
 	}
 
 	format := strings.ToLower(strings.TrimSpace(req.Format))
@@ -550,56 +678,60 @@ func (s *Service) ExportCertificate(ctx context.Context, req ExportRequest) (str
 
 	var data []byte
 	var ext string
-
+	var mime string
 	switch format {
 	case "pem":
 		ext = ".pem"
+		mime = "application/x-pem-file"
 		data = []byte(dbCert.CertificatePem)
 	case "der":
 		ext = ".der"
+		mime = "application/pkix-cert"
 		block, _ := pem.Decode([]byte(dbCert.CertificatePem))
 		if block == nil {
-			return "", errors.New("failed to decode PEM formatted Certificate into DER")
+			return export.Artifact{}, pkgerr.Internal(errors.New("decode failed"), "failed to decode PEM formatted certificate into DER")
 		}
 		data = block.Bytes
 	default:
-		return "", fmt.Errorf("unsupported format '%s': expected 'pem' or 'der'", req.Format)
+		return export.Artifact{}, pkgerr.Unsupported("unsupported format %q: expected 'pem' or 'der'", req.Format)
 	}
 
-	certFilePath, err := crypto.ResolveDestinationPath(req.Path, crypto.ToSnakeCase(dbCert.CommonName), ext)
-	if err != nil {
-		return "", fmt.Errorf("failed to resolve target path: %w", err)
-	}
-
-	if err := writeFile(certFilePath, data, 0o600); err != nil {
-		return "", err
-	}
-
-	return certFilePath, nil
+	filename := export.DefaultFilename(util.ToSnakeCase(dbCert.CommonName), ext)
+	logger.Debug("certificate rendered for export", "id", dbCert.ID, "format", format)
+	return export.Artifact{Filename: filename, Content: data, Mode: 0o600, Format: format, MimeType: mime}, nil
 }
 
-// ExportCertificateChain writes a certificate chain to disk in PEM or PKCS#7
-// format and returns the written path. By default the full chain, including
-// the leaf certificate, is written. When req.TrustOnly is set, only the CA
-// trust chain (issuing intermediates and root) is written.
-func (s *Service) ExportCertificateChain(ctx context.Context, req ExportRequest) (string, error) {
+// RenderCertificateChain builds a certificate chain export artifact in PEM or
+// PKCS#7 format. By default the full chain, including the leaf certificate, is
+// included. When req.TrustOnly is set, only the CA trust chain is included.
+func (s *Service) RenderCertificateChain(ctx context.Context, req ExportRequest) (export.Artifact, error) {
+	format := strings.ToLower(strings.TrimSpace(req.Format))
+	if format == "" {
+		format = "pem"
+	}
 	ext := ".pem"
-	if req.Format == "pkcs7" {
+	mime := "application/x-pem-file"
+	switch format {
+	case "pem":
+	case "pkcs7":
 		ext = ".p7b"
+		mime = "application/pkcs7-mime"
+	default:
+		return export.Artifact{}, pkgerr.Unsupported("unsupported chain format %q: expected 'pem' or 'pkcs7'", req.Format)
 	}
 
 	dbCert, err := s.getCertificateRecord(ctx, req.ID)
 	if err != nil {
-		return "", fmt.Errorf("failed to fetch Certificate from DB: %w", err)
+		return export.Artifact{}, dbError("certificate", err)
 	}
 	cert, err := parseCertificateRecord(dbCert)
 	if err != nil {
-		return "", err
+		return export.Artifact{}, pkgerr.Internal(err, "failed to parse certificate")
 	}
 
 	chain, err := s.buildChain(ctx, cert)
 	if err != nil {
-		return "", err
+		return export.Artifact{}, err
 	}
 
 	leaf := cert
@@ -610,95 +742,80 @@ func (s *Service) ExportCertificateChain(ctx context.Context, req ExportRequest)
 	}
 
 	var data []byte
-	if req.Format == "pkcs7" {
+	if format == "pkcs7" {
 		data, err = pki.GetPKCS7Chain(leaf, chain)
 	} else {
 		data, err = pki.GetPEMChain(leaf, chain)
 	}
 	if err != nil {
-		return "", err
+		return export.Artifact{}, pkgerr.Internal(err, "failed to encode certificate chain")
 	}
 
-	defaultFileName := crypto.SanitizeFilename(cert.Subject.CommonName, "chain") + nameSuffix
-	outPath, err := crypto.ResolveDestinationPath(req.Path, crypto.ToSnakeCase(defaultFileName), ext)
-	if err != nil {
-		return "", fmt.Errorf("failed to resolve target path: %w", err)
-	}
-
-	if err := writeFile(outPath, data, 0o600); err != nil {
-		return "", err
-	}
-
-	return outPath, nil
+	defaultFileName := util.SanitizeFilename(cert.Subject.CommonName, "chain") + nameSuffix
+	filename := export.DefaultFilename(util.ToSnakeCase(defaultFileName), ext)
+	logger.Debug("certificate chain rendered for export", "id", dbCert.ID, "format", format)
+	return export.Artifact{Filename: filename, Content: data, Mode: 0o600, Format: format, MimeType: mime}, nil
 }
 
-// ExportCertificateBundle writes a certificate + private key bundle to disk in
-// PKCS#12 or PEM format and returns the written path.
-func (s *Service) ExportCertificateBundle(ctx context.Context, req ExportBundleRequest) (string, error) {
+// RenderCertificateBundle builds a certificate + private key bundle export
+// artifact in PKCS#12 or PEM format.
+func (s *Service) RenderCertificateBundle(ctx context.Context, req ExportBundleRequest) (export.Artifact, error) {
+	format := strings.ToLower(strings.TrimSpace(req.Format))
+	if format == "" {
+		format = "pkcs12"
+	}
 	ext := ".p12"
-	if req.Format == "pem" {
+	mime := "application/x-pkcs12"
+	switch format {
+	case "pkcs12":
+	case "pem":
 		ext = ".pem"
+		mime = "application/x-pem-file"
+	default:
+		return export.Artifact{}, pkgerr.Unsupported("unsupported bundle format %q: expected 'pkcs12' or 'pem'", req.Format)
 	}
 
 	dbCert, err := s.getCertificateRecord(ctx, req.ID)
 	if err != nil {
-		return "", fmt.Errorf("failed to fetch Certificate from DB: %w", err)
+		return export.Artifact{}, dbError("certificate", err)
 	}
 	cert, err := parseCertificateRecord(dbCert)
 	if err != nil {
-		return "", err
+		return export.Artifact{}, pkgerr.Internal(err, "failed to parse certificate")
 	}
 
-	keyRecord, err := s.q.GetKeyByID(ctx, dbCert.KeyID)
+	if !dbCert.KeyID.Valid || dbCert.KeyID.String == "" {
+		return export.Artifact{}, pkgerr.Unsupported("certificate has no associated stored key bundle")
+	}
+	keyRecord, err := s.q.GetKeyByID(ctx, dbCert.KeyID.String)
 	if err != nil {
-		return "", fmt.Errorf("failed to fetch Keys from DB: %w", err)
+		return export.Artifact{}, dbError("key", err)
 	}
 	privateKey, _, err := parseKeyRecord(keyRecord)
 	if err != nil {
-		return "", err
+		return export.Artifact{}, wrapError(err, "failed to decrypt or parse key")
 	}
 
 	chain, err := s.buildChain(ctx, cert)
 	if err != nil {
-		return "", err
+		return export.Artifact{}, err
 	}
 
 	var data []byte
-	if req.Format == "pkcs12" {
+	if format == "pkcs12" {
 		data, err = pkcs12.Modern.Encode(privateKey, cert, chain, req.PassPhrase)
 		if err != nil {
-			return "", fmt.Errorf("failed to encode PKCS#12 bundle: %w", err)
+			return export.Artifact{}, pkgerr.Internal(err, "failed to encode PKCS#12 bundle")
 		}
 	} else {
 		data, err = pki.GetPEMBundle(privateKey, cert, chain)
 		if err != nil {
-			return "", err
+			return export.Artifact{}, pkgerr.Internal(err, "failed to encode PEM bundle")
 		}
 	}
 
-	defaultFileName := crypto.SanitizeFilename(cert.Subject.CommonName, "bundle") + "_bundle"
-	outPath, err := crypto.ResolveDestinationPath(req.Path, crypto.ToSnakeCase(defaultFileName), ext)
-	if err != nil {
-		return "", fmt.Errorf("failed to resolve target path: %w", err)
-	}
-
-	if err := writeFile(outPath, data, 0o600); err != nil {
-		return "", err
-	}
-
-	return outPath, nil
-}
-
-// writeFile creates any missing parent directories and writes data to path.
-func writeFile(path string, data []byte, perm os.FileMode) error {
-	targetDir := filepath.Dir(path)
-	if targetDir != "." && targetDir != "" {
-		if err := os.MkdirAll(targetDir, 0o755); err != nil {
-			return fmt.Errorf("failed to create target directory %s: %w", targetDir, err)
-		}
-	}
-	if err := os.WriteFile(path, data, perm); err != nil {
-		return fmt.Errorf("could not write to file %s: %w", path, err)
-	}
-	return nil
+	defaultFileName := util.SanitizeFilename(cert.Subject.CommonName, "bundle") + "_bundle"
+	filename := export.DefaultFilename(util.ToSnakeCase(defaultFileName), ext)
+	logger.Debug("certificate bundle rendered for export", "id", dbCert.ID, "format", format)
+	return export.Artifact{Filename: filename, Content: data, Mode: 0o600, Format: format, MimeType: mime}, nil
 }

@@ -12,17 +12,69 @@ INSERT INTO keys (
 )
 RETURNING *;
 
+-- name: CreateKeyPairWithMetadata :one
+INSERT INTO keys (
+    name,
+    algorithm,
+    private_key_pem,
+    public_key_pem,
+    key_type,
+    key_size,
+    curve,
+    public_key_fingerprint,
+    status,
+    status_changed_at
+) VALUES (
+    sqlc.arg('name'),
+    sqlc.arg('algorithm'),
+    sqlc.arg('private_key_pem'),
+    sqlc.arg('public_key_pem'),
+    sqlc.arg('key_type'),
+    sqlc.arg('key_size'),
+    sqlc.arg('curve'),
+    sqlc.arg('public_key_fingerprint'),
+    'ACTIVE',
+    CURRENT_TIMESTAMP
+)
+RETURNING *;
+
+-- name: UpdateKeyStatus :one
+UPDATE keys
+SET status = sqlc.arg('status'),
+    status_changed_at = CURRENT_TIMESTAMP
+WHERE id = sqlc.arg('id')
+RETURNING *;
+
 -- name: CreateCertificate :one
 INSERT INTO certificates (
     serial_number,
     common_name,
     type,
     key_id,
+    template_id,
     issuer_serial_number,
+    issuer_id,
+    organization,
+    organizational_unit,
+    locality,
+    province,
+    country,
+    key_algorithm,
+    key_size,
+    curve,
+    signature_algorithm,
+    is_ca,
+    path_length,
+    key_usage,
+    extended_key_usage,
+    renewed_from_id,
+    superseded_by_id,
     skid,
     akid,
     status,
     is_revoked,
+    revocation_reason,
+    revocation_time,
     not_before,
     not_after,
     certificate_pem
@@ -31,11 +83,30 @@ INSERT INTO certificates (
     sqlc.arg('common_name'),
     sqlc.arg('type'),
     sqlc.arg('key_id'),
+    sqlc.arg('template_id'),
     sqlc.arg('issuer_serial_number'),
+    sqlc.arg('issuer_id'),
+    sqlc.arg('organization'),
+    sqlc.arg('organizational_unit'),
+    sqlc.arg('locality'),
+    sqlc.arg('province'),
+    sqlc.arg('country'),
+    sqlc.arg('key_algorithm'),
+    sqlc.arg('key_size'),
+    sqlc.arg('curve'),
+    sqlc.arg('signature_algorithm'),
+    sqlc.arg('is_ca'),
+    sqlc.arg('path_length'),
+    sqlc.arg('key_usage'),
+    sqlc.arg('extended_key_usage'),
+    sqlc.arg('renewed_from_id'),
+    sqlc.arg('superseded_by_id'),
     sqlc.arg('skid'),
     sqlc.arg('akid'),
     sqlc.arg('status'),
     sqlc.arg('is_revoked'),
+    sqlc.arg('revocation_reason'),
+    sqlc.arg('revocation_time'),
     sqlc.arg('not_before'),
     sqlc.arg('not_after'),
     sqlc.arg('certificate_pem')
@@ -49,7 +120,7 @@ SELECT id, serial_number, common_name, type,
         WHEN not_after < CURRENT_TIMESTAMP THEN 'EXPIRED'
         ELSE 'ACTIVE'
     END AS status,
-    not_after, is_revoked, skid, akid, created_at
+    not_after, is_revoked, skid, akid, issuer_id, key_id, key_algorithm, created_at
 FROM certificates
 WHERE
     (CAST(sqlc.narg('status') AS TEXT) IS NULL OR (CASE
@@ -58,6 +129,14 @@ WHERE
         ELSE 'ACTIVE'
     END) = CAST(sqlc.narg('status') AS TEXT))
     AND (CAST(sqlc.narg('type') AS TEXT) IS NULL OR type = CAST(sqlc.narg('type') AS TEXT))
+    AND (CAST(sqlc.narg('search') AS TEXT) IS NULL
+        OR common_name LIKE '%' || CAST(sqlc.narg('search') AS TEXT) || '%'
+        OR serial_number LIKE '%' || CAST(sqlc.narg('search') AS TEXT) || '%'
+        OR EXISTS (
+            SELECT 1 FROM certificate_sans s
+            WHERE s.certificate_id = certificates.id
+              AND s.value LIKE '%' || CAST(sqlc.narg('search') AS TEXT) || '%'
+        ))
 ORDER BY rowid ASC
 LIMIT sqlc.arg('limit')
 OFFSET sqlc.arg('offset');
@@ -69,7 +148,7 @@ SELECT id, serial_number, common_name, type,
         WHEN not_after < CURRENT_TIMESTAMP THEN 'EXPIRED'
         ELSE 'ACTIVE'
     END AS status,
-    not_after, is_revoked, skid, akid, created_at
+    not_after, is_revoked, skid, akid, issuer_id, key_id, key_algorithm, created_at
 FROM certificates
 WHERE
     (CAST(sqlc.narg('status') AS TEXT) IS NULL OR (CASE
@@ -78,17 +157,25 @@ WHERE
         ELSE 'ACTIVE'
     END) = CAST(sqlc.narg('status') AS TEXT))
     AND (CAST(sqlc.narg('type') AS TEXT) IS NULL OR type = CAST(sqlc.narg('type') AS TEXT))
+    AND (CAST(sqlc.narg('search') AS TEXT) IS NULL
+        OR common_name LIKE '%' || CAST(sqlc.narg('search') AS TEXT) || '%'
+        OR serial_number LIKE '%' || CAST(sqlc.narg('search') AS TEXT) || '%'
+        OR EXISTS (
+            SELECT 1 FROM certificate_sans s
+            WHERE s.certificate_id = certificates.id
+              AND s.value LIKE '%' || CAST(sqlc.narg('search') AS TEXT) || '%'
+        ))
 ORDER BY rowid ASC;
 
 -- name: ListKeys :many
-SELECT id, name, algorithm, created_at
+SELECT id, name, algorithm, key_type, key_size, curve, public_key_fingerprint, status, status_changed_at, created_at
 FROM keys
 ORDER BY rowid ASC
 LIMIT sqlc.arg('limit')
 OFFSET sqlc.arg('offset');
 
 -- name: ListAllKeys :many
-SELECT id, name, algorithm, created_at
+SELECT id, name, algorithm, key_type, key_size, curve, public_key_fingerprint, status, status_changed_at, created_at
 FROM keys
 ORDER BY rowid ASC;
 
@@ -118,14 +205,34 @@ WHERE id = sqlc.arg('id');
 -- name: CountCertificatesByIssuerSerialNumber :one
 SELECT COUNT(*) FROM certificates WHERE issuer_serial_number = sqlc.arg('issuer_serial_number');
 
+-- name: CountCertificatesByIssuerID :one
+SELECT COUNT(*) FROM certificates WHERE issuer_id = sqlc.arg('issuer_id');
+
+-- name: CountCRLsByIssuerID :one
+SELECT COUNT(*) FROM crls WHERE issuer_id = sqlc.arg('issuer_id');
+
 -- name: GetCertificateBySN :one
 SELECT * FROM certificates WHERE serial_number = sqlc.arg('serial_number');
 
--- name: GetCertificateByCN :one
-SELECT * FROM certificates WHERE common_name = sqlc.arg('common_name');
+-- name: GetCertificatesBySKID :many
+SELECT * FROM certificates WHERE skid = sqlc.arg('skid') ORDER BY rowid ASC;
 
--- name: GetCertificateBySKID :one
-SELECT * FROM certificates WHERE skid = sqlc.arg('skid');
+-- name: CreateCertificateSAN :exec
+INSERT INTO certificate_sans (
+    certificate_id,
+    kind,
+    value
+) VALUES (
+    sqlc.arg('certificate_id'),
+    sqlc.arg('kind'),
+    sqlc.arg('value')
+);
+
+-- name: ListCertificateSANs :many
+SELECT certificate_id, kind, value
+FROM certificate_sans
+WHERE certificate_id = sqlc.arg('certificate_id')
+ORDER BY kind ASC, value ASC;
 
 -- name: GetCertificateSerialNumberByID :one
 SELECT serial_number FROM certificates WHERE id = sqlc.arg('id');
@@ -159,15 +266,6 @@ SET
     status = COALESCE(sqlc.arg('status'), status)
 WHERE serial_number = sqlc.arg('serial_number')
 RETURNING *;
-
--- name: ListRevokedCertificates :many
-SELECT * FROM certificates
-WHERE
-    issuer_serial_number = sqlc.arg('issuer_serial_number')
-    AND is_revoked = 1
-ORDER BY rowid ASC
-LIMIT sqlc.arg('limit')
-OFFSET sqlc.arg('offset');
 
 -- name: ListAllRevokedCertificates :many
 SELECT * FROM certificates
@@ -219,6 +317,16 @@ SELECT * FROM crls
 WHERE issuer_id = sqlc.arg('issuer_id')
 ORDER BY rowid ASC;
 
+-- name: ListAllCRLsEveryIssuer :many
+SELECT * FROM crls
+ORDER BY rowid ASC
+LIMIT sqlc.arg('limit')
+OFFSET sqlc.arg('offset');
+
+-- name: ListEveryCRL :many
+SELECT * FROM crls
+ORDER BY rowid ASC;
+
 
 -- name: GetCRLByID :one
 SELECT * FROM crls WHERE id = sqlc.arg('id');
@@ -227,36 +335,241 @@ SELECT * FROM crls WHERE id = sqlc.arg('id');
 INSERT INTO csrs (
     common_name,
     key_id,
+    organization,
+    organizational_unit,
+    locality,
+    province,
+    country,
+    key_algorithm,
+    public_key_fingerprint,
     status,
     csr_pem,
     certificate_id
 ) VALUES (
     sqlc.arg('common_name'),
     sqlc.arg('key_id'),
+    sqlc.arg('organization'),
+    sqlc.arg('organizational_unit'),
+    sqlc.arg('locality'),
+    sqlc.arg('province'),
+    sqlc.arg('country'),
+    sqlc.arg('key_algorithm'),
+    sqlc.arg('public_key_fingerprint'),
     sqlc.arg('status'),
     sqlc.arg('csr_pem'),
     sqlc.arg('certificate_id')
 )
 RETURNING *;
 
+-- name: CountCSRsByCertificateID :one
+SELECT COUNT(*) FROM csrs WHERE certificate_id = sqlc.arg('certificate_id');
+
 -- name: ListCSRs :many
-SELECT id, common_name, key_id, status, csr_pem, certificate_id
+SELECT id, common_name, key_id, key_algorithm, status, csr_pem, certificate_id, reviewed_at, created_at
 FROM csrs
 WHERE (CAST(sqlc.narg('status') AS TEXT) IS NULL OR status = CAST(sqlc.narg('status') AS TEXT))
+    AND (CAST(sqlc.narg('search') AS TEXT) IS NULL
+        OR common_name LIKE '%' || CAST(sqlc.narg('search') AS TEXT) || '%')
 ORDER BY rowid ASC
 LIMIT sqlc.arg('limit')
 OFFSET sqlc.arg('offset');
 
 -- name: ListAllCSRs :many
-SELECT id, common_name, key_id, status, csr_pem, certificate_id
+SELECT id, common_name, key_id, key_algorithm, status, csr_pem, certificate_id, reviewed_at, created_at
 FROM csrs
 WHERE (CAST(sqlc.narg('status') AS TEXT) IS NULL OR status = CAST(sqlc.narg('status') AS TEXT))
+    AND (CAST(sqlc.narg('search') AS TEXT) IS NULL
+        OR common_name LIKE '%' || CAST(sqlc.narg('search') AS TEXT) || '%')
 ORDER BY rowid ASC;
 
 -- name: UpdateCSRStatus :execrows
 UPDATE csrs
-SET status = sqlc.arg('status'), certificate_id = sqlc.arg('certificate_id')
+SET status = sqlc.arg('status'),
+    certificate_id = sqlc.arg('certificate_id'),
+    reviewed_at = COALESCE(sqlc.narg('reviewed_at'), reviewed_at)
 WHERE id = sqlc.arg('id') AND status = 'PENDING';
+
+-- name: RejectCSR :execrows
+UPDATE csrs
+SET status = 'REJECTED',
+    review_reason = sqlc.arg('review_reason'),
+    reviewed_at = sqlc.arg('reviewed_at')
+WHERE id = sqlc.arg('id') AND status = 'PENDING';
+
+-- name: CreateCSRSAN :exec
+INSERT INTO csr_sans (
+    csr_id,
+    kind,
+    value
+) VALUES (
+    sqlc.arg('csr_id'),
+    sqlc.arg('kind'),
+    sqlc.arg('value')
+);
+
+-- name: ListCSRSANs :many
+SELECT csr_id, kind, value
+FROM csr_sans
+WHERE csr_id = sqlc.arg('csr_id')
+ORDER BY kind ASC, value ASC;
 
 -- name: GetCSRByID :one
 SELECT * FROM csrs WHERE id = sqlc.arg('id');
+
+-- name: CreateCRLEntry :exec
+INSERT INTO crl_entries (
+    crl_id,
+    certificate_id,
+    serial_number,
+    revocation_reason,
+    revocation_time
+) VALUES (
+    sqlc.arg('crl_id'),
+    sqlc.arg('certificate_id'),
+    sqlc.arg('serial_number'),
+    sqlc.arg('revocation_reason'),
+    sqlc.arg('revocation_time')
+);
+
+-- name: CountCRLEntriesByCRL :many
+SELECT crl_id, COUNT(*) AS entry_count
+FROM crl_entries
+GROUP BY crl_id;
+
+-- name: ListCRLEntries :many
+SELECT crl_id, certificate_id, serial_number, revocation_reason, revocation_time
+FROM crl_entries
+WHERE crl_id = sqlc.arg('crl_id')
+ORDER BY serial_number ASC;
+
+-- name: SetCertificateRenewal :exec
+UPDATE certificates
+SET renewed_from_id = COALESCE(sqlc.narg('renewed_from_id'), renewed_from_id),
+    superseded_by_id = COALESCE(sqlc.narg('superseded_by_id'), superseded_by_id)
+WHERE id = sqlc.arg('id');
+
+-- name: CreateCertificateTemplate :one
+INSERT INTO certificate_templates (
+    name,
+    description,
+    cert_type,
+    key_algorithm,
+    key_usage,
+    extended_key_usage,
+    validity_hours,
+    path_length,
+    is_ca
+) VALUES (
+    sqlc.arg('name'),
+    sqlc.arg('description'),
+    sqlc.arg('cert_type'),
+    sqlc.arg('key_algorithm'),
+    sqlc.arg('key_usage'),
+    sqlc.arg('extended_key_usage'),
+    sqlc.arg('validity_hours'),
+    sqlc.arg('path_length'),
+    sqlc.arg('is_ca')
+)
+RETURNING *;
+
+-- name: UpdateCertificateTemplate :one
+UPDATE certificate_templates
+SET name = sqlc.arg('name'),
+    description = sqlc.arg('description'),
+    cert_type = sqlc.arg('cert_type'),
+    key_algorithm = sqlc.arg('key_algorithm'),
+    key_usage = sqlc.arg('key_usage'),
+    extended_key_usage = sqlc.arg('extended_key_usage'),
+    validity_hours = sqlc.arg('validity_hours'),
+    path_length = sqlc.arg('path_length'),
+    is_ca = sqlc.arg('is_ca'),
+    updated_at = CURRENT_TIMESTAMP
+WHERE id = sqlc.arg('id')
+RETURNING *;
+
+-- name: GetCertificateTemplateByID :one
+SELECT * FROM certificate_templates WHERE id = sqlc.arg('id');
+
+-- name: ListCertificateTemplates :many
+SELECT * FROM certificate_templates ORDER BY rowid ASC;
+
+-- name: DeleteCertificateTemplateByID :exec
+DELETE FROM certificate_templates WHERE id = sqlc.arg('id');
+
+-- name: UpsertSetting :one
+INSERT INTO settings (key, value)
+VALUES (sqlc.arg('key'), sqlc.arg('value'))
+ON CONFLICT(key) DO UPDATE SET
+    value = excluded.value,
+    updated_at = CURRENT_TIMESTAMP
+RETURNING *;
+
+-- name: GetSetting :one
+SELECT * FROM settings WHERE key = sqlc.arg('key');
+
+-- name: ListSettings :many
+SELECT * FROM settings ORDER BY key ASC;
+
+-- name: DeleteSetting :exec
+DELETE FROM settings WHERE key = sqlc.arg('key');
+
+-- name: CreateAuditEvent :one
+INSERT INTO audit_events (
+    event_type,
+    entity_type,
+    entity_id,
+    actor,
+    source,
+    details
+) VALUES (
+    sqlc.arg('event_type'),
+    sqlc.arg('entity_type'),
+    sqlc.arg('entity_id'),
+    sqlc.arg('actor'),
+    sqlc.arg('source'),
+    sqlc.arg('details')
+)
+RETURNING *;
+
+-- name: ListAuditEvents :many
+SELECT * FROM audit_events
+ORDER BY occurred_at DESC, rowid DESC
+LIMIT sqlc.arg('limit')
+OFFSET sqlc.arg('offset');
+
+-- name: ListAllAuditEvents :many
+SELECT * FROM audit_events ORDER BY occurred_at DESC, rowid DESC;
+
+-- name: ListAuditEventsFiltered :many
+SELECT * FROM audit_events
+WHERE (CAST(sqlc.narg('event_type') AS TEXT) IS NULL OR event_type = CAST(sqlc.narg('event_type') AS TEXT))
+  AND (CAST(sqlc.narg('entity_type') AS TEXT) IS NULL OR entity_type = CAST(sqlc.narg('entity_type') AS TEXT))
+  AND (CAST(sqlc.narg('entity_id') AS TEXT) IS NULL OR entity_id = CAST(sqlc.narg('entity_id') AS TEXT))
+  AND (CAST(sqlc.narg('actor') AS TEXT) IS NULL OR actor = CAST(sqlc.narg('actor') AS TEXT))
+  AND (CAST(sqlc.narg('source') AS TEXT) IS NULL OR source = CAST(sqlc.narg('source') AS TEXT))
+  AND (sqlc.narg('from_time') IS NULL OR occurred_at >= sqlc.narg('from_time'))
+  AND (sqlc.narg('to_time') IS NULL OR occurred_at <= sqlc.narg('to_time'))
+ORDER BY occurred_at DESC, rowid DESC
+LIMIT sqlc.arg('limit')
+OFFSET sqlc.arg('offset');
+
+-- name: CountAuditEventsFiltered :one
+SELECT COUNT(*) FROM audit_events
+WHERE (CAST(sqlc.narg('event_type') AS TEXT) IS NULL OR event_type = CAST(sqlc.narg('event_type') AS TEXT))
+  AND (CAST(sqlc.narg('entity_type') AS TEXT) IS NULL OR entity_type = CAST(sqlc.narg('entity_type') AS TEXT))
+  AND (CAST(sqlc.narg('entity_id') AS TEXT) IS NULL OR entity_id = CAST(sqlc.narg('entity_id') AS TEXT))
+  AND (CAST(sqlc.narg('actor') AS TEXT) IS NULL OR actor = CAST(sqlc.narg('actor') AS TEXT))
+  AND (CAST(sqlc.narg('source') AS TEXT) IS NULL OR source = CAST(sqlc.narg('source') AS TEXT))
+  AND (sqlc.narg('from_time') IS NULL OR occurred_at >= sqlc.narg('from_time'))
+  AND (sqlc.narg('to_time') IS NULL OR occurred_at <= sqlc.narg('to_time'));
+
+-- name: DeleteAuditEventsOlderThan :execrows
+DELETE FROM audit_events WHERE occurred_at < sqlc.arg('cutoff');
+
+-- name: DeleteAuditEventsKeepLatest :execrows
+DELETE FROM audit_events
+WHERE id NOT IN (
+    SELECT id FROM audit_events
+    ORDER BY occurred_at DESC, rowid DESC
+    LIMIT sqlc.arg('keep')
+);

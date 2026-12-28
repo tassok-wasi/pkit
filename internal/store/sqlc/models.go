@@ -9,13 +9,41 @@ import (
 	"time"
 )
 
+type AuditEvent struct {
+	ID         string         `json:"id"`
+	OccurredAt time.Time      `json:"occurred_at"`
+	EventType  string         `json:"event_type"`
+	EntityType sql.NullString `json:"entity_type"`
+	EntityID   sql.NullString `json:"entity_id"`
+	Actor      sql.NullString `json:"actor"`
+	Source     sql.NullString `json:"source"`
+	Details    sql.NullString `json:"details"`
+}
+
 type Certificate struct {
 	ID                 string         `json:"id"`
 	SerialNumber       string         `json:"serial_number"`
 	CommonName         string         `json:"common_name"`
 	Type               string         `json:"type"`
-	KeyID              string         `json:"key_id"`
+	KeyID              sql.NullString `json:"key_id"`
+	TemplateID         sql.NullString `json:"template_id"`
 	IssuerSerialNumber sql.NullString `json:"issuer_serial_number"`
+	IssuerID           sql.NullString `json:"issuer_id"`
+	Organization       sql.NullString `json:"organization"`
+	OrganizationalUnit sql.NullString `json:"organizational_unit"`
+	Locality           sql.NullString `json:"locality"`
+	Province           sql.NullString `json:"province"`
+	Country            sql.NullString `json:"country"`
+	KeyAlgorithm       sql.NullString `json:"key_algorithm"`
+	KeySize            sql.NullInt64  `json:"key_size"`
+	Curve              sql.NullString `json:"curve"`
+	SignatureAlgorithm sql.NullString `json:"signature_algorithm"`
+	IsCa               int64          `json:"is_ca"`
+	PathLength         sql.NullInt64  `json:"path_length"`
+	KeyUsage           sql.NullString `json:"key_usage"`
+	ExtendedKeyUsage   sql.NullString `json:"extended_key_usage"`
+	RenewedFromID      sql.NullString `json:"renewed_from_id"`
+	SupersededByID     sql.NullString `json:"superseded_by_id"`
 	NotBefore          time.Time      `json:"not_before"`
 	NotAfter           time.Time      `json:"not_after"`
 	Skid               string         `json:"skid"`
@@ -25,35 +53,91 @@ type Certificate struct {
 	RevocationTime     sql.NullTime   `json:"revocation_time"`
 	CertificatePem     string         `json:"certificate_pem"`
 	Status             string         `json:"status"`
-	CreatedAt          sql.NullTime   `json:"created_at"`
+	CreatedAt          time.Time      `json:"created_at"`
+}
+
+type CertificateSan struct {
+	CertificateID string `json:"certificate_id"`
+	Kind          string `json:"kind"`
+	Value         string `json:"value"`
+}
+
+type CertificateTemplate struct {
+	ID               string         `json:"id"`
+	Name             string         `json:"name"`
+	Description      sql.NullString `json:"description"`
+	CertType         string         `json:"cert_type"`
+	KeyAlgorithm     string         `json:"key_algorithm"`
+	KeyUsage         sql.NullString `json:"key_usage"`
+	ExtendedKeyUsage sql.NullString `json:"extended_key_usage"`
+	ValidityHours    int64          `json:"validity_hours"`
+	PathLength       sql.NullInt64  `json:"path_length"`
+	IsCa             int64          `json:"is_ca"`
+	CreatedAt        time.Time      `json:"created_at"`
+	UpdatedAt        time.Time      `json:"updated_at"`
 }
 
 type Crl struct {
-	ID         string       `json:"id"`
-	Name       string       `json:"name"`
-	CrlNumber  int64        `json:"crl_number"`
-	IssuerID   string       `json:"issuer_id"`
-	ThisUpdate time.Time    `json:"this_update"`
-	NextUpdate time.Time    `json:"next_update"`
-	CrlPem     string       `json:"crl_pem"`
-	CreatedAt  sql.NullTime `json:"created_at"`
+	ID         string    `json:"id"`
+	Name       string    `json:"name"`
+	CrlNumber  int64     `json:"crl_number"`
+	IssuerID   string    `json:"issuer_id"`
+	ThisUpdate time.Time `json:"this_update"`
+	NextUpdate time.Time `json:"next_update"`
+	CrlPem     string    `json:"crl_pem"`
+	CreatedAt  time.Time `json:"created_at"`
+}
+
+type CrlEntry struct {
+	CrlID            string         `json:"crl_id"`
+	CertificateID    sql.NullString `json:"certificate_id"`
+	SerialNumber     string         `json:"serial_number"`
+	RevocationReason sql.NullInt64  `json:"revocation_reason"`
+	RevocationTime   sql.NullTime   `json:"revocation_time"`
 }
 
 type Csr struct {
-	ID            string         `json:"id"`
-	CommonName    string         `json:"common_name"`
-	KeyID         string         `json:"key_id"`
-	Status        string         `json:"status"`
-	CsrPem        string         `json:"csr_pem"`
-	CertificateID sql.NullString `json:"certificate_id"`
-	CreatedAt     sql.NullTime   `json:"created_at"`
+	ID                   string         `json:"id"`
+	CommonName           string         `json:"common_name"`
+	KeyID                sql.NullString `json:"key_id"`
+	Organization         sql.NullString `json:"organization"`
+	OrganizationalUnit   sql.NullString `json:"organizational_unit"`
+	Locality             sql.NullString `json:"locality"`
+	Province             sql.NullString `json:"province"`
+	Country              sql.NullString `json:"country"`
+	KeyAlgorithm         sql.NullString `json:"key_algorithm"`
+	PublicKeyFingerprint sql.NullString `json:"public_key_fingerprint"`
+	Status               string         `json:"status"`
+	CsrPem               string         `json:"csr_pem"`
+	CertificateID        sql.NullString `json:"certificate_id"`
+	ReviewedAt           sql.NullTime   `json:"reviewed_at"`
+	ReviewReason         sql.NullString `json:"review_reason"`
+	CreatedAt            time.Time      `json:"created_at"`
+}
+
+type CsrSan struct {
+	CsrID string `json:"csr_id"`
+	Kind  string `json:"kind"`
+	Value string `json:"value"`
 }
 
 type Key struct {
-	ID            string       `json:"id"`
-	Name          string       `json:"name"`
-	Algorithm     string       `json:"algorithm"`
-	PrivateKeyPem string       `json:"private_key_pem"`
-	PublicKeyPem  string       `json:"public_key_pem"`
-	CreatedAt     sql.NullTime `json:"created_at"`
+	ID                   string         `json:"id"`
+	Name                 string         `json:"name"`
+	Algorithm            string         `json:"algorithm"`
+	PrivateKeyPem        string         `json:"private_key_pem"`
+	PublicKeyPem         string         `json:"public_key_pem"`
+	KeyType              sql.NullString `json:"key_type"`
+	KeySize              sql.NullInt64  `json:"key_size"`
+	Curve                sql.NullString `json:"curve"`
+	PublicKeyFingerprint sql.NullString `json:"public_key_fingerprint"`
+	Status               string         `json:"status"`
+	StatusChangedAt      sql.NullTime   `json:"status_changed_at"`
+	CreatedAt            time.Time      `json:"created_at"`
+}
+
+type Setting struct {
+	Key       string    `json:"key"`
+	Value     string    `json:"value"`
+	UpdatedAt time.Time `json:"updated_at"`
 }

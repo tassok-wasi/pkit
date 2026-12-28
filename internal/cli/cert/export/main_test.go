@@ -25,7 +25,6 @@ import (
 	"github.com/tassok-wasi/pkit/internal/store"
 	"github.com/tassok-wasi/pkit/internal/store/sqlc"
 	"github.com/tassok-wasi/pkit/testutil"
-	"github.com/zalando/go-keyring"
 )
 
 var (
@@ -36,8 +35,9 @@ var (
 )
 
 func TestMain(m *testing.M) {
-	keyring.MockInit()
-	if err := crypto.InitMasterKey(); err != nil {
+	if dek, err := crypto.GenerateDEK(); err != nil {
+		panic(err)
+	} else if err := crypto.SetActiveDEK(dek); err != nil {
 		panic(err)
 	}
 

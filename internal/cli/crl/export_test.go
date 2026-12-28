@@ -63,7 +63,7 @@ func TestExportCmd_Run(t *testing.T) {
 		SerialNumber:   fmt.Sprintf("%x", parsedIssuer.SerialNumber),
 		CommonName:     parsedIssuer.Subject.CommonName,
 		Type:           string(pki.TypeRootCA),
-		KeyID:          dbKey.ID,
+		KeyID:          sql.NullString{String: dbKey.ID, Valid: true},
 		Skid:           hex.EncodeToString(parsedIssuer.SubjectKeyId),
 		Akid:           hex.EncodeToString(parsedIssuer.AuthorityKeyId),
 		Status:         "ACTIVE",

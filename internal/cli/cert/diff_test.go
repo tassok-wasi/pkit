@@ -18,6 +18,7 @@ import (
 	"crypto/rand"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"database/sql"
 	"math/big"
 	"testing"
 	"time"
@@ -65,7 +66,7 @@ func TestDiffCmd_Run(t *testing.T) {
 		SerialNumber:   "1001",
 		CommonName:     "Diff Cert 1",
 		Type:           "LEAF",
-		KeyID:          dbKey.ID,
+		KeyID:          sql.NullString{String: dbKey.ID, Valid: true},
 		Skid:           "skid1",
 		Akid:           "akid1",
 		Status:         "ACTIVE",
@@ -94,7 +95,7 @@ func TestDiffCmd_Run(t *testing.T) {
 		SerialNumber:   "1002",
 		CommonName:     "Diff Cert 2",
 		Type:           "LEAF",
-		KeyID:          dbKey.ID,
+		KeyID:          sql.NullString{String: dbKey.ID, Valid: true},
 		Skid:           "skid2",
 		Akid:           "akid2",
 		Status:         "ACTIVE",

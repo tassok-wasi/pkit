@@ -64,7 +64,7 @@ func TestRevokeCmd_Run(t *testing.T) {
 		SerialNumber:   "5001",
 		CommonName:     "Revoke Target Cert",
 		Type:           "LEAF",
-		KeyID:          dbKey.ID,
+		KeyID:          sql.NullString{String: dbKey.ID, Valid: true},
 		Skid:           "revoke-skid",
 		Akid:           "revoke-akid",
 		Status:         "ACTIVE",

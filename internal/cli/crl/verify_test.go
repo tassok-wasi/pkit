@@ -59,7 +59,7 @@ func TestVerifyCmd_Run(t *testing.T) {
 		SerialNumber:   "7101",
 		CommonName:     "CRL Verify Issuer CA",
 		Type:           string(pki.TypeRootCA),
-		KeyID:          dbKey.ID,
+		KeyID:          sql.NullString{String: dbKey.ID, Valid: true},
 		Skid:           "crl-verify-skid",
 		Akid:           "crl-verify-akid",
 		Status:         "ACTIVE",

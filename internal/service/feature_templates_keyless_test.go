@@ -1,0 +1,250 @@
+// Copyright 2026 Tassok Imam Wasi
+
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+
+//     http://www.apache.org/licenses/LICENSE-2.0
+
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package service
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/pem"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	pkgerr "github.com/tassok-wasi/pkit/internal/err"
+	"github.com/tassok-wasi/pkit/internal/pki"
+	"github.com/tassok-wasi/pkit/internal/store"
+	"github.com/tassok-wasi/pkit/internal/store/sqlc"
+	"github.com/tassok-wasi/pkit/testutil"
+)
+
+func newIsolatedService(t *testing.T, prefix string) (*Service, context.Context) {
+	t.Helper()
+	db, err := testutil.InitializeTestDB(fmt.Sprintf("%s-%d", prefix, time.Now().UnixNano()), store.Schema)
+	if err != nil {
+		t.Fatalf("InitializeTestDB: %v", err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	return New(db, sqlc.New(db)), context.Background()
+}
+
+func issueTestRoot(t *testing.T, svc *Service, ctx context.Context, suffix string) CertificateDetail {
+	t.Helper()
+	root, err := svc.IssueCertificateDetail(ctx, IssueRequest{
+		Type:      pki.TypeRootCA,
+		Subject:   pkix.Name{CommonName: "Feature Root " + suffix},
+		TTL:       "168h",
+		KeyType:   "ed25519",
+		KeyUsages: []string{"cert-sign", "crl-sign"},
+	})
+	if err != nil {
+		t.Fatalf("IssueCertificateDetail root: %v", err)
+	}
+	return root
+}
+
+func TestTemplateApplicationDuringIssuanceAndSigning(t *testing.T) {
+	svc, ctx := newIsolatedService(t, "template-feature")
+	suffix := fmt.Sprintf("%d", time.Now().UnixNano())
+	root := issueTestRoot(t, svc, ctx, suffix)
+
+	tpl, err := svc.CreateCertificateTemplateDetail(ctx, CertificateTemplateRequest{
+		Name:             "Leaf template " + suffix,
+		Description:      "defaults",
+		CertType:         "LEAF",
+		KeyAlgorithm:     "ecdsa-256",
+		KeyUsage:         "digital-signature",
+		ExtendedKeyUsage: "server-auth",
+		ValidityHours:    24,
+	})
+	if err != nil {
+		t.Fatalf("CreateCertificateTemplateDetail: %v", err)
+	}
+
+	// Template fills omitted type, TTL, algorithm, and usages.
+	cert, err := svc.IssueCertificateDetail(ctx, IssueRequest{
+		Subject:    pkix.Name{CommonName: "templated-" + suffix + ".example.test"},
+		IssuerID:   root.ID,
+		TemplateID: tpl.ID,
+	})
+	if err != nil {
+		t.Fatalf("IssueCertificateDetail from template: %v", err)
+	}
+	if cert.TemplateID != tpl.ID || cert.Type != "LEAF" || cert.KeyAlgorithm != "ECDSA" {
+		t.Fatalf("unexpected templated cert: %+v", cert)
+	}
+	if len(cert.KeyUsage) != 1 || cert.KeyUsage[0] != "digital-signature" {
+		t.Fatalf("templated key usage = %+v", cert.KeyUsage)
+	}
+	if len(cert.ExtendedKeyUsage) != 1 || cert.ExtendedKeyUsage[0] != "server-auth" {
+		t.Fatalf("templated EKU = %+v", cert.ExtendedKeyUsage)
+	}
+	if got := cert.NotAfter.Sub(cert.NotBefore); got < 23*time.Hour || got > 25*time.Hour {
+		t.Fatalf("templated validity = %v, want ~24h", got)
+	}
+
+	// Explicit values override template defaults.
+	override, err := svc.IssueCertificateDetail(ctx, IssueRequest{
+		Type:       pki.TypeLeaf,
+		Subject:    pkix.Name{CommonName: "override-" + suffix + ".example.test"},
+		TTL:        "1h",
+		KeyType:    "ed25519",
+		IssuerID:   root.ID,
+		TemplateID: tpl.ID,
+	})
+	if err != nil {
+		t.Fatalf("IssueCertificateDetail override: %v", err)
+	}
+	if override.TemplateID != tpl.ID || override.KeyAlgorithm != "Ed25519" {
+		t.Fatalf("override cert = %+v", override)
+	}
+	if got := override.NotAfter.Sub(override.NotBefore); got < 50*time.Minute || got > 70*time.Minute {
+		t.Fatalf("override validity = %v, want ~1h", got)
+	}
+
+	// Unsafe explicit override is rejected by PKI rules.
+	if _, err := svc.IssueCertificate(ctx, IssueRequest{
+		Subject:    pkix.Name{CommonName: "unsafe-" + suffix},
+		IssuerID:   root.ID,
+		TemplateID: tpl.ID,
+		KeyUsages:  []string{"cert-sign"},
+	}); !pkgerr.IsKind(err, pkgerr.KindValidation) {
+		t.Fatalf("unsafe leaf key usage kind error = %v, want validation", err)
+	}
+
+	// CSR signing applies the template and records its ID.
+	csr, err := svc.GenerateCSRDetail(ctx, GenerateCSRRequest{
+		Subject: pkix.Name{CommonName: "csr-template-" + suffix},
+		KeyType: "ed25519",
+	})
+	if err != nil {
+		t.Fatalf("GenerateCSRDetail: %v", err)
+	}
+	signed, err := svc.SignCSRDetail(ctx, SignCSRRequest{
+		ID:         csr.ID,
+		IssuerID:   root.ID,
+		TemplateID: tpl.ID,
+	})
+	if err != nil {
+		t.Fatalf("SignCSRDetail with template: %v", err)
+	}
+	if signed.TemplateID != tpl.ID || signed.Type != "LEAF" {
+		t.Fatalf("signed cert template fields = %+v", signed)
+	}
+	if got := signed.NotAfter.Sub(signed.NotBefore); got < 23*time.Hour || got > 25*time.Hour {
+		t.Fatalf("signed validity = %v, want ~24h", got)
+	}
+
+	// Deleting the template sets template_id to NULL without affecting certs.
+	if err := svc.DeleteCertificateTemplate(ctx, tpl.ID); err != nil {
+		t.Fatalf("DeleteCertificateTemplate: %v", err)
+	}
+	afterDelete, err := svc.GetCertificateDetail(ctx, cert.ID)
+	if err != nil {
+		t.Fatalf("GetCertificateDetail after template delete: %v", err)
+	}
+	if afterDelete.TemplateID != "" {
+		t.Fatalf("template_id after delete = %q, want empty", afterDelete.TemplateID)
+	}
+}
+
+func TestKeylessExternalCSRFlows(t *testing.T) {
+	svc, ctx := newIsolatedService(t, "keyless-feature")
+	suffix := fmt.Sprintf("%d", time.Now().UnixNano())
+	root := issueTestRoot(t, svc, ctx, suffix)
+
+	externalCert := func(cn string) CertificateDetail {
+		t.Helper()
+		extKey, err := pki.GetKey(pki.ED25519)
+		if err != nil {
+			t.Fatalf("external key: %v", err)
+		}
+		csrDER, err := x509.CreateCertificateRequest(rand.Reader, &x509.CertificateRequest{
+			Subject:  pkix.Name{CommonName: cn},
+			DNSNames: []string{cn + ".example.test"},
+		}, extKey.PrivateKey)
+		if err != nil {
+			t.Fatalf("create CSR: %v", err)
+		}
+		csrPEM := string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE REQUEST", Bytes: csrDER}))
+		imported, err := svc.ImportCSRDetail(ctx, csrPEM)
+		if err != nil {
+			t.Fatalf("ImportCSRDetail: %v", err)
+		}
+		if !imported.IsExternal || imported.KeyID != "" {
+			t.Fatalf("imported CSR should be external/keyless: %+v", imported)
+		}
+		cert, err := svc.SignCSRDetail(ctx, SignCSRRequest{
+			ID:           imported.ID,
+			Type:         "LEAF",
+			TTL:          "12h",
+			KeyUsages:    []string{"digital-signature"},
+			ExtKeyUsages: []string{"server-auth"},
+			IssuerID:     root.ID,
+		})
+		if err != nil {
+			t.Fatalf("SignCSRDetail external: %v", err)
+		}
+		if !cert.IsKeyless || cert.KeyID != "" {
+			t.Fatalf("signed external cert should be keyless: %+v", cert)
+		}
+		return cert
+	}
+
+	cert := externalCert("external-" + suffix + ".example.test")
+
+	// Summary and detail expose keyless flag; verify chain still works.
+	page, err := svc.QueryCertificates(ctx, ListCertificatesRequest{Search: cert.CommonName})
+	if err != nil || len(page.Items) != 1 || !page.Items[0].IsKeyless {
+		t.Fatalf("QueryCertificates keyless flag = %+v, err=%v", page, err)
+	}
+	if _, err := svc.VerifyCertificateChain(ctx, cert.ID); err != nil {
+		t.Fatalf("VerifyCertificateChain keyless: %v", err)
+	}
+
+	// Bundle export refuses keyless certs.
+	if _, err := svc.RenderCertificateBundle(ctx, ExportBundleRequest{ID: cert.ID}); !pkgerr.IsKind(err, pkgerr.KindUnsupported) {
+		t.Fatalf("RenderCertificateBundle keyless kind error = %v, want unsupported", err)
+	}
+
+	// Renewing keyless cert with same key is rejected; new key succeeds.
+	if _, err := svc.RenewCertificate(ctx, RenewCertificateRequest{ID: cert.ID, KeepKey: true}); !pkgerr.IsKind(err, pkgerr.KindValidation) {
+		t.Fatalf("RenewCertificate keyless KeepKey kind error = %v, want validation", err)
+	}
+	rotated, err := svc.RotateCertificateDetail(ctx, RotateRequest{ID: cert.ID, IssuerID: root.ID, KeyType: "ed25519"})
+	if err != nil {
+		t.Fatalf("RotateCertificateDetail keyless: %v", err)
+	}
+	if rotated.IsKeyless || rotated.KeyID == "" || rotated.RenewedFromID != cert.ID {
+		t.Fatalf("rotated keyless detail = %+v", rotated)
+	}
+
+	// CSR-signed certificates have a typed in-use dependency on deletion.
+	toDelete := externalCert("delete-" + suffix + ".example.test")
+	if err := svc.DeleteCertificate(ctx, toDelete.ID); !pkgerr.IsKind(err, pkgerr.KindInUse) {
+		t.Fatalf("DeleteCertificate CSR-signed kind error = %v, want in_use", err)
+	}
+	if _, err := svc.GetCertificateDetail(ctx, toDelete.ID); err != nil {
+		t.Fatalf("certificate should remain after rejected delete: %v", err)
+	}
+
+	// Ensure no private-key PEM leaked in DTO JSON.
+	encoded := mustJSON(t, rotated)
+	if strings.Contains(encoded, "PRIVATE KEY") || strings.Contains(encoded, "PKIT ENCRYPTED") {
+		t.Fatalf("certificate detail leaked private key material: %s", encoded)
+	}
+}

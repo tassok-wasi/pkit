@@ -21,6 +21,7 @@ type KeyCmd struct {
 	Verify   VerifyCmd   `cmd:"" help:"Verify the cryptographic integrity and match of a key pair against a certificate."`
 	Inspect  InspectCmd  `cmd:"" help:"Inspect detailed technical specifications and mathematical validity of a key pair."`
 	Rename   RenameCmd   `cmd:"" help:"Rename an existing cryptographic key pair."`
+	Status   StatusCmd   `cmd:"" help:"Update a key's lifecycle status (ACTIVE, COMPROMISED, ARCHIVED, DESTROYED)."`
 	Delete   DeleteCmd   `cmd:"" help:"Delete an existing cryptographic key pair."`
 	Export   ExportCmd   `cmd:"" help:"Export key pairs to PEM, DER, or encrypted binary blob files."`
 }

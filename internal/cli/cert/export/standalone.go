@@ -18,6 +18,7 @@ import (
 	"context"
 	"fmt"
 
+	pkgexport "github.com/tassok-wasi/pkit/internal/export"
 	"github.com/tassok-wasi/pkit/internal/service"
 )
 
@@ -28,14 +29,21 @@ type StandaloneCmd struct {
 }
 
 func (sc *StandaloneCmd) Run(ctx context.Context, svc *service.Service) error {
-	certFilePath, err := svc.ExportCertificate(ctx, service.ExportRequest{
+	artifact, err := svc.RenderCertificate(ctx, service.ExportRequest{
 		ID:     sc.ID,
-		Path:   sc.Path,
 		Format: sc.Format,
 	})
 	if err != nil {
 		return err
 	}
+	certFilePath, err := pkgexport.ResolvePath(sc.Path, artifact.Filename)
+	if err != nil {
+		return err
+	}
+	if err := pkgexport.Write(certFilePath, artifact); err != nil {
+		return err
+	}
+	svc.RecordExport(ctx, "certificate", sc.ID, artifact.Format)
 
 	fmt.Printf("Successfully exported Certificate to: %s\n", certFilePath)
 	return nil

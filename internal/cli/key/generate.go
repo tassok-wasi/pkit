@@ -16,6 +16,7 @@ package key
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/tassok-wasi/pkit/internal/service"
 )
@@ -26,9 +27,13 @@ type GenerateCmd struct {
 }
 
 func (gc *GenerateCmd) Run(ctx context.Context, svc *service.Service) error {
-	_, err := svc.GenerateKey(ctx, service.GenerateKeyRequest{
+	detail, err := svc.GenerateKeyDetail(ctx, service.GenerateKeyRequest{
 		KeyType: gc.KeyType,
 		Name:    gc.Name,
 	})
-	return err
+	if err != nil {
+		return err
+	}
+	fmt.Printf("Key generated: %s (%s, %s, status %s)\n", detail.ID, detail.Name, detail.Algorithm, detail.Status)
+	return nil
 }

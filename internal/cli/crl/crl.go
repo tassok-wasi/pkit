@@ -23,4 +23,5 @@ type CrlCmd struct {
 	Diff     DiffCmd     `cmd:"" help:"Compare two CRLs and highlight revoked entry differences."`
 	Validate ValidateCmd `cmd:"" help:"Perform sanity and validity period checks on a CRL."`
 	Export   ExportCmd   `cmd:"" help:"Export a CRL to PEM or DER format files."`
+	Expired  ExpiredCmd  `cmd:"" help:"List CRLs whose NextUpdate has passed."`
 }

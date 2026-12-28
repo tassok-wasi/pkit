@@ -24,41 +24,45 @@ import (
 )
 
 type ListCmd struct {
-	Limit  int `name:"limit" short:"l" help:"Maximum number of key pairs to display."`
-	Offset int `name:"offset" short:"o" help:"Number of initial rows to skip for pagination."`
+	Limit   int    `name:"limit" short:"l" help:"Maximum number of key pairs to display."`
+	Offset  int    `name:"offset" short:"o" help:"Number of initial rows to skip for pagination."`
+	Status  string `name:"status" short:"s" help:"Filter keys by lifecycle status."`
+	SortBy  string `name:"sort-by" help:"Sort field (id, name, algorithm, status, created_at)."`
+	SortDir string `name:"sort-dir" help:"Sort direction (asc or desc)."`
 }
 
 func (lc *ListCmd) Run(ctx context.Context, svc *service.Service) error {
-	w := tabwriter.NewWriter(os.Stdout, 0, 0, 4, ' ', 0)
-	fmt.Fprintln(w, "ID\tKEY NAME\tALGORITHM\tCREATED AT")
-	fmt.Fprintln(w, "--\t--------\t---------\t----------")
-
-	keys, err := svc.ListKeys(ctx, service.ListKeysRequest{
-		Limit:  lc.Limit,
-		Offset: lc.Offset,
+	page, err := svc.QueryKeys(ctx, service.ListKeysRequest{
+		Limit:   lc.Limit,
+		Offset:  lc.Offset,
+		Status:  lc.Status,
+		SortBy:  lc.SortBy,
+		SortDir: lc.SortDir,
 	})
 	if err != nil {
 		return err
 	}
 
-	if len(keys) == 0 {
-		fmt.Println("No keys found.")
+	if len(page.Items) == 0 {
+		fmt.Printf("No keys found (total: %d).\n", page.Total)
 		return nil
 	}
 
-	for _, k := range keys {
-		createdAtStr := "N/A"
+	w := tabwriter.NewWriter(os.Stdout, 0, 0, 4, ' ', 0)
+	fmt.Fprintln(w, "ID\tKEY NAME\tALGORITHM\tSTATUS\tCREATED AT")
+	fmt.Fprintln(w, "--\t--------\t---------\t------\t----------")
 
+	for _, k := range page.Items {
+		createdAtStr := "N/A"
 		if !k.CreatedAt.IsZero() {
 			createdAtStr = k.CreatedAt.Format("2006-01-02 15:04:05")
 		}
-
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\n",
-			k.ID,
-			k.Name,
-			k.Algorithm,
-			createdAtStr,
-		)
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n",
+			k.ID, k.Name, k.Algorithm, k.Status, createdAtStr)
 	}
-	return w.Flush()
+	if err := w.Flush(); err != nil {
+		return err
+	}
+	fmt.Printf("\nShowing %d of %d key(s).\n", len(page.Items), page.Total)
+	return nil
 }
