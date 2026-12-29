@@ -48,7 +48,7 @@ func (ic *InitCmd) Run() error {
 		defer connection.Close()
 
 		svc := service.New(connection, sqlc.New(connection))
-		initialized, err := svc.IsVaultInitialized(ctx)
+		initialized, err := svc.IsKeystoreInitialized(ctx)
 		if err != nil {
 			return err
 		}
@@ -56,12 +56,12 @@ func (ic *InitCmd) Run() error {
 			return fmt.Errorf("application is already initialized. Use 'pkit' commands directly")
 		}
 
-		fmt.Println("Database exists but vault encryption is not initialized. Setting up encryption...")
+		fmt.Println("Database exists but keystore encryption is not initialized. Setting up encryption...")
 		password, err := auth.ReadNewPassword()
 		if err != nil {
 			return err
 		}
-		if err := svc.InitializeVault(ctx, password); err != nil {
+		if err := svc.InitializeKeystore(ctx, password); err != nil {
 			return err
 		}
 		fmt.Println("Application initialized successfully!")
@@ -86,7 +86,7 @@ func (ic *InitCmd) Run() error {
 		return err
 	}
 	svc := service.New(connection, sqlc.New(connection))
-	if err := svc.InitializeVault(ctx, password); err != nil {
+	if err := svc.InitializeKeystore(ctx, password); err != nil {
 		return err
 	}
 

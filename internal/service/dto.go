@@ -51,40 +51,43 @@ type KeyDetail struct {
 // CertificateDetail is the GUI-safe certificate representation without heavy
 // PEM payloads.
 type CertificateDetail struct {
-	ID                 string     `json:"id"`
-	SerialNumber       string     `json:"serial_number"`
-	CommonName         string     `json:"common_name"`
-	Type               string     `json:"type"`
-	Status             string     `json:"status"`
-	KeyID              string     `json:"key_id"`
-	IsKeyless          bool       `json:"is_keyless"`
-	TemplateID         string     `json:"template_id"`
-	IssuerID           string     `json:"issuer_id"`
-	IssuerSerialNumber string     `json:"issuer_serial_number"`
-	Organization       string     `json:"organization"`
-	OrganizationalUnit string     `json:"organizational_unit"`
-	Locality           string     `json:"locality"`
-	Province           string     `json:"province"`
-	Country            string     `json:"country"`
-	KeyAlgorithm       string     `json:"key_algorithm"`
-	KeySize            *int       `json:"key_size,omitempty"`
-	Curve              string     `json:"curve"`
-	SignatureAlgorithm string     `json:"signature_algorithm"`
-	IsCA               bool       `json:"is_ca"`
-	PathLength         *int       `json:"path_length,omitempty"`
-	KeyUsage           []string   `json:"key_usage"`
-	ExtendedKeyUsage   []string   `json:"extended_key_usage"`
-	RenewedFromID      string     `json:"renewed_from_id"`
-	SupersededByID     string     `json:"superseded_by_id"`
-	SKID               string     `json:"skid"`
-	AKID               string     `json:"akid"`
-	NotBefore          time.Time  `json:"not_before"`
-	NotAfter           time.Time  `json:"not_after"`
-	IsRevoked          bool       `json:"is_revoked"`
-	RevocationReason   *int       `json:"revocation_reason,omitempty"`
-	RevocationTime     *time.Time `json:"revocation_time,omitempty"`
-	SANs               []SAN      `json:"sans"`
-	CreatedAt          time.Time  `json:"created_at"`
+	ID                    string     `json:"id"`
+	SerialNumber          string     `json:"serial_number"`
+	CommonName            string     `json:"common_name"`
+	Type                  string     `json:"type"`
+	Status                string     `json:"status"`
+	KeyID                 string     `json:"key_id"`
+	IsKeyless             bool       `json:"is_keyless"`
+	TemplateID            string     `json:"template_id"`
+	IssuerID              string     `json:"issuer_id"`
+	IssuerSerialNumber    string     `json:"issuer_serial_number"`
+	Organization          string     `json:"organization"`
+	OrganizationalUnit    string     `json:"organizational_unit"`
+	Locality              string     `json:"locality"`
+	Province              string     `json:"province"`
+	Country               string     `json:"country"`
+	KeyAlgorithm          string     `json:"key_algorithm"`
+	KeySize               *int       `json:"key_size,omitempty"`
+	Curve                 string     `json:"curve"`
+	SignatureAlgorithm    string     `json:"signature_algorithm"`
+	IsCA                  bool       `json:"is_ca"`
+	PathLength            *int       `json:"path_length,omitempty"`
+	KeyUsage              []string   `json:"key_usage"`
+	ExtendedKeyUsage      []string   `json:"extended_key_usage"`
+	RenewedFromID         string     `json:"renewed_from_id"`
+	SupersededByID        string     `json:"superseded_by_id"`
+	SKID                  string     `json:"skid"`
+	AKID                  string     `json:"akid"`
+	NotBefore             time.Time  `json:"not_before"`
+	NotAfter              time.Time  `json:"not_after"`
+	IsRevoked             bool       `json:"is_revoked"`
+	RevocationReason      *int       `json:"revocation_reason,omitempty"`
+	RevocationTime        *time.Time `json:"revocation_time,omitempty"`
+	CRLDistributionPoints []string   `json:"crl_distribution_points"`
+	OCSPURLs              []string   `json:"ocsp_urls"`
+	CAIssuerURLs          []string   `json:"ca_issuer_urls"`
+	SANs                  []SAN      `json:"sans"`
+	CreatedAt             time.Time  `json:"created_at"`
 }
 
 // CSRDetail is the GUI-safe CSR representation including SANs and review data,
@@ -170,25 +173,28 @@ type CRLDetail struct {
 
 // CertificateTemplateDetail is the GUI-safe certificate template representation.
 type CertificateTemplateDetail struct {
-	ID                 string    `json:"id"`
-	Name               string    `json:"name"`
-	Description        string    `json:"description"`
-	CertType           string    `json:"cert_type"`
-	KeyAlgorithm       string    `json:"key_algorithm"`
-	KeyUsage           string    `json:"key_usage"`
-	ExtendedKeyUsage   string    `json:"extended_key_usage"`
-	ValidityHours      int64     `json:"validity_hours"`
-	PathLength         *int      `json:"path_length,omitempty"`
-	IsCA               bool      `json:"is_ca"`
-	CommonName         string    `json:"common_name"`
-	Organization       string    `json:"organization"`
-	OrganizationalUnit string    `json:"organizational_unit"`
-	Locality           string    `json:"locality"`
-	Province           string    `json:"province"`
-	Country            string    `json:"country"`
-	SANs               []SAN     `json:"sans"`
-	CreatedAt          time.Time `json:"created_at"`
-	UpdatedAt          time.Time `json:"updated_at"`
+	ID                    string    `json:"id"`
+	Name                  string    `json:"name"`
+	Description           string    `json:"description"`
+	CertType              string    `json:"cert_type"`
+	KeyAlgorithm          string    `json:"key_algorithm"`
+	KeyUsage              string    `json:"key_usage"`
+	ExtendedKeyUsage      string    `json:"extended_key_usage"`
+	ValidityHours         int64     `json:"validity_hours"`
+	PathLength            *int      `json:"path_length,omitempty"`
+	IsCA                  bool      `json:"is_ca"`
+	CommonName            string    `json:"common_name"`
+	Organization          string    `json:"organization"`
+	OrganizationalUnit    string    `json:"organizational_unit"`
+	Locality              string    `json:"locality"`
+	Province              string    `json:"province"`
+	Country               string    `json:"country"`
+	CRLDistributionPoints string    `json:"crl_distribution_points"`
+	OCSPURLs              string    `json:"ocsp_urls"`
+	CAIssuerURLs          string    `json:"ca_issuer_urls"`
+	SANs                  []SAN     `json:"sans"`
+	CreatedAt             time.Time `json:"created_at"`
+	UpdatedAt             time.Time `json:"updated_at"`
 }
 
 // SettingDetail is the GUI-safe setting representation with typed metadata.
@@ -213,6 +219,8 @@ type AuditEventDetail struct {
 	Source     string         `json:"source"`
 	Details    map[string]any `json:"details,omitempty"`
 	DetailsRaw string         `json:"details_raw,omitempty"`
+	PrevHash   string         `json:"prev_hash,omitempty"`
+	EventHash  string         `json:"event_hash,omitempty"`
 }
 
 // splitCSV delegates to util.SplitCSV but returns a non-nil slice so DTO
@@ -222,6 +230,13 @@ func splitCSV(value string) []string {
 		return out
 	}
 	return []string{}
+}
+
+func nonNilStrings(values []string) []string {
+	if len(values) == 0 {
+		return []string{}
+	}
+	return append([]string(nil), values...)
 }
 
 func intPtrFromNullInt64(value sql.NullInt64) *int {
@@ -282,41 +297,50 @@ func (s *Service) certificateDetailFromRecord(ctx context.Context, rec sqlc.Cert
 	if status != "REVOKED" && time.Now().After(rec.NotAfter) {
 		status = "EXPIRED"
 	}
+	var crlDistributionPoints, ocspURLs, caIssuerURLs []string
+	if parsed, err := parseCertificateRecord(rec); err == nil {
+		crlDistributionPoints = nonNilStrings(parsed.CRLDistributionPoints)
+		ocspURLs = nonNilStrings(parsed.OCSPServer)
+		caIssuerURLs = nonNilStrings(parsed.IssuingCertificateURL)
+	}
 	return CertificateDetail{
-		ID:                 rec.ID,
-		SerialNumber:       rec.SerialNumber,
-		CommonName:         rec.CommonName,
-		Type:               rec.Type,
-		Status:             status,
-		KeyID:              rec.KeyID.String,
-		IsKeyless:          !rec.KeyID.Valid || rec.KeyID.String == "",
-		TemplateID:         rec.TemplateID.String,
-		IssuerID:           rec.IssuerID.String,
-		IssuerSerialNumber: rec.IssuerSerialNumber.String,
-		Organization:       rec.Organization.String,
-		OrganizationalUnit: rec.OrganizationalUnit.String,
-		Locality:           rec.Locality.String,
-		Province:           rec.Province.String,
-		Country:            rec.Country.String,
-		KeyAlgorithm:       rec.KeyAlgorithm.String,
-		KeySize:            intPtrFromNullInt64(rec.KeySize),
-		Curve:              rec.Curve.String,
-		SignatureAlgorithm: rec.SignatureAlgorithm.String,
-		IsCA:               rec.IsCa == 1,
-		PathLength:         intPtrFromNullInt64(rec.PathLength),
-		KeyUsage:           splitCSV(rec.KeyUsage.String),
-		ExtendedKeyUsage:   splitCSV(rec.ExtendedKeyUsage.String),
-		RenewedFromID:      rec.RenewedFromID.String,
-		SupersededByID:     rec.SupersededByID.String,
-		SKID:               rec.Skid,
-		AKID:               rec.Akid,
-		NotBefore:          rec.NotBefore,
-		NotAfter:           rec.NotAfter,
-		IsRevoked:          rec.IsRevoked.Valid && rec.IsRevoked.Int64 == 1,
-		RevocationReason:   intPtrFromNullInt64(rec.RevocationReason),
-		RevocationTime:     timePtrFromNullTime(rec.RevocationTime),
-		SANs:               sanDTOs(sans),
-		CreatedAt:          rec.CreatedAt,
+		ID:                    rec.ID,
+		SerialNumber:          rec.SerialNumber,
+		CommonName:            rec.CommonName,
+		Type:                  rec.Type,
+		Status:                status,
+		KeyID:                 rec.KeyID.String,
+		IsKeyless:             !rec.KeyID.Valid || rec.KeyID.String == "",
+		TemplateID:            rec.TemplateID.String,
+		IssuerID:              rec.IssuerID.String,
+		IssuerSerialNumber:    rec.IssuerSerialNumber.String,
+		Organization:          rec.Organization.String,
+		OrganizationalUnit:    rec.OrganizationalUnit.String,
+		Locality:              rec.Locality.String,
+		Province:              rec.Province.String,
+		Country:               rec.Country.String,
+		KeyAlgorithm:          rec.KeyAlgorithm.String,
+		KeySize:               intPtrFromNullInt64(rec.KeySize),
+		Curve:                 rec.Curve.String,
+		SignatureAlgorithm:    rec.SignatureAlgorithm.String,
+		IsCA:                  rec.IsCa == 1,
+		PathLength:            intPtrFromNullInt64(rec.PathLength),
+		KeyUsage:              splitCSV(rec.KeyUsage.String),
+		ExtendedKeyUsage:      splitCSV(rec.ExtendedKeyUsage.String),
+		RenewedFromID:         rec.RenewedFromID.String,
+		SupersededByID:        rec.SupersededByID.String,
+		SKID:                  rec.Skid,
+		AKID:                  rec.Akid,
+		NotBefore:             rec.NotBefore,
+		NotAfter:              rec.NotAfter,
+		IsRevoked:             rec.IsRevoked.Valid && rec.IsRevoked.Int64 == 1,
+		RevocationReason:      intPtrFromNullInt64(rec.RevocationReason),
+		RevocationTime:        timePtrFromNullTime(rec.RevocationTime),
+		CRLDistributionPoints: crlDistributionPoints,
+		OCSPURLs:              ocspURLs,
+		CAIssuerURLs:          caIssuerURLs,
+		SANs:                  sanDTOs(sans),
+		CreatedAt:             rec.CreatedAt,
 	}, nil
 }
 
@@ -387,25 +411,28 @@ func (s *Service) certificateTemplateDetailFromRecord(ctx context.Context, rec s
 		sanList = append(sanList, SAN{Kind: san.Kind, Value: san.Value})
 	}
 	return CertificateTemplateDetail{
-		ID:                 rec.ID,
-		Name:               rec.Name,
-		Description:        rec.Description.String,
-		CertType:           rec.CertType,
-		KeyAlgorithm:       rec.KeyAlgorithm,
-		KeyUsage:           rec.KeyUsage.String,
-		ExtendedKeyUsage:   rec.ExtendedKeyUsage.String,
-		ValidityHours:      rec.ValidityHours,
-		PathLength:         intPtrFromNullInt64(rec.PathLength),
-		IsCA:               rec.IsCa == 1,
-		CommonName:         rec.CommonName.String,
-		Organization:       rec.Organization.String,
-		OrganizationalUnit: rec.OrganizationalUnit.String,
-		Locality:           rec.Locality.String,
-		Province:           rec.Province.String,
-		Country:            rec.Country.String,
-		SANs:               sanList,
-		CreatedAt:          rec.CreatedAt,
-		UpdatedAt:          rec.UpdatedAt,
+		ID:                    rec.ID,
+		Name:                  rec.Name,
+		Description:           rec.Description.String,
+		CertType:              rec.CertType,
+		KeyAlgorithm:          rec.KeyAlgorithm,
+		KeyUsage:              rec.KeyUsage.String,
+		ExtendedKeyUsage:      rec.ExtendedKeyUsage.String,
+		ValidityHours:         rec.ValidityHours,
+		PathLength:            intPtrFromNullInt64(rec.PathLength),
+		IsCA:                  rec.IsCa == 1,
+		CommonName:            rec.CommonName.String,
+		Organization:          rec.Organization.String,
+		OrganizationalUnit:    rec.OrganizationalUnit.String,
+		Locality:              rec.Locality.String,
+		Province:              rec.Province.String,
+		Country:               rec.Country.String,
+		CRLDistributionPoints: rec.CrlDistributionPoints.String,
+		OCSPURLs:              rec.OcspUrls.String,
+		CAIssuerURLs:          rec.CaIssuerUrls.String,
+		SANs:                  sanList,
+		CreatedAt:             rec.CreatedAt,
+		UpdatedAt:             rec.UpdatedAt,
 	}, nil
 }
 
@@ -432,6 +459,8 @@ func auditDetailFromRecord(rec sqlc.AuditEvent) AuditEventDetail {
 		EntityID:   rec.EntityID.String,
 		Actor:      rec.Actor.String,
 		Source:     rec.Source.String,
+		PrevHash:   rec.PrevHash.String,
+		EventHash:  rec.EventHash.String,
 	}
 	if rec.Details.Valid && rec.Details.String != "" {
 		var decoded map[string]any
@@ -447,6 +476,15 @@ func auditDetailFromRecord(rec sqlc.AuditEvent) AuditEventDetail {
 // GenerateKeyDetail creates a key pair and returns a GUI-safe detail DTO.
 func (s *Service) GenerateKeyDetail(ctx context.Context, req GenerateKeyRequest) (KeyDetail, error) {
 	created, err := s.GenerateKey(ctx, req)
+	if err != nil {
+		return KeyDetail{}, err
+	}
+	return keyDetailFromRecord(created), nil
+}
+
+// ImportKeyDetail imports a key and returns a GUI-safe detail DTO.
+func (s *Service) ImportKeyDetail(ctx context.Context, req ImportKeyRequest) (KeyDetail, error) {
+	created, err := s.ImportKey(ctx, req)
 	if err != nil {
 		return KeyDetail{}, err
 	}
@@ -479,6 +517,15 @@ func (s *Service) GetCertificateDetail(ctx context.Context, id string) (Certific
 		return CertificateDetail{}, err
 	}
 	return s.certificateDetailFromRecord(ctx, rec)
+}
+
+// ImportCertificateDetail imports a certificate and returns a GUI-safe detail DTO.
+func (s *Service) ImportCertificateDetail(ctx context.Context, req ImportCertificateRequest) (CertificateDetail, error) {
+	created, err := s.ImportCertificate(ctx, req)
+	if err != nil {
+		return CertificateDetail{}, err
+	}
+	return s.GetCertificateDetail(ctx, created.ID)
 }
 
 // RotateCertificateDetail rotates a certificate and returns a GUI-safe detail DTO.
@@ -531,6 +578,15 @@ func (s *Service) SignCSRDetail(ctx context.Context, req SignCSRRequest) (Certif
 // GenerateCRLDetail generates a CRL and returns a GUI-safe detail DTO.
 func (s *Service) GenerateCRLDetail(ctx context.Context, req GenerateCRLRequest) (CRLDetail, error) {
 	created, err := s.GenerateCRL(ctx, req)
+	if err != nil {
+		return CRLDetail{}, err
+	}
+	return s.GetCRLDetail(ctx, created.ID)
+}
+
+// ImportCRLDetail imports a CRL and returns a GUI-safe detail DTO.
+func (s *Service) ImportCRLDetail(ctx context.Context, req ImportCRLRequest) (CRLDetail, error) {
+	created, err := s.ImportCRL(ctx, req)
 	if err != nil {
 		return CRLDetail{}, err
 	}

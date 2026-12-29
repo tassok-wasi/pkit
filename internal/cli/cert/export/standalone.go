@@ -43,7 +43,7 @@ func (sc *StandaloneCmd) Run(ctx context.Context, svc *service.Service) error {
 	if err := pkgexport.Write(certFilePath, artifact); err != nil {
 		return err
 	}
-	svc.RecordExport(ctx, "certificate", sc.ID, artifact.Format)
+	svc.RecordExport(ctx, service.AuditEntityCertificate, sc.ID, artifact.Format)
 
 	fmt.Printf("Successfully exported Certificate to: %s\n", certFilePath)
 	return nil

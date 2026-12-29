@@ -75,6 +75,31 @@ func TestMigratedSchemaMatchesSchemaSnapshot(t *testing.T) {
 	}
 }
 
+func TestMigratedAuditEventCheckConstraints(t *testing.T) {
+	tmpDir := t.TempDir()
+	if err := InitializeDB(tmpDir); err != nil {
+		t.Fatalf("InitializeDB: %v", err)
+	}
+	conn, err := GetConnection(filepath.Join(tmpDir, "pkit.db"))
+	if err != nil {
+		t.Fatalf("GetConnection: %v", err)
+	}
+	defer conn.Close()
+
+	for _, stmt := range []string{
+		"INSERT INTO audit_events (event_type) VALUES ('NOT_A_REAL_EVENT')",
+		"INSERT INTO audit_events (event_type, entity_type) VALUES ('KEY_CREATED', 'not_an_entity')",
+		"INSERT INTO audit_events (event_type, source) VALUES ('KEY_CREATED', 'web')",
+	} {
+		if _, err := conn.Exec(stmt); err == nil {
+			t.Fatalf("expected CHECK constraint failure for %q", stmt)
+		}
+	}
+	if _, err := conn.Exec("INSERT INTO audit_events (event_type, entity_type, source) VALUES ('KEY_CREATED', 'key', 'cli')"); err != nil {
+		t.Fatalf("valid audit event insert failed: %v", err)
+	}
+}
+
 func TestDefaultSettingsSeededAndOverridesPreserved(t *testing.T) {
 	tmpDir := t.TempDir()
 	if err := InitializeDB(tmpDir); err != nil {

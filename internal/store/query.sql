@@ -331,6 +331,9 @@ ORDER BY rowid ASC;
 -- name: GetCRLByID :one
 SELECT * FROM crls WHERE id = sqlc.arg('id');
 
+-- name: DeleteCRLByID :exec
+DELETE FROM crls WHERE id = sqlc.arg('id');
+
 -- name: CreateCSR :one
 INSERT INTO csrs (
     common_name,
@@ -464,7 +467,10 @@ INSERT INTO certificate_templates (
     organizational_unit,
     locality,
     province,
-    country
+    country,
+    crl_distribution_points,
+    ocsp_urls,
+    ca_issuer_urls
 ) VALUES (
     sqlc.arg('name'),
     sqlc.arg('description'),
@@ -480,7 +486,10 @@ INSERT INTO certificate_templates (
     sqlc.arg('organizational_unit'),
     sqlc.arg('locality'),
     sqlc.arg('province'),
-    sqlc.arg('country')
+    sqlc.arg('country'),
+    sqlc.arg('crl_distribution_points'),
+    sqlc.arg('ocsp_urls'),
+    sqlc.arg('ca_issuer_urls')
 )
 RETURNING *;
 
@@ -501,6 +510,9 @@ SET name = sqlc.arg('name'),
     locality = sqlc.arg('locality'),
     province = sqlc.arg('province'),
     country = sqlc.arg('country'),
+    crl_distribution_points = sqlc.arg('crl_distribution_points'),
+    ocsp_urls = sqlc.arg('ocsp_urls'),
+    ca_issuer_urls = sqlc.arg('ca_issuer_urls'),
     updated_at = CURRENT_TIMESTAMP
 WHERE id = sqlc.arg('id')
 RETURNING *;
@@ -550,16 +562,26 @@ INSERT INTO audit_events (
     entity_id,
     actor,
     source,
-    details
+    details,
+    prev_hash,
+    event_hash
 ) VALUES (
     sqlc.arg('event_type'),
     sqlc.arg('entity_type'),
     sqlc.arg('entity_id'),
     sqlc.arg('actor'),
     sqlc.arg('source'),
-    sqlc.arg('details')
+    sqlc.arg('details'),
+    sqlc.arg('prev_hash'),
+    sqlc.arg('event_hash')
 )
 RETURNING *;
+
+-- name: GetLatestAuditEventHash :one
+SELECT event_hash FROM audit_events ORDER BY rowid DESC LIMIT 1;
+
+-- name: ListAllAuditEventsAsc :many
+SELECT * FROM audit_events ORDER BY rowid ASC;
 
 -- name: ListAuditEvents :many
 SELECT * FROM audit_events

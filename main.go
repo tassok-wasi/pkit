@@ -1,10 +1,12 @@
 package main
 
 import (
+	"context"
 	"embed"
 	"log"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/tassok-wasi/pkit/internal/logger"
 	"github.com/tassok-wasi/pkit/internal/service"
@@ -48,8 +50,13 @@ func main() {
 	}
 
 	svc := service.New(conn, sqlc.New(conn))
-	svc.SetAuditContext("gui", "")
+	svc.SetAuditContext(service.AuditSourceGUI, "")
 	gui := service.NewGUIService(svc)
+
+	lifecycleCtx, stopLifecycle := context.WithCancel(context.Background())
+	defer stopLifecycle()
+	go runCRLRefreshLoop(lifecycleCtx, svc)
+	go service.RunAutoLockLoop(lifecycleCtx, gui, 10*time.Second)
 
 	app := application.New(application.Options{
 		Name:        "pkit",
@@ -69,8 +76,8 @@ func main() {
 		Title:     "pkit",
 		Width:     1280,
 		Height:    800,
-		MinWidth:  960,
-		MinHeight: 600,
+		MinWidth:  720,
+		MinHeight: 520,
 		Mac: application.MacWindow{
 			InvisibleTitleBarHeight: 50,
 			Backdrop:                application.MacBackdropTranslucent,
@@ -85,6 +92,28 @@ func main() {
 		log.Fatal(err)
 	}
 
-	svc.LockVault()
+	svc.LockKeystore()
 	_ = conn.Close()
+}
+
+// runCRLRefreshLoop periodically regenerates expired CRLs per issuer. It only
+// acts when the keystore is unlocked; errors while locked are expected and ignored.
+func runCRLRefreshLoop(ctx context.Context, svc *service.Service) {
+	ticker := time.NewTicker(time.Hour)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			result, err := svc.RegenerateExpiredCRLs(ctx)
+			if err != nil {
+				logger.Debug("periodic CRL refresh skipped", "error", err)
+				continue
+			}
+			if result.Succeeded > 0 || result.Failed > 0 {
+				logger.Info("periodic CRL refresh completed", "regenerated", result.Succeeded, "failed", result.Failed)
+			}
+		}
+	}
 }

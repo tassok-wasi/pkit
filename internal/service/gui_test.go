@@ -21,6 +21,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tassok-wasi/pkit/internal/crypto"
 	pkgerr "github.com/tassok-wasi/pkit/internal/err"
 	"github.com/tassok-wasi/pkit/internal/store/sqlc"
 )
@@ -63,14 +64,55 @@ func TestGUIServiceHidesRawMethodsAndForwardsDTOs(t *testing.T) {
 	}
 }
 
-func TestInitializeVaultRaceDoesNotOverwriteWrappedDEK(t *testing.T) {
-	svc, _ := newIsolatedService(t, "vault-init-race")
+func TestGUIServiceIdleAutoLock(t *testing.T) {
+	svc, _ := newIsolatedService(t, "gui-auto-lock")
+	gui := NewGUIService(svc)
+	previous, err := crypto.GetActiveDEK()
+	if err != nil {
+		t.Fatalf("GetActiveDEK: %v", err)
+	}
+	defer func() { _ = crypto.SetActiveDEK(previous) }()
+
+	if !gui.IsKeystoreUnlocked() {
+		t.Fatal("keystore should start unlocked in test")
+	}
+	gui.lastActivity = time.Now().Add(-2 * time.Minute)
+	gui.TouchActivity()
+	if gui.checkAutoLock(1) {
+		t.Fatal("recent activity should prevent auto-lock")
+	}
+	if !gui.IsKeystoreUnlocked() {
+		t.Fatal("keystore should remain unlocked after activity")
+	}
+
+	gui.lastActivity = time.Now().Add(-2 * time.Minute)
+	if gui.checkAutoLock(0) {
+		t.Fatal("auto-lock with 0 minutes must be disabled")
+	}
+	if !gui.IsKeystoreUnlocked() {
+		t.Fatal("keystore should remain unlocked when auto-lock is disabled")
+	}
+
+	gui.lastActivity = time.Now().Add(-2 * time.Minute)
+	if !gui.checkAutoLock(1) {
+		t.Fatal("idle keystore should auto-lock")
+	}
+	if gui.IsKeystoreUnlocked() {
+		t.Fatal("keystore should be locked after auto-lock")
+	}
+	if gui.checkAutoLock(1) {
+		t.Fatal("already locked keystore must not auto-lock again")
+	}
+}
+
+func TestInitializeKeystoreRaceDoesNotOverwriteWrappedDEK(t *testing.T) {
+	svc, _ := newIsolatedService(t, "keystore-init-race")
 
 	type result struct{ err error }
 	results := make(chan result, 2)
 	for i := 0; i < 2; i++ {
 		go func() {
-			results <- result{err: svc.InitializeVault(context.Background(), "race-password")}
+			results <- result{err: svc.InitializeKeystore(context.Background(), "race-password")}
 		}()
 	}
 	var successes, conflicts int
@@ -81,7 +123,7 @@ func TestInitializeVaultRaceDoesNotOverwriteWrappedDEK(t *testing.T) {
 		} else if pkgerr.IsKind(r.err, pkgerr.KindConflict) {
 			conflicts++
 		} else {
-			t.Fatalf("unexpected InitializeVault race error: %v", r.err)
+			t.Fatalf("unexpected InitializeKeystore race error: %v", r.err)
 		}
 	}
 	if successes != 1 || conflicts != 1 {

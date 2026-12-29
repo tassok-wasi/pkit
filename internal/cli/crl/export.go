@@ -43,7 +43,7 @@ func (ec *ExportCmd) Run(ctx context.Context, svc *service.Service) error {
 	if err := export.Write(crlFilePath, artifact); err != nil {
 		return err
 	}
-	svc.RecordExport(ctx, "crl", ec.ID, artifact.Format)
+	svc.RecordExport(ctx, service.AuditEntityCRL, ec.ID, artifact.Format)
 
 	fmt.Printf("Successfully exported CRL to: %s\n", crlFilePath)
 	return nil

@@ -30,6 +30,7 @@ type Querier interface {
 	CreateKeyPairWithMetadata(ctx context.Context, arg CreateKeyPairWithMetadataParams) (Key, error)
 	DeleteAuditEventsKeepLatest(ctx context.Context, keep int64) (int64, error)
 	DeleteAuditEventsOlderThan(ctx context.Context, cutoff time.Time) (int64, error)
+	DeleteCRLByID(ctx context.Context, id string) error
 	DeleteCertificateByID(ctx context.Context, id string) error
 	DeleteCertificateTemplateByID(ctx context.Context, id string) error
 	DeleteCertificateTemplateSANs(ctx context.Context, templateID string) error
@@ -44,9 +45,11 @@ type Querier interface {
 	GetCertificatesBySKID(ctx context.Context, skid string) ([]Certificate, error)
 	GetKeyByID(ctx context.Context, id string) (Key, error)
 	GetKeyByName(ctx context.Context, name string) (Key, error)
+	GetLatestAuditEventHash(ctx context.Context) (sql.NullString, error)
 	GetLatestCRL(ctx context.Context, issuerID string) (GetLatestCRLRow, error)
 	GetSetting(ctx context.Context, key string) (Setting, error)
 	ListAllAuditEvents(ctx context.Context) ([]AuditEvent, error)
+	ListAllAuditEventsAsc(ctx context.Context) ([]AuditEvent, error)
 	ListAllCRLs(ctx context.Context, issuerID string) ([]Crl, error)
 	ListAllCRLsEveryIssuer(ctx context.Context, arg ListAllCRLsEveryIssuerParams) ([]Crl, error)
 	ListAllCSRs(ctx context.Context, arg ListAllCSRsParams) ([]ListAllCSRsRow, error)

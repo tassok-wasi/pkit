@@ -55,16 +55,16 @@ func TestMain(m *testing.M) {
 }
 
 func TestRunSessionUnlockWithPipedInput(t *testing.T) {
-	initialized, err := testSvc.IsVaultInitialized(testCtx)
+	initialized, err := testSvc.IsKeystoreInitialized(testCtx)
 	if err != nil {
-		t.Fatalf("IsVaultInitialized: %v", err)
+		t.Fatalf("IsKeystoreInitialized: %v", err)
 	}
 	if !initialized {
-		if err := testSvc.InitializeVault(testCtx, "session-pass"); err != nil {
-			t.Fatalf("InitializeVault: %v", err)
+		if err := testSvc.InitializeKeystore(testCtx, "session-pass"); err != nil {
+			t.Fatalf("InitializeKeystore: %v", err)
 		}
 	}
-	testSvc.LockVault()
+	testSvc.LockKeystore()
 
 	input := "unlock\nsession-pass\nkey generate --type ed25519 --name piped-session-key\nexit\n"
 	var out bytes.Buffer
@@ -72,7 +72,7 @@ func TestRunSessionUnlockWithPipedInput(t *testing.T) {
 		t.Fatalf("RunSession: %v", err)
 	}
 	text := out.String()
-	if !strings.Contains(text, "Vault unlocked.") {
+	if !strings.Contains(text, "Keystore unlocked.") {
 		t.Fatalf("expected unlock confirmation, got:\n%s", text)
 	}
 	if strings.Contains(text, "error:") {

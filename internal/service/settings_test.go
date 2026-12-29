@@ -46,6 +46,19 @@ func TestTypedSettingsDefaultsAndValidation(t *testing.T) {
 	if err != nil || value != "false" {
 		t.Fatalf("default auto CRL = %q, err=%v, want false", value, err)
 	}
+	value, err = svc.GetSetting(ctx, SettingAutoLockMinutes)
+	if err != nil || value != "15" {
+		t.Fatalf("default auto-lock minutes = %q, err=%v, want 15", value, err)
+	}
+	if setting, err := svc.SetSetting(ctx, SettingAutoLockMinutes, "0"); err != nil || setting.Value != "0" {
+		t.Fatalf("SetSetting auto-lock 0 = %+v, err=%v", setting, err)
+	}
+	if _, err := svc.SetSetting(ctx, SettingAutoLockMinutes, "-1"); !pkgerr.IsKind(err, pkgerr.KindValidation) {
+		t.Fatalf("SetSetting auto-lock negative err = %v, want validation", err)
+	}
+	if _, err := svc.SetSetting(ctx, SettingAutoLockMinutes, "15"); err != nil {
+		t.Fatalf("restore auto-lock setting: %v", err)
+	}
 
 	// ListSettings exposes defaults for missing typed keys.
 	settings, err := svc.ListSettings(ctx)
@@ -159,7 +172,7 @@ func TestReservedSettingsProtected(t *testing.T) {
 		}
 	}
 
-	// Sanity: raw query still sees the reserved row (internal vault path).
+	// Sanity: raw query still sees the reserved row (internal keystore path).
 	if _, err := q.GetSetting(ctx, WrappedDEKSettingKey); errors.Is(err, sql.ErrNoRows) {
 		t.Fatal("reserved row missing from raw query")
 	}

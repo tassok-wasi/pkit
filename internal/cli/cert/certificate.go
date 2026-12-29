@@ -20,17 +20,22 @@ import (
 )
 
 type CertCmd struct {
-	Generate gen.GenerateCmd  `cmd:"" help:"Generate a new Root CA, Intermediate CA, or Leaf certificate."`
-	List     ListCmd          `cmd:"" help:"List certificates stored in the database."`
-	Read     ReadCmd          `cmd:"" help:"Display the raw PEM encoded data of a certificate."`
-	Inspect  InspectCmd       `cmd:"" help:"Inspect detailed properties, extensions, and metadata of a certificate."`
-	Validate ValidateCmd      `cmd:"" help:"Perform sanity and structural policy checks on a certificate."`
-	Verify   VerifyCmd        `cmd:"" help:"Verify the cryptographic signature and chain trust of a certificate."`
-	Diff     DiffCmd          `cmd:"" help:"Compare two certificates and highlight structural differences."`
-	Revoke   RevokeCmd        `cmd:"" help:"Revoke an active certificate with a specified reason code."`
-	Rotate   RotateCmd        `cmd:"" help:"Rotate an existing certificate with a newly generated key pair."`
-	Renew    RenewCmd         `cmd:"" help:"Renew an existing certificate, preserving its subject and extensions."`
-	Expiring ExpiringCmd      `cmd:"" name:"expiring" help:"List certificates expiring within a window."`
-	Delete   DeleteCmd        `cmd:"" help:"Delete an existing certificate from the database."`
-	Export   export.ExportCmd `cmd:"" help:"Export certificates, full chains, CA trust chains, or PKCS#12 bundles."`
+	Generate      gen.GenerateCmd  `cmd:"" help:"Generate a new Root CA, Intermediate CA, or Leaf certificate."`
+	Import        ImportCmd        `cmd:"" help:"Import an existing PEM certificate into the keystore."`
+	BulkRevoke    BulkRevokeCmd    `cmd:"" name:"bulk-revoke" help:"Revoke multiple certificates by ID."`
+	BulkDelete    BulkDeleteCmd    `cmd:"" name:"bulk-delete" help:"Delete multiple certificates by ID."`
+	BulkRenew     BulkRenewCmd     `cmd:"" name:"bulk-renew" help:"Renew multiple certificates by ID."`
+	RenewExpiring RenewExpiringCmd `cmd:"" name:"renew-expiring" help:"Renew all certificates inside the renewal window."`
+	List          ListCmd          `cmd:"" help:"List certificates stored in the database."`
+	Read          ReadCmd          `cmd:"" help:"Display the raw PEM encoded data of a certificate."`
+	Inspect       InspectCmd       `cmd:"" help:"Inspect detailed properties, extensions, and metadata of a certificate."`
+	Validate      ValidateCmd      `cmd:"" help:"Perform sanity and structural policy checks on a certificate."`
+	Verify        VerifyCmd        `cmd:"" help:"Verify the cryptographic signature and chain trust of a certificate."`
+	Diff          DiffCmd          `cmd:"" help:"Compare two certificates and highlight structural differences."`
+	Revoke        RevokeCmd        `cmd:"" help:"Revoke an active certificate with a specified reason code."`
+	Rotate        RotateCmd        `cmd:"" help:"Rotate an existing certificate with a newly generated key pair."`
+	Renew         RenewCmd         `cmd:"" help:"Renew an existing certificate, preserving its subject and extensions."`
+	Expiring      ExpiringCmd      `cmd:"" name:"expiring" help:"List certificates expiring within a window."`
+	Delete        DeleteCmd        `cmd:"" help:"Delete an existing certificate from the database."`
+	Export        export.ExportCmd `cmd:"" help:"Export certificates, full chains, CA trust chains, or PKCS#12 bundles."`
 }

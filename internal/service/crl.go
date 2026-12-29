@@ -60,7 +60,7 @@ func (s *Service) GenerateCRL(ctx context.Context, req GenerateCRLRequest) (sqlc
 	return s.generateCRL(ctx, req, "")
 }
 
-func (s *Service) generateCRL(ctx context.Context, req GenerateCRLRequest, auditSource string) (sqlc.Crl, error) {
+func (s *Service) generateCRL(ctx context.Context, req GenerateCRLRequest, auditSource AuditSource) (sqlc.Crl, error) {
 	issuerDBCert, err := s.getCertificateRecord(ctx, req.IssuerID)
 	if err != nil {
 		return sqlc.Crl{}, dbError("issuer certificate", err)
@@ -181,7 +181,7 @@ func (s *Service) generateCRL(ctx context.Context, req GenerateCRLRequest, audit
 	if err != nil {
 		return sqlc.Crl{}, err
 	}
-	s.auditWithSource(ctx, auditSource, "CRL_GENERATED", "crl", created.ID, map[string]any{
+	s.auditWithSource(ctx, auditSource, AuditEventCRLGenerated, AuditEntityCRL, created.ID, map[string]any{
 		"issuer_id":  issuerDBCert.ID,
 		"crl_number": created.CrlNumber,
 		"entries":    len(revokedCerts),
@@ -278,6 +278,24 @@ func (s *Service) VerifyCRL(ctx context.Context, id string) (*x509.RevocationLis
 	return parsedCRL, nil
 }
 
+// DeleteCRL removes a stored CRL and its entries (via ON DELETE CASCADE).
+func (s *Service) DeleteCRL(ctx context.Context, id string) error {
+	rec, err := s.q.GetCRLByID(ctx, id)
+	if err != nil {
+		return dbError("CRL", err)
+	}
+	if err := s.q.DeleteCRLByID(ctx, id); err != nil {
+		return dbError("CRL", err)
+	}
+	s.audit(ctx, AuditEventCRLDeleted, AuditEntityCRL, id, map[string]any{
+		"name":       rec.Name,
+		"crl_number": rec.CrlNumber,
+		"issuer_id":  rec.IssuerID,
+	})
+	logger.Debug("CRL deleted", "id", id)
+	return nil
+}
+
 // ValidateCRL runs sanity and validity period checks on a stored CRL.
 func (s *Service) ValidateCRL(ctx context.Context, id string) (pki.ValidationResult, error) {
 	crl, err := s.GetParsedCRL(ctx, id)
@@ -345,8 +363,12 @@ func (s *Service) RenderCRL(ctx context.Context, req ExportRequest) (export.Arti
 
 	defaultFilename := fmt.Sprintf("%s_crl", util.ToSnakeCase(crl.Name))
 	filename := export.DefaultFilename(defaultFilename, ext)
+	mime := "application/x-pem-file"
+	if format == "der" {
+		mime = "application/pkix-crl"
+	}
 	logger.Debug("CRL rendered for export", "id", crl.ID, "format", format)
-	return export.Artifact{Filename: filename, Content: data, Mode: 0o644, Format: format}, nil
+	return export.Artifact{Filename: filename, Content: data, Mode: 0o644, Format: format, MimeType: mime}, nil
 }
 
 func mapRevokedCerts(revokedCerts []sqlc.Certificate, now time.Time) ([]pkix.RevokedCertificate, error) {

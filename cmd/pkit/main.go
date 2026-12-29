@@ -74,7 +74,7 @@ func main() {
 		fatal(err)
 	}
 	defer connection.Close()
-	defer svc.LockVault()
+	defer svc.LockKeystore()
 
 	if err := kongCtx.Run(svc); err != nil {
 		fatal(err)
@@ -101,16 +101,16 @@ func openUnlockedService(ctx context.Context, dbPath string) (*sql.DB, *service.
 	}
 
 	svc := service.New(connection, sqlc.New(connection))
-	svc.SetAuditContext("cli", "")
+	svc.SetAuditContext(service.AuditSourceCLI, "")
 
-	password, err := auth.ReadPassword("Enter vault password: ")
+	password, err := auth.ReadPassword("Enter keystore password: ")
 	if err != nil {
 		_ = connection.Close()
 		return nil, nil, fmt.Errorf("password prompt error: %w", err)
 	}
-	if err := svc.UnlockVault(ctx, password); err != nil {
+	if err := svc.UnlockKeystore(ctx, password); err != nil {
 		_ = connection.Close()
-		return nil, nil, fmt.Errorf("vault unlock error: %w", err)
+		return nil, nil, fmt.Errorf("keystore unlock error: %w", err)
 	}
 	return connection, svc, nil
 }
@@ -121,6 +121,6 @@ func runSession(ctx context.Context, dbPath string) error {
 		return err
 	}
 	defer connection.Close()
-	defer svc.LockVault()
+	defer svc.LockKeystore()
 	return cli.RunSession(ctx, svc, os.Stdin, os.Stdout)
 }

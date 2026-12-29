@@ -42,6 +42,7 @@ const (
 	SettingCRLAutoGenerateOnRevoke = "crl.auto_generate_on_revoke"
 	SettingRenewalWindowDays       = "certificate.renewal_window_days"
 	SettingExpiryWarningDays       = "notifications.expiry_warning_days"
+	SettingAutoLockMinutes         = "security.auto_lock_minutes"
 )
 
 // SettingDefinition describes a known typed setting.
@@ -50,6 +51,7 @@ type SettingDefinition struct {
 	Type        SettingType `json:"type"`
 	Default     string      `json:"default"`
 	Description string      `json:"description"`
+	allowZero   bool
 }
 
 var settingDefinitions = map[string]SettingDefinition{
@@ -77,6 +79,13 @@ var settingDefinitions = map[string]SettingDefinition{
 		Default:     "7",
 		Description: "Days before expiry to show certificate expiry warnings.",
 	},
+	SettingAutoLockMinutes: {
+		Key:         SettingAutoLockMinutes,
+		Type:        SettingTypeInt,
+		Default:     "15",
+		Description: "Minutes of GUI inactivity before the keystore locks automatically (0 disables auto-lock).",
+		allowZero:   true,
+	},
 }
 
 // SettingDefinitions returns the typed settings catalog sorted by key.
@@ -89,7 +98,7 @@ func SettingDefinitions() []SettingDefinition {
 	return defs
 }
 
-// IsReservedSetting reports whether a key is managed internally by the vault
+// IsReservedSetting reports whether a key is managed internally by the keystore
 // and must not be accessed through the generic settings API.
 func IsReservedSetting(key string) bool {
 	return key == WrappedDEKSettingKey
@@ -109,7 +118,10 @@ func normalizeSettingValue(def SettingDefinition, value string) (string, error) 
 	switch def.Type {
 	case SettingTypeInt:
 		parsed, err := strconv.ParseInt(strings.TrimSpace(value), 10, 64)
-		if err != nil || parsed <= 0 {
+		if err != nil || parsed < 0 || (parsed == 0 && !def.allowZero) {
+			if def.allowZero {
+				return "", pkgerr.Validation("setting %q must be a non-negative integer", def.Key)
+			}
 			return "", pkgerr.Validation("setting %q must be a positive integer", def.Key)
 		}
 		return strconv.FormatInt(parsed, 10), nil
@@ -160,7 +172,7 @@ func (s *Service) SetSetting(ctx context.Context, key, value string) (sqlc.Setti
 	if err != nil {
 		return sqlc.Setting{}, dbError("setting", err)
 	}
-	s.audit(ctx, "SETTING_UPDATED", "setting", key, map[string]any{"key": key})
+	s.audit(ctx, AuditEventSettingUpdated, AuditEntitySetting, key, map[string]any{"key": key})
 	logger.Debug("setting updated", "key", key)
 	return setting, nil
 }
@@ -204,7 +216,7 @@ func (s *Service) DeleteSetting(ctx context.Context, key string) error {
 	if err := s.q.DeleteSetting(ctx, key); err != nil {
 		return dbError("setting", err)
 	}
-	s.audit(ctx, "SETTING_DELETED", "setting", key, map[string]any{"key": key})
+	s.audit(ctx, AuditEventSettingDeleted, AuditEntitySetting, key, map[string]any{"key": key})
 	return nil
 }
 

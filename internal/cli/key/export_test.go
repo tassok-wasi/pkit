@@ -60,7 +60,6 @@ func TestExportCmd_Run(t *testing.T) {
 				ID:     createdKey.ID,
 				Path:   filepath.Join(tmpDir, "pem_export"),
 				Format: "pem",
-				Blob:   false,
 			},
 			wantErr: false,
 			checkFiles: func(t *testing.T, targetDir string) {
@@ -80,7 +79,6 @@ func TestExportCmd_Run(t *testing.T) {
 				ID:     createdKey.ID,
 				Path:   filepath.Join(tmpDir, "der_export"),
 				Format: "der",
-				Blob:   false,
 			},
 			wantErr: false,
 			checkFiles: func(t *testing.T, targetDir string) {

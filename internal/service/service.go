@@ -44,19 +44,19 @@ type Service struct {
 	db          *sql.DB
 	q           sqlc.Querier
 	auditActor  string
-	auditSource string
+	auditSource AuditSource
 }
 
 // New constructs a Service bound to a database handle and its querier.
 func New(db *sql.DB, q sqlc.Querier) *Service {
-	return &Service{db: db, q: q, auditSource: "system"}
+	return &Service{db: db, q: q, auditSource: AuditSourceSystem}
 }
 
 // SetAuditContext configures the actor/source recorded on subsequent audit
 // events (for example "cli", "gui", or "system").
-func (s *Service) SetAuditContext(source, actor string) {
+func (s *Service) SetAuditContext(source AuditSource, actor string) {
 	if source == "" {
-		source = "system"
+		source = AuditSourceSystem
 	}
 	s.auditSource = source
 	s.auditActor = actor

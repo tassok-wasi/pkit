@@ -20,22 +20,22 @@ import (
 	"github.com/tassok-wasi/pkit/internal/cli/crl"
 	"github.com/tassok-wasi/pkit/internal/cli/csr"
 	"github.com/tassok-wasi/pkit/internal/cli/key"
+	"github.com/tassok-wasi/pkit/internal/cli/keystore"
 	"github.com/tassok-wasi/pkit/internal/cli/settings"
 	"github.com/tassok-wasi/pkit/internal/cli/template"
-	"github.com/tassok-wasi/pkit/internal/cli/vault"
 )
 
 // CLI is the root command grammar shared by one-shot invocations and the
 // interactive session mode.
 type CLI struct {
 	Init     InitCmd              `cmd:"" help:"Initialize the application, environment configuration, and database storage."`
-	Shell    ShellCmd             `cmd:"" help:"Start an interactive session, unlocking the vault once."`
+	Shell    ShellCmd             `cmd:"" help:"Start an interactive session, unlocking the keystore once."`
 	Cert     cert.CertCmd         `cmd:"" help:"Manage X.509 certificates (generate, inspect, verify, renew, revoke, rotate, export)."`
 	Key      key.KeyCmd           `cmd:"" help:"Manage cryptographic key pairs (list, inspect, verify, export, lifecycle)."`
 	CSR      csr.CSRCmd           `cmd:"" help:"Manage Certificate Signing Requests (generate, import, inspect, sign, reject, export)."`
 	CRL      crl.CrlCmd           `cmd:"" help:"Manage Certificate Revocation Lists (generate, inspect, verify, export)."`
-	Vault    vault.VaultCmd       `cmd:"" help:"Manage vault encryption, backups, restore, and integrity checks."`
-	Settings settings.SettingsCmd `cmd:"" help:"View and manage typed vault settings."`
+	Keystore keystore.KeystoreCmd `cmd:"" help:"Manage keystore encryption, backups, restore, and integrity checks."`
+	Settings settings.SettingsCmd `cmd:"" help:"View and manage typed keystore settings."`
 	Template template.TemplateCmd `cmd:"" help:"Manage reusable certificate templates."`
 	Audit    audit.AuditCmd       `cmd:"" help:"Query or prune audit events."`
 }

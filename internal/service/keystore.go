@@ -29,15 +29,15 @@ import (
 // envelope.
 const WrappedDEKSettingKey = "crypto.wrapped_dek"
 
-func validateVaultPassword(password string) error {
+func validateKeystorePassword(password string) error {
 	if password == "" {
 		return pkgerr.Validation("password cannot be empty")
 	}
 	return nil
 }
 
-// IsVaultInitialized reports whether a wrapped DEK is stored in settings.
-func (s *Service) IsVaultInitialized(ctx context.Context) (bool, error) {
+// IsKeystoreInitialized reports whether a wrapped DEK is stored in settings.
+func (s *Service) IsKeystoreInitialized(ctx context.Context) (bool, error) {
 	_, err := s.q.GetSetting(ctx, WrappedDEKSettingKey)
 	if err == nil {
 		return true, nil
@@ -45,23 +45,23 @@ func (s *Service) IsVaultInitialized(ctx context.Context) (bool, error) {
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
-	return false, dbError("vault setting", err)
+	return false, dbError("keystore setting", err)
 }
 
-// InitializeVault creates a random DEK, wraps it with a KEK derived from
+// InitializeKeystore creates a random DEK, wraps it with a KEK derived from
 // password using Argon2id, stores the envelope in settings, and activates the
 // DEK for the current process.
-func (s *Service) InitializeVault(ctx context.Context, password string) error {
-	if err := validateVaultPassword(password); err != nil {
+func (s *Service) InitializeKeystore(ctx context.Context, password string) error {
+	if err := validateKeystorePassword(password); err != nil {
 		return err
 	}
 
-	initialized, err := s.IsVaultInitialized(ctx)
+	initialized, err := s.IsKeystoreInitialized(ctx)
 	if err != nil {
 		return err
 	}
 	if initialized {
-		return pkgerr.Conflict("vault encryption is already initialized")
+		return pkgerr.Conflict("keystore encryption is already initialized")
 	}
 
 	dek, err := crypto.GenerateDEK()
@@ -78,77 +78,83 @@ func (s *Service) InitializeVault(ctx context.Context, password string) error {
 	// initializer wins the race after the check above.
 	result, err := s.db.ExecContext(ctx, "INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)", WrappedDEKSettingKey, wrapped)
 	if err != nil {
-		return dbError("vault setting", err)
+		return dbError("keystore setting", err)
 	}
 	inserted, err := result.RowsAffected()
 	if err != nil {
-		return pkgerr.Internal(err, "failed to confirm vault setting insert")
+		return pkgerr.Internal(err, "failed to confirm keystore setting insert")
 	}
 	if inserted == 0 {
-		return pkgerr.Conflict("vault encryption is already initialized")
+		return pkgerr.Conflict("keystore encryption is already initialized")
 	}
 	if err := crypto.SetActiveDEK(dek); err != nil {
 		return pkgerr.Internal(err, "failed to activate data encryption key")
 	}
-	s.audit(ctx, "VAULT_INITIALIZED", "vault", "", nil)
-	logger.Debug("vault encryption initialized")
+	s.audit(ctx, AuditEventKeystoreInitialized, AuditEntityKeystore, "", nil)
+	logger.Debug("keystore encryption initialized")
 	return nil
 }
 
-// UnlockVault derives the KEK from password, unwraps the stored DEK, and
+// UnlockKeystore derives the KEK from password, unwraps the stored DEK, and
 // activates it for the current process.
-func (s *Service) UnlockVault(ctx context.Context, password string) error {
-	if err := validateVaultPassword(password); err != nil {
+func (s *Service) UnlockKeystore(ctx context.Context, password string) error {
+	if err := validateKeystorePassword(password); err != nil {
 		return err
 	}
 
 	setting, err := s.q.GetSetting(ctx, WrappedDEKSettingKey)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return pkgerr.NotFound("vault encryption is not initialized")
+			return pkgerr.NotFound("keystore encryption is not initialized")
 		}
-		return dbError("vault setting", err)
+		return dbError("keystore setting", err)
 	}
 
 	dek, err := crypto.UnwrapDEK(setting.Value, password)
 	if err != nil {
-		return pkgerr.Wrap(pkgerr.KindValidation, err, "failed to unlock vault: invalid password or corrupted key material")
+		return pkgerr.Wrap(pkgerr.KindValidation, err, "failed to unlock keystore: invalid password or corrupted key material")
 	}
 	defer clear(dek)
 
 	if err := crypto.SetActiveDEK(dek); err != nil {
 		return pkgerr.Internal(err, "failed to activate data encryption key")
 	}
-	s.audit(ctx, "VAULT_UNLOCKED", "vault", "", nil)
+	s.audit(ctx, AuditEventKeystoreUnlocked, AuditEntityKeystore, "", nil)
 	return nil
 }
 
-// LockVault clears the active DEK from process memory.
-func (s *Service) LockVault() {
+// LockKeystore clears the active DEK from process memory.
+func (s *Service) LockKeystore() {
 	crypto.ClearActiveDEK()
 }
 
-// ChangeVaultPassword re-wraps the existing DEK with a new KEK derived from
+// IsKeystoreUnlocked reports whether an active DEK is present in process memory.
+func (s *Service) IsKeystoreUnlocked() bool {
+	_, err := crypto.GetActiveDEK()
+	return err == nil
+}
+
+// ChangeKeystorePassword re-wraps the existing DEK with a new KEK derived from
 // newPassword. Encrypted data is not re-encrypted because the DEK is unchanged.
-func (s *Service) ChangeVaultPassword(ctx context.Context, oldPassword, newPassword string) error {
-	if err := validateVaultPassword(oldPassword); err != nil {
+func (s *Service) ChangeKeystorePassword(ctx context.Context, oldPassword, newPassword string) error {
+	if err := validateKeystorePassword(oldPassword); err != nil {
 		return pkgerr.Validation("current password cannot be empty")
 	}
-	if err := validateVaultPassword(newPassword); err != nil {
+	if err := validateKeystorePassword(newPassword); err != nil {
 		return pkgerr.Validation("new password cannot be empty")
 	}
 
 	setting, err := s.q.GetSetting(ctx, WrappedDEKSettingKey)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return pkgerr.NotFound("vault encryption is not initialized")
+			return pkgerr.NotFound("keystore encryption is not initialized")
 		}
-		return dbError("vault setting", err)
+		return dbError("keystore setting", err)
 	}
 
 	dek, err := crypto.UnwrapDEK(setting.Value, oldPassword)
 	if err != nil {
-		return pkgerr.Wrap(pkgerr.KindValidation, err, "failed to change vault password: invalid current password or corrupted key material")
+		return pkgerr.Wrap(pkgerr.KindValidation, err, "failed to change keystore password: invalid current password or corrupted key material")
 	}
 	defer clear(dek)
 
@@ -164,9 +170,9 @@ func (s *Service) ChangeVaultPassword(ctx context.Context, oldPassword, newPassw
 		Key:   WrappedDEKSettingKey,
 		Value: newWrapped,
 	}); err != nil {
-		return dbError("vault setting", err)
+		return dbError("keystore setting", err)
 	}
-	s.audit(ctx, "VAULT_PASSWORD_CHANGED", "vault", "", nil)
-	logger.Debug("vault password changed")
+	s.audit(ctx, AuditEventKeystorePasswordChanged, AuditEntityKeystore, "", nil)
+	logger.Debug("keystore password changed")
 	return nil
 }

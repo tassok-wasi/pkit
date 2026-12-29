@@ -132,16 +132,20 @@ INSERT INTO audit_events (
     entity_id,
     actor,
     source,
-    details
+    details,
+    prev_hash,
+    event_hash
 ) VALUES (
     ?1,
     ?2,
     ?3,
     ?4,
     ?5,
-    ?6
+    ?6,
+    ?7,
+    ?8
 )
-RETURNING id, occurred_at, event_type, entity_type, entity_id, actor, source, details
+RETURNING id, occurred_at, event_type, entity_type, entity_id, actor, source, details, prev_hash, event_hash
 `
 
 type CreateAuditEventParams struct {
@@ -151,6 +155,8 @@ type CreateAuditEventParams struct {
 	Actor      sql.NullString `json:"actor"`
 	Source     sql.NullString `json:"source"`
 	Details    sql.NullString `json:"details"`
+	PrevHash   sql.NullString `json:"prev_hash"`
+	EventHash  sql.NullString `json:"event_hash"`
 }
 
 func (q *Queries) CreateAuditEvent(ctx context.Context, arg CreateAuditEventParams) (AuditEvent, error) {
@@ -161,6 +167,8 @@ func (q *Queries) CreateAuditEvent(ctx context.Context, arg CreateAuditEventPara
 		arg.Actor,
 		arg.Source,
 		arg.Details,
+		arg.PrevHash,
+		arg.EventHash,
 	)
 	var i AuditEvent
 	err := row.Scan(
@@ -172,6 +180,8 @@ func (q *Queries) CreateAuditEvent(ctx context.Context, arg CreateAuditEventPara
 		&i.Actor,
 		&i.Source,
 		&i.Details,
+		&i.PrevHash,
+		&i.EventHash,
 	)
 	return i, err
 }
@@ -583,7 +593,10 @@ INSERT INTO certificate_templates (
     organizational_unit,
     locality,
     province,
-    country
+    country,
+    crl_distribution_points,
+    ocsp_urls,
+    ca_issuer_urls
 ) VALUES (
     ?1,
     ?2,
@@ -599,27 +612,33 @@ INSERT INTO certificate_templates (
     ?12,
     ?13,
     ?14,
-    ?15
+    ?15,
+    ?16,
+    ?17,
+    ?18
 )
-RETURNING id, name, description, cert_type, key_algorithm, key_usage, extended_key_usage, validity_hours, path_length, is_ca, created_at, updated_at, common_name, organization, organizational_unit, locality, province, country
+RETURNING id, name, description, cert_type, key_algorithm, key_usage, extended_key_usage, validity_hours, path_length, is_ca, created_at, updated_at, common_name, organization, organizational_unit, locality, province, country, crl_distribution_points, ocsp_urls, ca_issuer_urls
 `
 
 type CreateCertificateTemplateParams struct {
-	Name               string         `json:"name"`
-	Description        sql.NullString `json:"description"`
-	CertType           string         `json:"cert_type"`
-	KeyAlgorithm       string         `json:"key_algorithm"`
-	KeyUsage           sql.NullString `json:"key_usage"`
-	ExtendedKeyUsage   sql.NullString `json:"extended_key_usage"`
-	ValidityHours      int64          `json:"validity_hours"`
-	PathLength         sql.NullInt64  `json:"path_length"`
-	IsCa               int64          `json:"is_ca"`
-	CommonName         sql.NullString `json:"common_name"`
-	Organization       sql.NullString `json:"organization"`
-	OrganizationalUnit sql.NullString `json:"organizational_unit"`
-	Locality           sql.NullString `json:"locality"`
-	Province           sql.NullString `json:"province"`
-	Country            sql.NullString `json:"country"`
+	Name                  string         `json:"name"`
+	Description           sql.NullString `json:"description"`
+	CertType              string         `json:"cert_type"`
+	KeyAlgorithm          string         `json:"key_algorithm"`
+	KeyUsage              sql.NullString `json:"key_usage"`
+	ExtendedKeyUsage      sql.NullString `json:"extended_key_usage"`
+	ValidityHours         int64          `json:"validity_hours"`
+	PathLength            sql.NullInt64  `json:"path_length"`
+	IsCa                  int64          `json:"is_ca"`
+	CommonName            sql.NullString `json:"common_name"`
+	Organization          sql.NullString `json:"organization"`
+	OrganizationalUnit    sql.NullString `json:"organizational_unit"`
+	Locality              sql.NullString `json:"locality"`
+	Province              sql.NullString `json:"province"`
+	Country               sql.NullString `json:"country"`
+	CrlDistributionPoints sql.NullString `json:"crl_distribution_points"`
+	OcspUrls              sql.NullString `json:"ocsp_urls"`
+	CaIssuerUrls          sql.NullString `json:"ca_issuer_urls"`
 }
 
 func (q *Queries) CreateCertificateTemplate(ctx context.Context, arg CreateCertificateTemplateParams) (CertificateTemplate, error) {
@@ -639,6 +658,9 @@ func (q *Queries) CreateCertificateTemplate(ctx context.Context, arg CreateCerti
 		arg.Locality,
 		arg.Province,
 		arg.Country,
+		arg.CrlDistributionPoints,
+		arg.OcspUrls,
+		arg.CaIssuerUrls,
 	)
 	var i CertificateTemplate
 	err := row.Scan(
@@ -660,6 +682,9 @@ func (q *Queries) CreateCertificateTemplate(ctx context.Context, arg CreateCerti
 		&i.Locality,
 		&i.Province,
 		&i.Country,
+		&i.CrlDistributionPoints,
+		&i.OcspUrls,
+		&i.CaIssuerUrls,
 	)
 	return i, err
 }
@@ -821,6 +846,15 @@ func (q *Queries) DeleteAuditEventsOlderThan(ctx context.Context, cutoff time.Ti
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const deleteCRLByID = `-- name: DeleteCRLByID :exec
+DELETE FROM crls WHERE id = ?1
+`
+
+func (q *Queries) DeleteCRLByID(ctx context.Context, id string) error {
+	_, err := q.db.ExecContext(ctx, deleteCRLByID, id)
+	return err
 }
 
 const deleteCertificateByID = `-- name: DeleteCertificateByID :exec
@@ -1020,7 +1054,7 @@ func (q *Queries) GetCertificateSerialNumberByID(ctx context.Context, id string)
 }
 
 const getCertificateTemplateByID = `-- name: GetCertificateTemplateByID :one
-SELECT id, name, description, cert_type, key_algorithm, key_usage, extended_key_usage, validity_hours, path_length, is_ca, created_at, updated_at, common_name, organization, organizational_unit, locality, province, country FROM certificate_templates WHERE id = ?1
+SELECT id, name, description, cert_type, key_algorithm, key_usage, extended_key_usage, validity_hours, path_length, is_ca, created_at, updated_at, common_name, organization, organizational_unit, locality, province, country, crl_distribution_points, ocsp_urls, ca_issuer_urls FROM certificate_templates WHERE id = ?1
 `
 
 func (q *Queries) GetCertificateTemplateByID(ctx context.Context, id string) (CertificateTemplate, error) {
@@ -1045,6 +1079,9 @@ func (q *Queries) GetCertificateTemplateByID(ctx context.Context, id string) (Ce
 		&i.Locality,
 		&i.Province,
 		&i.Country,
+		&i.CrlDistributionPoints,
+		&i.OcspUrls,
+		&i.CaIssuerUrls,
 	)
 	return i, err
 }
@@ -1158,6 +1195,17 @@ func (q *Queries) GetKeyByName(ctx context.Context, name string) (Key, error) {
 	return i, err
 }
 
+const getLatestAuditEventHash = `-- name: GetLatestAuditEventHash :one
+SELECT event_hash FROM audit_events ORDER BY rowid DESC LIMIT 1
+`
+
+func (q *Queries) GetLatestAuditEventHash(ctx context.Context) (sql.NullString, error) {
+	row := q.db.QueryRowContext(ctx, getLatestAuditEventHash)
+	var event_hash sql.NullString
+	err := row.Scan(&event_hash)
+	return event_hash, err
+}
+
 const getLatestCRL = `-- name: GetLatestCRL :one
 SELECT
     name,
@@ -1207,7 +1255,7 @@ func (q *Queries) GetSetting(ctx context.Context, key string) (Setting, error) {
 }
 
 const listAllAuditEvents = `-- name: ListAllAuditEvents :many
-SELECT id, occurred_at, event_type, entity_type, entity_id, actor, source, details FROM audit_events ORDER BY occurred_at DESC, rowid DESC
+SELECT id, occurred_at, event_type, entity_type, entity_id, actor, source, details, prev_hash, event_hash FROM audit_events ORDER BY occurred_at DESC, rowid DESC
 `
 
 func (q *Queries) ListAllAuditEvents(ctx context.Context) ([]AuditEvent, error) {
@@ -1228,6 +1276,46 @@ func (q *Queries) ListAllAuditEvents(ctx context.Context) ([]AuditEvent, error) 
 			&i.Actor,
 			&i.Source,
 			&i.Details,
+			&i.PrevHash,
+			&i.EventHash,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listAllAuditEventsAsc = `-- name: ListAllAuditEventsAsc :many
+SELECT id, occurred_at, event_type, entity_type, entity_id, actor, source, details, prev_hash, event_hash FROM audit_events ORDER BY rowid ASC
+`
+
+func (q *Queries) ListAllAuditEventsAsc(ctx context.Context) ([]AuditEvent, error) {
+	rows, err := q.db.QueryContext(ctx, listAllAuditEventsAsc)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AuditEvent
+	for rows.Next() {
+		var i AuditEvent
+		if err := rows.Scan(
+			&i.ID,
+			&i.OccurredAt,
+			&i.EventType,
+			&i.EntityType,
+			&i.EntityID,
+			&i.Actor,
+			&i.Source,
+			&i.Details,
+			&i.PrevHash,
+			&i.EventHash,
 		); err != nil {
 			return nil, err
 		}
@@ -1588,7 +1676,7 @@ func (q *Queries) ListAllRevokedCertificates(ctx context.Context, issuerSerialNu
 }
 
 const listAuditEvents = `-- name: ListAuditEvents :many
-SELECT id, occurred_at, event_type, entity_type, entity_id, actor, source, details FROM audit_events
+SELECT id, occurred_at, event_type, entity_type, entity_id, actor, source, details, prev_hash, event_hash FROM audit_events
 ORDER BY occurred_at DESC, rowid DESC
 LIMIT ?2
 OFFSET ?1
@@ -1617,6 +1705,8 @@ func (q *Queries) ListAuditEvents(ctx context.Context, arg ListAuditEventsParams
 			&i.Actor,
 			&i.Source,
 			&i.Details,
+			&i.PrevHash,
+			&i.EventHash,
 		); err != nil {
 			return nil, err
 		}
@@ -1632,7 +1722,7 @@ func (q *Queries) ListAuditEvents(ctx context.Context, arg ListAuditEventsParams
 }
 
 const listAuditEventsFiltered = `-- name: ListAuditEventsFiltered :many
-SELECT id, occurred_at, event_type, entity_type, entity_id, actor, source, details FROM audit_events
+SELECT id, occurred_at, event_type, entity_type, entity_id, actor, source, details, prev_hash, event_hash FROM audit_events
 WHERE (CAST(?1 AS TEXT) IS NULL OR event_type = CAST(?1 AS TEXT))
   AND (CAST(?2 AS TEXT) IS NULL OR entity_type = CAST(?2 AS TEXT))
   AND (CAST(?3 AS TEXT) IS NULL OR entity_id = CAST(?3 AS TEXT))
@@ -1685,6 +1775,8 @@ func (q *Queries) ListAuditEventsFiltered(ctx context.Context, arg ListAuditEven
 			&i.Actor,
 			&i.Source,
 			&i.Details,
+			&i.PrevHash,
+			&i.EventHash,
 		); err != nil {
 			return nil, err
 		}
@@ -1939,7 +2031,7 @@ func (q *Queries) ListCertificateTemplateSANs(ctx context.Context, templateID st
 }
 
 const listCertificateTemplates = `-- name: ListCertificateTemplates :many
-SELECT id, name, description, cert_type, key_algorithm, key_usage, extended_key_usage, validity_hours, path_length, is_ca, created_at, updated_at, common_name, organization, organizational_unit, locality, province, country FROM certificate_templates ORDER BY rowid ASC
+SELECT id, name, description, cert_type, key_algorithm, key_usage, extended_key_usage, validity_hours, path_length, is_ca, created_at, updated_at, common_name, organization, organizational_unit, locality, province, country, crl_distribution_points, ocsp_urls, ca_issuer_urls FROM certificate_templates ORDER BY rowid ASC
 `
 
 func (q *Queries) ListCertificateTemplates(ctx context.Context) ([]CertificateTemplate, error) {
@@ -1970,6 +2062,9 @@ func (q *Queries) ListCertificateTemplates(ctx context.Context) ([]CertificateTe
 			&i.Locality,
 			&i.Province,
 			&i.Country,
+			&i.CrlDistributionPoints,
+			&i.OcspUrls,
+			&i.CaIssuerUrls,
 		); err != nil {
 			return nil, err
 		}
@@ -2448,28 +2543,34 @@ SET name = ?1,
     locality = ?13,
     province = ?14,
     country = ?15,
+    crl_distribution_points = ?16,
+    ocsp_urls = ?17,
+    ca_issuer_urls = ?18,
     updated_at = CURRENT_TIMESTAMP
-WHERE id = ?16
-RETURNING id, name, description, cert_type, key_algorithm, key_usage, extended_key_usage, validity_hours, path_length, is_ca, created_at, updated_at, common_name, organization, organizational_unit, locality, province, country
+WHERE id = ?19
+RETURNING id, name, description, cert_type, key_algorithm, key_usage, extended_key_usage, validity_hours, path_length, is_ca, created_at, updated_at, common_name, organization, organizational_unit, locality, province, country, crl_distribution_points, ocsp_urls, ca_issuer_urls
 `
 
 type UpdateCertificateTemplateParams struct {
-	Name               string         `json:"name"`
-	Description        sql.NullString `json:"description"`
-	CertType           string         `json:"cert_type"`
-	KeyAlgorithm       string         `json:"key_algorithm"`
-	KeyUsage           sql.NullString `json:"key_usage"`
-	ExtendedKeyUsage   sql.NullString `json:"extended_key_usage"`
-	ValidityHours      int64          `json:"validity_hours"`
-	PathLength         sql.NullInt64  `json:"path_length"`
-	IsCa               int64          `json:"is_ca"`
-	CommonName         sql.NullString `json:"common_name"`
-	Organization       sql.NullString `json:"organization"`
-	OrganizationalUnit sql.NullString `json:"organizational_unit"`
-	Locality           sql.NullString `json:"locality"`
-	Province           sql.NullString `json:"province"`
-	Country            sql.NullString `json:"country"`
-	ID                 string         `json:"id"`
+	Name                  string         `json:"name"`
+	Description           sql.NullString `json:"description"`
+	CertType              string         `json:"cert_type"`
+	KeyAlgorithm          string         `json:"key_algorithm"`
+	KeyUsage              sql.NullString `json:"key_usage"`
+	ExtendedKeyUsage      sql.NullString `json:"extended_key_usage"`
+	ValidityHours         int64          `json:"validity_hours"`
+	PathLength            sql.NullInt64  `json:"path_length"`
+	IsCa                  int64          `json:"is_ca"`
+	CommonName            sql.NullString `json:"common_name"`
+	Organization          sql.NullString `json:"organization"`
+	OrganizationalUnit    sql.NullString `json:"organizational_unit"`
+	Locality              sql.NullString `json:"locality"`
+	Province              sql.NullString `json:"province"`
+	Country               sql.NullString `json:"country"`
+	CrlDistributionPoints sql.NullString `json:"crl_distribution_points"`
+	OcspUrls              sql.NullString `json:"ocsp_urls"`
+	CaIssuerUrls          sql.NullString `json:"ca_issuer_urls"`
+	ID                    string         `json:"id"`
 }
 
 func (q *Queries) UpdateCertificateTemplate(ctx context.Context, arg UpdateCertificateTemplateParams) (CertificateTemplate, error) {
@@ -2489,6 +2590,9 @@ func (q *Queries) UpdateCertificateTemplate(ctx context.Context, arg UpdateCerti
 		arg.Locality,
 		arg.Province,
 		arg.Country,
+		arg.CrlDistributionPoints,
+		arg.OcspUrls,
+		arg.CaIssuerUrls,
 		arg.ID,
 	)
 	var i CertificateTemplate
@@ -2511,6 +2615,9 @@ func (q *Queries) UpdateCertificateTemplate(ctx context.Context, arg UpdateCerti
 		&i.Locality,
 		&i.Province,
 		&i.Country,
+		&i.CrlDistributionPoints,
+		&i.OcspUrls,
+		&i.CaIssuerUrls,
 	)
 	return i, err
 }

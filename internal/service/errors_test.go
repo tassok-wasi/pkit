@@ -55,7 +55,7 @@ func TestServiceErrorKindMapping(t *testing.T) {
 	assertKind("GenerateKey empty name", err, pkgerr.KindValidation)
 	_, err = svc.IssueCertificate(testCtx, IssueRequest{TTL: "not-a-ttl"})
 	assertKind("IssueCertificate bad TTL", err, pkgerr.KindValidation)
-	assertKind("UnlockVault empty password", svc.UnlockVault(testCtx, ""), pkgerr.KindValidation)
+	assertKind("UnlockKeystore empty password", svc.UnlockKeystore(testCtx, ""), pkgerr.KindValidation)
 	_, err = svc.SetSetting(testCtx, WrappedDEKSettingKey, "tampered")
 	assertKind("SetSetting reserved", err, pkgerr.KindValidation)
 

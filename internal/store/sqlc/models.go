@@ -18,6 +18,8 @@ type AuditEvent struct {
 	Actor      sql.NullString `json:"actor"`
 	Source     sql.NullString `json:"source"`
 	Details    sql.NullString `json:"details"`
+	PrevHash   sql.NullString `json:"prev_hash"`
+	EventHash  sql.NullString `json:"event_hash"`
 }
 
 type Certificate struct {
@@ -63,24 +65,27 @@ type CertificateSan struct {
 }
 
 type CertificateTemplate struct {
-	ID                 string         `json:"id"`
-	Name               string         `json:"name"`
-	Description        sql.NullString `json:"description"`
-	CertType           string         `json:"cert_type"`
-	KeyAlgorithm       string         `json:"key_algorithm"`
-	KeyUsage           sql.NullString `json:"key_usage"`
-	ExtendedKeyUsage   sql.NullString `json:"extended_key_usage"`
-	ValidityHours      int64          `json:"validity_hours"`
-	PathLength         sql.NullInt64  `json:"path_length"`
-	IsCa               int64          `json:"is_ca"`
-	CreatedAt          time.Time      `json:"created_at"`
-	UpdatedAt          time.Time      `json:"updated_at"`
-	CommonName         sql.NullString `json:"common_name"`
-	Organization       sql.NullString `json:"organization"`
-	OrganizationalUnit sql.NullString `json:"organizational_unit"`
-	Locality           sql.NullString `json:"locality"`
-	Province           sql.NullString `json:"province"`
-	Country            sql.NullString `json:"country"`
+	ID                    string         `json:"id"`
+	Name                  string         `json:"name"`
+	Description           sql.NullString `json:"description"`
+	CertType              string         `json:"cert_type"`
+	KeyAlgorithm          string         `json:"key_algorithm"`
+	KeyUsage              sql.NullString `json:"key_usage"`
+	ExtendedKeyUsage      sql.NullString `json:"extended_key_usage"`
+	ValidityHours         int64          `json:"validity_hours"`
+	PathLength            sql.NullInt64  `json:"path_length"`
+	IsCa                  int64          `json:"is_ca"`
+	CreatedAt             time.Time      `json:"created_at"`
+	UpdatedAt             time.Time      `json:"updated_at"`
+	CommonName            sql.NullString `json:"common_name"`
+	Organization          sql.NullString `json:"organization"`
+	OrganizationalUnit    sql.NullString `json:"organizational_unit"`
+	Locality              sql.NullString `json:"locality"`
+	Province              sql.NullString `json:"province"`
+	Country               sql.NullString `json:"country"`
+	CrlDistributionPoints sql.NullString `json:"crl_distribution_points"`
+	OcspUrls              sql.NullString `json:"ocsp_urls"`
+	CaIssuerUrls          sql.NullString `json:"ca_issuer_urls"`
 }
 
 type CertificateTemplateSan struct {

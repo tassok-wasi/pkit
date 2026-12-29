@@ -23,7 +23,7 @@ import (
 )
 
 // SchemaVersion is the supported on-disk schema version.
-const SchemaVersion = 6
+const SchemaVersion = 8
 
 // GetConnection opens a database connection
 func GetConnection(dbPath string) (*sql.DB, error) {

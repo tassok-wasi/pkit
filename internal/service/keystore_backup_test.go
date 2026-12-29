@@ -28,7 +28,7 @@ import (
 	"github.com/tassok-wasi/pkit/internal/store/sqlc"
 )
 
-func TestServiceVaultBackupRestore(t *testing.T) {
+func TestServiceKeystoreBackupRestore(t *testing.T) {
 	tmpDir := t.TempDir()
 	if err := store.InitializeDB(tmpDir); err != nil {
 		t.Fatalf("InitializeDB: %v", err)
@@ -51,19 +51,19 @@ func TestServiceVaultBackupRestore(t *testing.T) {
 		}
 	}()
 
-	if err := svc.InitializeVault(ctx, "backup-password"); err != nil {
-		t.Fatalf("InitializeVault: %v", err)
+	if err := svc.InitializeKeystore(ctx, "backup-password"); err != nil {
+		t.Fatalf("InitializeKeystore: %v", err)
 	}
 	if _, err := svc.SetSetting(ctx, "backup.test", "before"); err != nil {
 		t.Fatalf("SetSetting: %v", err)
 	}
 
-	info, err := svc.VaultInfo(ctx)
+	info, err := svc.KeystoreInfo(ctx)
 	if err != nil {
-		t.Fatalf("VaultInfo: %v", err)
+		t.Fatalf("KeystoreInfo: %v", err)
 	}
-	if info.DBPath != dbPath || info.SchemaVersion != store.SchemaVersion || info.GooseVersion <= 0 || !info.VaultInitialized {
-		t.Fatalf("unexpected VaultInfo: %+v", info)
+	if info.DBPath != dbPath || info.SchemaVersion != store.SchemaVersion || info.GooseVersion <= 0 || !info.KeystoreInitialized {
+		t.Fatalf("unexpected KeystoreInfo: %+v", info)
 	}
 	if info.BackupCount != 0 {
 		t.Fatalf("BackupCount = %d, want 0", info.BackupCount)
@@ -91,7 +91,7 @@ func TestServiceVaultBackupRestore(t *testing.T) {
 	for _, event := range eventsBeforeRestore {
 		seenBeforeRestore[event.EventType] = true
 	}
-	for _, eventType := range []string{"VAULT_BACKED_UP", "VAULT_INTEGRITY_CHECKED"} {
+	for _, eventType := range []string{"KEYSTORE_BACKED_UP", "KEYSTORE_INTEGRITY_CHECKED"} {
 		if !seenBeforeRestore[eventType] {
 			t.Fatalf("missing audit event %s before restore in %+v", eventType, seenBeforeRestore)
 		}
@@ -116,7 +116,7 @@ func TestServiceVaultBackupRestore(t *testing.T) {
 		t.Fatalf("safety backup missing: %v", err)
 	}
 	if _, err := crypto.GetActiveDEK(); err == nil {
-		t.Fatal("expected vault to be locked after restore")
+		t.Fatal("expected keystore to be locked after restore")
 	}
 
 	value, err := svc.GetSetting(ctx, "backup.test")
@@ -126,8 +126,8 @@ func TestServiceVaultBackupRestore(t *testing.T) {
 	if value != "before" {
 		t.Fatalf("setting after restore = %q, want before", value)
 	}
-	if err := svc.UnlockVault(ctx, "backup-password"); err != nil {
-		t.Fatalf("UnlockVault after restore: %v", err)
+	if err := svc.UnlockKeystore(ctx, "backup-password"); err != nil {
+		t.Fatalf("UnlockKeystore after restore: %v", err)
 	}
 	unlockedDEK, err := crypto.GetActiveDEK()
 	if err != nil || string(unlockedDEK) != string(activeDEK) {
@@ -142,8 +142,8 @@ func TestServiceVaultBackupRestore(t *testing.T) {
 	for _, event := range events {
 		seen[event.EventType] = true
 	}
-	if !seen["VAULT_RESTORED"] {
-		t.Fatalf("missing audit event VAULT_RESTORED in %+v", seen)
+	if !seen["KEYSTORE_RESTORED"] {
+		t.Fatalf("missing audit event KEYSTORE_RESTORED in %+v", seen)
 	}
 
 	// Invalid restore must return a validation error and leave the service usable.

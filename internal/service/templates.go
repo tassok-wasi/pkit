@@ -78,6 +78,15 @@ func applyIssueTemplate(req *IssueRequest, tpl *sqlc.CertificateTemplate, tplSAN
 		v := int(tpl.PathLength.Int64)
 		req.PathLen = &v
 	}
+	if len(req.CRLDistributionPoints) == 0 && strings.TrimSpace(tpl.CrlDistributionPoints.String) != "" {
+		req.CRLDistributionPoints = util.SplitCSV(tpl.CrlDistributionPoints.String)
+	}
+	if len(req.OCSPURLs) == 0 && strings.TrimSpace(tpl.OcspUrls.String) != "" {
+		req.OCSPURLs = util.SplitCSV(tpl.OcspUrls.String)
+	}
+	if len(req.CAIssuerURLs) == 0 && strings.TrimSpace(tpl.CaIssuerUrls.String) != "" {
+		req.CAIssuerURLs = util.SplitCSV(tpl.CaIssuerUrls.String)
+	}
 
 	fillSubjectString(&req.Subject.CommonName, tpl.CommonName)
 	fillSubjectSlice(&req.Subject.Organization, tpl.Organization)
@@ -147,5 +156,14 @@ func applySignCSRTemplate(req *SignCSRRequest, tpl *sqlc.CertificateTemplate) {
 	if req.PathLen == nil && tpl.PathLength.Valid {
 		v := int(tpl.PathLength.Int64)
 		req.PathLen = &v
+	}
+	if len(req.CRLDistributionPoints) == 0 && strings.TrimSpace(tpl.CrlDistributionPoints.String) != "" {
+		req.CRLDistributionPoints = util.SplitCSV(tpl.CrlDistributionPoints.String)
+	}
+	if len(req.OCSPURLs) == 0 && strings.TrimSpace(tpl.OcspUrls.String) != "" {
+		req.OCSPURLs = util.SplitCSV(tpl.OcspUrls.String)
+	}
+	if len(req.CAIssuerURLs) == 0 && strings.TrimSpace(tpl.CaIssuerUrls.String) != "" {
+		req.CAIssuerURLs = util.SplitCSV(tpl.CaIssuerUrls.String)
 	}
 }

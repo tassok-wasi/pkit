@@ -70,14 +70,17 @@ type CSRSummary struct {
 
 // SignCSRRequest describes signing a pending CSR into a certificate.
 type SignCSRRequest struct {
-	ID           string   `json:"id"`
-	Type         string   `json:"type"`
-	TTL          string   `json:"ttl"`
-	KeyUsages    []string `json:"key_usages"`
-	ExtKeyUsages []string `json:"ext_key_usages"`
-	PathLen      *int     `json:"path_len"`
-	IssuerID     string   `json:"issuer_id"`
-	TemplateID   string   `json:"template_id"`
+	ID                    string   `json:"id"`
+	Type                  string   `json:"type"`
+	TTL                   string   `json:"ttl"`
+	KeyUsages             []string `json:"key_usages"`
+	ExtKeyUsages          []string `json:"ext_key_usages"`
+	PathLen               *int     `json:"path_len"`
+	IssuerID              string   `json:"issuer_id"`
+	TemplateID            string   `json:"template_id"`
+	CRLDistributionPoints []string `json:"crl_distribution_points"`
+	OCSPURLs              []string `json:"ocsp_urls"`
+	CAIssuerURLs          []string `json:"ca_issuer_urls"`
 }
 
 // CSRVerifyResult carries the outcome of a CSR integrity check.
@@ -178,7 +181,7 @@ func (s *Service) GenerateCSR(ctx context.Context, req GenerateCSRRequest) (crea
 		retErr = wrapError(err, "transaction failed, data rolled back")
 		return sqlc.Csr{}, retErr
 	}
-	s.audit(ctx, "CSR_CREATED", "csr", created.ID, map[string]any{"common_name": created.CommonName})
+	s.audit(ctx, AuditEventCSRCreated, AuditEntityCSR, created.ID, map[string]any{"common_name": created.CommonName})
 	logger.Debug("CSR generated", "id", created.ID, "common_name", created.CommonName)
 	return created, nil
 }
@@ -238,7 +241,7 @@ func (s *Service) ImportCSR(ctx context.Context, csrPEM string) (sqlc.Csr, error
 	if err != nil {
 		return sqlc.Csr{}, wrapError(err, "transaction failed, data rolled back")
 	}
-	s.audit(ctx, "CSR_IMPORTED", "csr", created.ID, map[string]any{"common_name": created.CommonName})
+	s.audit(ctx, AuditEventCSRImported, AuditEntityCSR, created.ID, map[string]any{"common_name": created.CommonName})
 	logger.Debug("CSR imported", "id", created.ID, "common_name", created.CommonName)
 	return created, nil
 }
@@ -517,7 +520,10 @@ func (s *Service) SignCSR(ctx context.Context, req SignCSRRequest) (sqlc.Certifi
 			KeyUsages:    keyUsages,
 			ExtKeyUsages: extKeyUsages,
 		},
-		PathLen: req.PathLen,
+		PathLen:               req.PathLen,
+		CRLDistributionPoints: req.CRLDistributionPoints,
+		OCSPURLs:              req.OCSPURLs,
+		CAIssuerURLs:          req.CAIssuerURLs,
 	})
 	if err != nil {
 		return sqlc.Certificate{}, pkgerr.Validation("failed to issue certificate: %v", err)
@@ -553,7 +559,7 @@ func (s *Service) SignCSR(ctx context.Context, req SignCSRRequest) (sqlc.Certifi
 	if templateID != "" {
 		signDetails["template_id"] = templateID
 	}
-	s.audit(ctx, "CSR_SIGNED", "csr", dbCsr.ID, signDetails)
+	s.audit(ctx, AuditEventCSRSigned, AuditEntityCSR, dbCsr.ID, signDetails)
 	logger.Debug("CSR signed", "csr_id", dbCsr.ID, "certificate_id", created.ID)
 	return created, nil
 }
@@ -582,7 +588,7 @@ func (s *Service) RejectCSR(ctx context.Context, id string, reason string) error
 	if updated != 1 {
 		return pkgerr.Conflict("CSR %s is no longer pending", id)
 	}
-	s.audit(ctx, "CSR_REJECTED", "csr", id, map[string]any{"reason": reason})
+	s.audit(ctx, AuditEventCSRRejected, AuditEntityCSR, id, map[string]any{"reason": reason})
 	logger.Debug("CSR rejected", "id", id, "reason", reason)
 	return nil
 }
@@ -618,6 +624,10 @@ func (s *Service) RenderCSR(ctx context.Context, req ExportRequest) (export.Arti
 
 	defaultFilename := fmt.Sprintf("%s_csr", util.ToSnakeCase(dbCsr.CommonName))
 	filename := export.DefaultFilename(defaultFilename, ext)
+	mime := "application/x-pem-file"
+	if format == "der" {
+		mime = "application/pkcs10"
+	}
 	logger.Debug("CSR rendered for export", "id", dbCsr.ID, "format", format)
-	return export.Artifact{Filename: filename, Content: data, Mode: 0o644, Format: format}, nil
+	return export.Artifact{Filename: filename, Content: data, Mode: 0o644, Format: format, MimeType: mime}, nil
 }

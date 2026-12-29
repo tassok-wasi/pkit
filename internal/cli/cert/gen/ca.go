@@ -35,6 +35,10 @@ type CACmd struct {
 	TTL                string   `name:"ttl" help:"Validity duration/time-to-live for the certificate (default: 86400h unless a template supplies it)."`
 	KeyUsages          []string `name:"ku" enum:"digital-signature,content-commitment,key-encipherment,data-encipherment,key-agreement,cert-sign,crl-sign,encipher-only,decipher-only" help:"Key usage extensions to enable (can be specified multiple times or comma-separated)."`
 
+	CRLDistributionPoints []string `name:"cdp" help:"CRL Distribution Point URL(s) to embed in the certificate."`
+	OCSPURLs              []string `name:"ocsp" help:"OCSP responder URL(s) for Authority Information Access."`
+	CAIssuerURLs          []string `name:"ca-issuer" help:"CA Issuer certificate URL(s) for Authority Information Access."`
+
 	KeyID      string `name:"kid" short:"k" help:"ID of the key pair; a new key is generated automatically when omitted."`
 	KeyType    string `name:"key-type" help:"Algorithm for the automatically generated key pair (default: ed25519, unless a template supplies it)."`
 	TemplateID string `name:"template" help:"ID of a certificate template to apply."`
@@ -57,11 +61,14 @@ func (cc *CACmd) Run(ctx context.Context, svc *service.Service) error {
 			PostalCode:         cc.PostalCode,
 			CommonName:         cc.CommonName,
 		},
-		TTL:        ttl,
-		KeyID:      cc.KeyID,
-		KeyType:    cc.KeyType,
-		KeyUsages:  cc.KeyUsages,
-		TemplateID: cc.TemplateID,
+		TTL:                   ttl,
+		KeyID:                 cc.KeyID,
+		KeyType:               cc.KeyType,
+		KeyUsages:             cc.KeyUsages,
+		TemplateID:            cc.TemplateID,
+		CRLDistributionPoints: cc.CRLDistributionPoints,
+		OCSPURLs:              cc.OCSPURLs,
+		CAIssuerURLs:          cc.CAIssuerURLs,
 	})
 	if err != nil {
 		return err

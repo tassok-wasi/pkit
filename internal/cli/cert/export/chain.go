@@ -46,7 +46,7 @@ func (cc *ChainCmd) Run(ctx context.Context, svc *service.Service) error {
 	if err := pkgexport.Write(outPath, artifact); err != nil {
 		return err
 	}
-	svc.RecordExport(ctx, "certificate_chain", cc.ID, artifact.Format)
+	svc.RecordExport(ctx, service.AuditEntityCertificateChain, cc.ID, artifact.Format)
 
 	fmt.Printf("Success: successfully written %s certificate chain to: %s\n", cc.Format, outPath)
 

@@ -26,7 +26,7 @@ import (
 	"golang.org/x/term"
 )
 
-// PasswordEnvVar supplies the current or new vault password non-interactively.
+// PasswordEnvVar supplies the current or new keystore password non-interactively.
 const PasswordEnvVar = "PKIT_PASSWORD"
 
 // NewPasswordEnvVar supplies the replacement password for non-interactive
@@ -67,11 +67,11 @@ func ReadNewPassword() (string, error) {
 	if password := os.Getenv(PasswordEnvVar); password != "" {
 		return password, nil
 	}
-	password, err := PromptPassword("Enter new vault password: ")
+	password, err := PromptPassword("Enter new keystore password: ")
 	if err != nil {
 		return "", err
 	}
-	confirm, err := PromptPassword("Confirm vault password: ")
+	confirm, err := PromptPassword("Confirm keystore password: ")
 	if err != nil {
 		return "", err
 	}
@@ -84,24 +84,24 @@ func ReadNewPassword() (string, error) {
 	return password, nil
 }
 
-// ReadPasswordChange reads the current and replacement passwords for a vault
+// ReadPasswordChange reads the current and replacement passwords for a keystore
 // password change. Non-interactive callers can set PKIT_PASSWORD and
 // PKIT_NEW_PASSWORD.
 func ReadPasswordChange() (oldPassword, newPassword string, err error) {
 	oldPassword = os.Getenv(PasswordEnvVar)
 	if oldPassword == "" {
-		oldPassword, err = PromptPassword("Enter current vault password: ")
+		oldPassword, err = PromptPassword("Enter current keystore password: ")
 		if err != nil {
 			return "", "", err
 		}
 	}
 	newPassword = os.Getenv(NewPasswordEnvVar)
 	if newPassword == "" {
-		newPassword, err = PromptPassword("Enter new vault password: ")
+		newPassword, err = PromptPassword("Enter new keystore password: ")
 		if err != nil {
 			return "", "", err
 		}
-		confirm, confirmErr := PromptPassword("Confirm new vault password: ")
+		confirm, confirmErr := PromptPassword("Confirm new keystore password: ")
 		if confirmErr != nil {
 			return "", "", confirmErr
 		}

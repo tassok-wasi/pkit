@@ -23,6 +23,8 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+	"net/url"
+	"strings"
 	"time"
 
 	"github.com/tassok-wasi/pkit/internal/crypto"
@@ -53,6 +55,29 @@ type CertOptions struct {
 	// - Pass a pointer to 0 for MaxPathLen = 0 (leaf signing only).
 	// - Pass a pointer to >0 for nested intermediate depth limits.
 	PathLen *int
+
+	// CRLDistributionPoints, OCSPURLs, and CAIssuerURLs populate the
+	// CRLDistributionPoints and AuthorityInformationAccess extensions.
+	CRLDistributionPoints []string
+	OCSPURLs              []string
+	CAIssuerURLs          []string
+}
+
+// ValidateURLs verifies that every entry is an absolute http(s) URL.
+func ValidateURLs(field string, values []string) ([]string, error) {
+	clean := make([]string, 0, len(values))
+	for _, raw := range values {
+		value := strings.TrimSpace(raw)
+		if value == "" {
+			continue
+		}
+		parsed, err := url.Parse(value)
+		if err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
+			return nil, fmt.Errorf("invalid %s URL %q: expected an absolute http(s) URL", field, raw)
+		}
+		clean = append(clean, value)
+	}
+	return clean, nil
 }
 
 // IssueCertificate is the unified builder for generating any X.509 certificate tier.
@@ -103,6 +128,22 @@ func IssueCertificate(opts CertOptions) (*x509.Certificate, error) {
 	if err := applyKeyUsages(template, opts); err != nil {
 		return nil, err
 	}
+
+	crlURLs, err := ValidateURLs("CRL distribution point", opts.CRLDistributionPoints)
+	if err != nil {
+		return nil, err
+	}
+	ocspURLs, err := ValidateURLs("OCSP", opts.OCSPURLs)
+	if err != nil {
+		return nil, err
+	}
+	caIssuerURLs, err := ValidateURLs("CA issuer", opts.CAIssuerURLs)
+	if err != nil {
+		return nil, err
+	}
+	template.CRLDistributionPoints = crlURLs
+	template.OCSPServer = ocspURLs
+	template.IssuingCertificateURL = caIssuerURLs
 
 	skid, err := GenerateSKID(opts.KeyPair.PublicKey)
 	if err != nil {

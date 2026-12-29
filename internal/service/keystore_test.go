@@ -28,8 +28,8 @@ import (
 	"github.com/tassok-wasi/pkit/testutil"
 )
 
-func TestVaultEnvelopeLifecycle(t *testing.T) {
-	db, err := testutil.InitializeTestDB(fmt.Sprintf("vault-test-%d", time.Now().UnixNano()), store.Schema)
+func TestKeystoreEnvelopeLifecycle(t *testing.T) {
+	db, err := testutil.InitializeTestDB(fmt.Sprintf("keystore-test-%d", time.Now().UnixNano()), store.Schema)
 	if err != nil {
 		t.Fatalf("InitializeTestDB: %v", err)
 	}
@@ -48,19 +48,19 @@ func TestVaultEnvelopeLifecycle(t *testing.T) {
 	}()
 	crypto.ClearActiveDEK()
 
-	initialized, err := svc.IsVaultInitialized(ctx)
+	initialized, err := svc.IsKeystoreInitialized(ctx)
 	if err != nil || initialized {
-		t.Fatalf("fresh vault initialized=%v err=%v, want false/nil", initialized, err)
+		t.Fatalf("fresh keystore initialized=%v err=%v, want false/nil", initialized, err)
 	}
 	if _, err := svc.GenerateKey(ctx, GenerateKeyRequest{Name: "locked-key", KeyType: "ed25519"}); err == nil {
-		t.Fatal("expected key generation to fail while vault is locked")
+		t.Fatal("expected key generation to fail while keystore is locked")
 	}
 
-	if err := svc.InitializeVault(ctx, "old-password"); err != nil {
-		t.Fatalf("InitializeVault: %v", err)
+	if err := svc.InitializeKeystore(ctx, "old-password"); err != nil {
+		t.Fatalf("InitializeKeystore: %v", err)
 	}
-	if err := svc.InitializeVault(ctx, "old-password"); !pkgerr.IsKind(err, pkgerr.KindConflict) {
-		t.Fatalf("second InitializeVault kind error = %v", err)
+	if err := svc.InitializeKeystore(ctx, "old-password"); !pkgerr.IsKind(err, pkgerr.KindConflict) {
+		t.Fatalf("second InitializeKeystore kind error = %v", err)
 	}
 
 	firstDEK, err := crypto.GetActiveDEK()
@@ -76,15 +76,15 @@ func TestVaultEnvelopeLifecycle(t *testing.T) {
 		t.Fatal("wrapped DEK should not unwrap with wrong password")
 	}
 
-	svc.LockVault()
+	svc.LockKeystore()
 	if _, err := crypto.GetActiveDEK(); err == nil {
 		t.Fatal("expected active DEK to be cleared after lock")
 	}
-	if err := svc.UnlockVault(ctx, "wrong-password"); !pkgerr.IsKind(err, pkgerr.KindValidation) {
-		t.Fatalf("UnlockVault wrong password kind error = %v", err)
+	if err := svc.UnlockKeystore(ctx, "wrong-password"); !pkgerr.IsKind(err, pkgerr.KindValidation) {
+		t.Fatalf("UnlockKeystore wrong password kind error = %v", err)
 	}
-	if err := svc.UnlockVault(ctx, "old-password"); err != nil {
-		t.Fatalf("UnlockVault: %v", err)
+	if err := svc.UnlockKeystore(ctx, "old-password"); err != nil {
+		t.Fatalf("UnlockKeystore: %v", err)
 	}
 	unlockedDEK, err := crypto.GetActiveDEK()
 	if err != nil || !bytes.Equal(unlockedDEK, firstDEK) {
@@ -92,7 +92,7 @@ func TestVaultEnvelopeLifecycle(t *testing.T) {
 	}
 
 	// Generate data encrypted with the DEK before changing the password.
-	key, err := svc.GenerateKey(ctx, GenerateKeyRequest{Name: "vault-key-" + t.Name(), KeyType: "ed25519"})
+	key, err := svc.GenerateKey(ctx, GenerateKeyRequest{Name: "keystore-key-" + t.Name(), KeyType: "ed25519"})
 	if err != nil {
 		t.Fatalf("GenerateKey: %v", err)
 	}
@@ -100,11 +100,11 @@ func TestVaultEnvelopeLifecycle(t *testing.T) {
 		t.Fatalf("ParseKeys before password change: %v", err)
 	}
 
-	if err := svc.ChangeVaultPassword(ctx, "wrong-password", "new-password"); !pkgerr.IsKind(err, pkgerr.KindValidation) {
-		t.Fatalf("ChangeVaultPassword wrong current kind error = %v", err)
+	if err := svc.ChangeKeystorePassword(ctx, "wrong-password", "new-password"); !pkgerr.IsKind(err, pkgerr.KindValidation) {
+		t.Fatalf("ChangeKeystorePassword wrong current kind error = %v", err)
 	}
-	if err := svc.ChangeVaultPassword(ctx, "old-password", "new-password"); err != nil {
-		t.Fatalf("ChangeVaultPassword: %v", err)
+	if err := svc.ChangeKeystorePassword(ctx, "old-password", "new-password"); err != nil {
+		t.Fatalf("ChangeKeystorePassword: %v", err)
 	}
 	wrappedAfterSetting, err := svc.q.GetSetting(ctx, WrappedDEKSettingKey)
 	if err != nil {
@@ -115,12 +115,12 @@ func TestVaultEnvelopeLifecycle(t *testing.T) {
 		t.Fatal("wrapped DEK envelope did not change after password change")
 	}
 
-	svc.LockVault()
-	if err := svc.UnlockVault(ctx, "old-password"); !pkgerr.IsKind(err, pkgerr.KindValidation) {
-		t.Fatalf("UnlockVault old password kind error = %v", err)
+	svc.LockKeystore()
+	if err := svc.UnlockKeystore(ctx, "old-password"); !pkgerr.IsKind(err, pkgerr.KindValidation) {
+		t.Fatalf("UnlockKeystore old password kind error = %v", err)
 	}
-	if err := svc.UnlockVault(ctx, "new-password"); err != nil {
-		t.Fatalf("UnlockVault new password: %v", err)
+	if err := svc.UnlockKeystore(ctx, "new-password"); err != nil {
+		t.Fatalf("UnlockKeystore new password: %v", err)
 	}
 	afterChangeDEK, err := crypto.GetActiveDEK()
 	if err != nil || !bytes.Equal(afterChangeDEK, firstDEK) {

@@ -24,18 +24,21 @@ import (
 )
 
 type ICACmd struct {
-	CommonName         string   `name:"cn" required:"" help:"Common Name (CN) of the certificate subject."`
-	Country            []string `name:"c" help:"Country (C) code(s) for the certificate subject."`
-	Organization       []string `name:"org" help:"Organization (O) name(s) for the certificate subject."`
-	OrganizationalUnit []string `name:"ou" help:"Organizational Unit (OU) name(s) for the certificate subject."`
-	Locality           []string `name:"locality" help:"Locality or city (L) name(s) for the certificate subject."`
-	Province           []string `name:"st" help:"State or province (ST) name(s) for the certificate subject."`
-	StreetAddress      []string `name:"street" help:"Street address(es) for the certificate subject."`
-	PostalCode         []string `name:"postal-code" help:"Postal code(s) for the certificate subject."`
-	TTL                string   `name:"ttl" help:"Validity duration/time-to-live for the certificate (default: 17280h unless a template supplies it)."`
-	KeyUsages          []string `name:"ku" enum:"digital-signature,content-commitment,key-encipherment,data-encipherment,key-agreement,cert-sign,crl-sign,encipher-only,decipher-only" help:"Key usage extensions to enable (can be specified multiple times or comma-separated)."`
-	ExtKeyUsages       []string `name:"eku" enum:"any,server-auth,client-auth,code-signing,email-protection,time-stamping,ocsp-signing" help:"Extended key usage (EKU) extensions to enable (can be specified multiple times or comma-separated)."`
-	PathLen            *int     `name:"path-len" help:"Maximum allowed path length for downstream CA certificates (omit for no constraint, 0 for leaf-only)."`
+	CommonName            string   `name:"cn" required:"" help:"Common Name (CN) of the certificate subject."`
+	Country               []string `name:"c" help:"Country (C) code(s) for the certificate subject."`
+	Organization          []string `name:"org" help:"Organization (O) name(s) for the certificate subject."`
+	OrganizationalUnit    []string `name:"ou" help:"Organizational Unit (OU) name(s) for the certificate subject."`
+	Locality              []string `name:"locality" help:"Locality or city (L) name(s) for the certificate subject."`
+	Province              []string `name:"st" help:"State or province (ST) name(s) for the certificate subject."`
+	StreetAddress         []string `name:"street" help:"Street address(es) for the certificate subject."`
+	PostalCode            []string `name:"postal-code" help:"Postal code(s) for the certificate subject."`
+	TTL                   string   `name:"ttl" help:"Validity duration/time-to-live for the certificate (default: 17280h unless a template supplies it)."`
+	KeyUsages             []string `name:"ku" enum:"digital-signature,content-commitment,key-encipherment,data-encipherment,key-agreement,cert-sign,crl-sign,encipher-only,decipher-only" help:"Key usage extensions to enable (can be specified multiple times or comma-separated)."`
+	ExtKeyUsages          []string `name:"eku" enum:"any,server-auth,client-auth,code-signing,email-protection,time-stamping,ocsp-signing" help:"Extended key usage (EKU) extensions to enable (can be specified multiple times or comma-separated)."`
+	PathLen               *int     `name:"path-len" help:"Maximum allowed path length for downstream CA certificates (omit for no constraint, 0 for leaf-only)."`
+	CRLDistributionPoints []string `name:"cdp" help:"CRL Distribution Point URL(s) to embed in the certificate."`
+	OCSPURLs              []string `name:"ocsp" help:"OCSP responder URL(s) for Authority Information Access."`
+	CAIssuerURLs          []string `name:"ca-issuer" help:"CA Issuer certificate URL(s) for Authority Information Access."`
 
 	IssuerID   string `name:"iss" help:"ID of the issuing parent certificate."`
 	KeyID      string `name:"kid" short:"k" help:"ID of the key pair; a new key is generated automatically when omitted."`
@@ -60,14 +63,17 @@ func (ic *ICACmd) Run(ctx context.Context, svc *service.Service) error {
 			PostalCode:         ic.PostalCode,
 			CommonName:         ic.CommonName,
 		},
-		TTL:          ttl,
-		KeyID:        ic.KeyID,
-		KeyType:      ic.KeyType,
-		IssuerID:     ic.IssuerID,
-		KeyUsages:    ic.KeyUsages,
-		ExtKeyUsages: ic.ExtKeyUsages,
-		PathLen:      ic.PathLen,
-		TemplateID:   ic.TemplateID,
+		TTL:                   ttl,
+		KeyID:                 ic.KeyID,
+		KeyType:               ic.KeyType,
+		IssuerID:              ic.IssuerID,
+		KeyUsages:             ic.KeyUsages,
+		ExtKeyUsages:          ic.ExtKeyUsages,
+		PathLen:               ic.PathLen,
+		TemplateID:            ic.TemplateID,
+		CRLDistributionPoints: ic.CRLDistributionPoints,
+		OCSPURLs:              ic.OCSPURLs,
+		CAIssuerURLs:          ic.CAIssuerURLs,
 	})
 	if err != nil {
 		return err

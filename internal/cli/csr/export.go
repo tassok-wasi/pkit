@@ -43,7 +43,7 @@ func (ec *ExportCmd) Run(ctx context.Context, svc *service.Service) error {
 	if err := export.Write(csrFilePath, artifact); err != nil {
 		return err
 	}
-	svc.RecordExport(ctx, "csr", ec.ID, artifact.Format)
+	svc.RecordExport(ctx, service.AuditEntityCSR, ec.ID, artifact.Format)
 
 	fmt.Printf("Successfully exported CSR to: %s\n", csrFilePath)
 	return nil

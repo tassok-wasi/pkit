@@ -15,13 +15,17 @@
 package crl
 
 type CrlCmd struct {
-	Generate GenerateCmd `cmd:"" help:"Generate a new Certificate Revocation List (CRL) for an issuer."`
-	List     ListCmd     `cmd:"" help:"List Certificate Revocation Lists (CRLs) stored in the database."`
-	Read     ReadCmd     `cmd:"" help:"Display the raw PEM encoded data of a CRL."`
-	Verify   VerifyCmd   `cmd:"" help:"Verify the cryptographic signature of a CRL against its issuer."`
-	Inspect  InspectCmd  `cmd:"" help:"Inspect detailed attributes and revoked entries of a CRL."`
-	Diff     DiffCmd     `cmd:"" help:"Compare two CRLs and highlight revoked entry differences."`
-	Validate ValidateCmd `cmd:"" help:"Perform sanity and validity period checks on a CRL."`
-	Export   ExportCmd   `cmd:"" help:"Export a CRL to PEM or DER format files."`
-	Expired  ExpiredCmd  `cmd:"" help:"List CRLs whose NextUpdate has passed."`
+	Generate          GenerateCmd          `cmd:"" help:"Generate a new Certificate Revocation List (CRL) for an issuer."`
+	Import            ImportCmd            `cmd:"" help:"Import an existing PEM CRL into the keystore."`
+	RegenerateExpired RegenerateExpiredCmd `cmd:"" name:"regenerate-expired" help:"Regenerate a fresh CRL for every issuer whose latest CRL expired."`
+	Delete            DeleteCmd            `cmd:"" help:"Delete a CRL by ID."`
+	BulkDelete        BulkDeleteCmd        `cmd:"" name:"bulk-delete" help:"Delete multiple CRLs by ID."`
+	List              ListCmd              `cmd:"" help:"List Certificate Revocation Lists (CRLs) stored in the database."`
+	Read              ReadCmd              `cmd:"" help:"Display the raw PEM encoded data of a CRL."`
+	Verify            VerifyCmd            `cmd:"" help:"Verify the cryptographic signature of a CRL against its issuer."`
+	Inspect           InspectCmd           `cmd:"" help:"Inspect detailed attributes and revoked entries of a CRL."`
+	Diff              DiffCmd              `cmd:"" help:"Compare two CRLs and highlight revoked entry differences."`
+	Validate          ValidateCmd          `cmd:"" help:"Perform sanity and validity period checks on a CRL."`
+	Export            ExportCmd            `cmd:"" help:"Export a CRL to PEM or DER format files."`
+	Expired           ExpiredCmd           `cmd:"" help:"List CRLs whose NextUpdate has passed."`
 }

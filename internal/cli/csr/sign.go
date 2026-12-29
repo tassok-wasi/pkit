@@ -22,12 +22,15 @@ import (
 )
 
 type SignCmd struct {
-	ID           string   `arg:"" help:"ID of the CSR to sign."`
-	Type         string   `name:"type" help:"Type of certificate to issue (default: LEAF unless a template supplies it)."`
-	TTL          string   `name:"ttl" help:"Validity duration/time-to-live for the issued certificate (default: 8760h unless a template supplies it)."`
-	KeyUsages    []string `name:"ku" enum:"digital-signature,content-commitment,key-encipherment,data-encipherment,key-agreement,cert-sign,crl-sign,encipher-only,decipher-only" help:"Key usage extensions to enable (can be specified multiple times or comma-separated)."`
-	ExtKeyUsages []string `name:"eku" enum:"any,server-auth,client-auth,code-signing,email-protection,time-stamping,ocsp-signing" help:"Extended key usage (EKU) extensions to enable (can be specified multiple times or comma-separated)."`
-	PathLen      *int     `name:"path-len" help:"Maximum allowed path length for downstream CA certificates (omit for no constraint, 0 for leaf-only)."`
+	ID                    string   `arg:"" help:"ID of the CSR to sign."`
+	Type                  string   `name:"type" help:"Type of certificate to issue (default: LEAF unless a template supplies it)."`
+	TTL                   string   `name:"ttl" help:"Validity duration/time-to-live for the issued certificate (default: 8760h unless a template supplies it)."`
+	KeyUsages             []string `name:"ku" enum:"digital-signature,content-commitment,key-encipherment,data-encipherment,key-agreement,cert-sign,crl-sign,encipher-only,decipher-only" help:"Key usage extensions to enable (can be specified multiple times or comma-separated)."`
+	ExtKeyUsages          []string `name:"eku" enum:"any,server-auth,client-auth,code-signing,email-protection,time-stamping,ocsp-signing" help:"Extended key usage (EKU) extensions to enable (can be specified multiple times or comma-separated)."`
+	PathLen               *int     `name:"path-len" help:"Maximum allowed path length for downstream CA certificates (omit for no constraint, 0 for leaf-only)."`
+	CRLDistributionPoints []string `name:"cdp" help:"CRL Distribution Point URL(s) to embed in the certificate."`
+	OCSPURLs              []string `name:"ocsp" help:"OCSP responder URL(s) for Authority Information Access."`
+	CAIssuerURLs          []string `name:"ca-issuer" help:"CA Issuer certificate URL(s) for Authority Information Access."`
 
 	IssuerID   string `name:"iss" help:"ID of the issuing parent certificate."`
 	TemplateID string `name:"template" help:"ID of a certificate template to apply."`
@@ -45,14 +48,17 @@ func (sc *SignCmd) Run(ctx context.Context, svc *service.Service) error {
 		}
 	}
 	detail, err := svc.SignCSRDetail(ctx, service.SignCSRRequest{
-		ID:           sc.ID,
-		Type:         certType,
-		TTL:          ttl,
-		KeyUsages:    sc.KeyUsages,
-		ExtKeyUsages: sc.ExtKeyUsages,
-		PathLen:      sc.PathLen,
-		IssuerID:     sc.IssuerID,
-		TemplateID:   sc.TemplateID,
+		ID:                    sc.ID,
+		Type:                  certType,
+		TTL:                   ttl,
+		KeyUsages:             sc.KeyUsages,
+		ExtKeyUsages:          sc.ExtKeyUsages,
+		PathLen:               sc.PathLen,
+		IssuerID:              sc.IssuerID,
+		TemplateID:            sc.TemplateID,
+		CRLDistributionPoints: sc.CRLDistributionPoints,
+		OCSPURLs:              sc.OCSPURLs,
+		CAIssuerURLs:          sc.CAIssuerURLs,
 	})
 	if err != nil {
 		return err

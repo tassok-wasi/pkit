@@ -119,7 +119,7 @@ func TestServiceDeleteBackups(t *testing.T) {
 	for _, event := range events {
 		seen[event.EventType] = true
 	}
-	if !seen["VAULT_BACKUP_DELETED"] || !seen["VAULT_BACKUPS_DELETED"] {
+	if !seen["KEYSTORE_BACKUP_DELETED"] || !seen["KEYSTORE_BACKUPS_DELETED"] {
 		t.Fatalf("missing backup deletion audit events in %+v", seen)
 	}
 }

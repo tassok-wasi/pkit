@@ -39,17 +39,20 @@ import (
 
 // IssueRequest describes a certificate to issue at any tier of the hierarchy.
 type IssueRequest struct {
-	Type         pki.CertType `json:"type"`
-	Subject      pkix.Name    `json:"subject"`
-	SANs         pki.SANs     `json:"sans"`
-	TTL          string       `json:"ttl"`
-	KeyID        string       `json:"key_id"`
-	KeyType      string       `json:"key_type"`
-	IssuerID     string       `json:"issuer_id"`
-	KeyUsages    []string     `json:"key_usages"`
-	ExtKeyUsages []string     `json:"ext_key_usages"`
-	PathLen      *int         `json:"path_len"`
-	TemplateID   string       `json:"template_id"`
+	Type                  pki.CertType `json:"type"`
+	Subject               pkix.Name    `json:"subject"`
+	SANs                  pki.SANs     `json:"sans"`
+	TTL                   string       `json:"ttl"`
+	KeyID                 string       `json:"key_id"`
+	KeyType               string       `json:"key_type"`
+	IssuerID              string       `json:"issuer_id"`
+	KeyUsages             []string     `json:"key_usages"`
+	ExtKeyUsages          []string     `json:"ext_key_usages"`
+	PathLen               *int         `json:"path_len"`
+	TemplateID            string       `json:"template_id"`
+	CRLDistributionPoints []string     `json:"crl_distribution_points"`
+	OCSPURLs              []string     `json:"ocsp_urls"`
+	CAIssuerURLs          []string     `json:"ca_issuer_urls"`
 }
 
 // RotateRequest describes a certificate rotation.
@@ -186,7 +189,10 @@ func (s *Service) IssueCertificate(ctx context.Context, req IssueRequest) (creat
 			KeyUsages:    keyUsages,
 			ExtKeyUsages: extKeyUsages,
 		},
-		PathLen: req.PathLen,
+		PathLen:               req.PathLen,
+		CRLDistributionPoints: req.CRLDistributionPoints,
+		OCSPURLs:              req.OCSPURLs,
+		CAIssuerURLs:          req.CAIssuerURLs,
 	})
 	if err != nil {
 		return sqlc.Certificate{}, pkgerr.Validation("failed to issue certificate: %v", err)
@@ -209,7 +215,7 @@ func (s *Service) IssueCertificate(ctx context.Context, req IssueRequest) (creat
 	if templateID != "" {
 		issueDetails["template_id"] = templateID
 	}
-	s.audit(ctx, "CERTIFICATE_ISSUED", "certificate", created.ID, issueDetails)
+	s.audit(ctx, AuditEventCertificateIssued, AuditEntityCertificate, created.ID, issueDetails)
 	logger.Debug("certificate issued", "id", created.ID, "common_name", created.CommonName, "type", created.Type)
 	return created, nil
 }
@@ -347,7 +353,7 @@ func (s *Service) RevokeCertificate(ctx context.Context, id string, reason strin
 	if err != nil {
 		return dbError("certificate", err)
 	}
-	s.audit(ctx, "CERTIFICATE_REVOKED", "certificate", id, map[string]any{"reason": reason})
+	s.audit(ctx, AuditEventCertificateRevoked, AuditEntityCertificate, id, map[string]any{"reason": reason})
 	logger.Debug("certificate revoked", "id", id, "reason", reason)
 
 	autoCRL, err := s.GetSetting(ctx, SettingCRLAutoGenerateOnRevoke)
@@ -355,12 +361,12 @@ func (s *Service) RevokeCertificate(ctx context.Context, id string, reason strin
 		return wrapError(err, "certificate revoked, but failed to read automatic CRL setting")
 	}
 	if strings.EqualFold(strings.TrimSpace(autoCRL), "true") && dbCert.IssuerID.Valid && dbCert.IssuerID.String != "" {
-		if _, err := s.generateCRL(ctx, GenerateCRLRequest{IssuerID: dbCert.IssuerID.String}, "system"); err != nil {
+		if _, err := s.generateCRL(ctx, GenerateCRLRequest{IssuerID: dbCert.IssuerID.String}, AuditSourceSystem); err != nil {
 			// Revocation is already committed. Do not return an error that would
 			// make callers retry and receive an "already revoked" conflict;
 			// record the auto-CRL failure for diagnostics instead.
 			logger.Warn("automatic CRL generation failed", "certificate_id", id, "issuer_id", dbCert.IssuerID.String, "error", err)
-			s.auditWithSource(ctx, "system", "CRL_AUTO_GENERATE_FAILED", "certificate", id, map[string]any{
+			s.auditWithSource(ctx, AuditSourceSystem, AuditEventCRLAutoGenFailed, AuditEntityCertificate, id, map[string]any{
 				"issuer_id": dbCert.IssuerID.String,
 				"error":     err.Error(),
 			})
@@ -462,7 +468,10 @@ func (s *Service) RotateCertificate(ctx context.Context, req RotateRequest) (cre
 			KeyUsages:    keyUsages,
 			ExtKeyUsages: extKeyUsages,
 		},
-		PathLen: pathLen,
+		PathLen:               pathLen,
+		CRLDistributionPoints: cert.CRLDistributionPoints,
+		OCSPURLs:              cert.OCSPServer,
+		CAIssuerURLs:          cert.IssuingCertificateURL,
 	})
 	if err != nil {
 		return sqlc.Certificate{}, pkgerr.Validation("failed to issue rotated certificate: %v", err)
@@ -505,7 +514,7 @@ func (s *Service) RotateCertificate(ctx context.Context, req RotateRequest) (cre
 		retErr = wrapError(err, "transaction failed, data rolled back")
 		return sqlc.Certificate{}, retErr
 	}
-	s.audit(ctx, "CERTIFICATE_ROTATED", "certificate", created.ID, map[string]any{"previous_id": dbCert.ID})
+	s.audit(ctx, AuditEventCertificateRotated, AuditEntityCertificate, created.ID, map[string]any{"previous_id": dbCert.ID})
 	logger.Debug("certificate rotated", "id", created.ID, "previous_id", dbCert.ID)
 	return created, nil
 }
@@ -547,7 +556,7 @@ func (s *Service) DeleteCertificate(ctx context.Context, id string) error {
 	if err := s.q.DeleteCertificateByID(ctx, id); err != nil {
 		return dbError("certificate", err)
 	}
-	s.audit(ctx, "CERTIFICATE_DELETED", "certificate", id, map[string]any{"serial": dbCert.SerialNumber})
+	s.audit(ctx, AuditEventCertificateDeleted, AuditEntityCertificate, id, map[string]any{"serial": dbCert.SerialNumber})
 	logger.Debug("certificate deleted", "id", id)
 	return nil
 }

@@ -77,20 +77,20 @@ func RunSession(ctx context.Context, svc *service.Service, in io.Reader, out io.
 		case "exit", "quit":
 			return nil
 		case "unlock":
-			password, err := auth.PromptPassword("Enter vault password: ")
+			password, err := auth.PromptPassword("Enter keystore password: ")
 			if err != nil {
 				fmt.Fprintf(out, "error: %v\n", err)
 				continue
 			}
-			if err := svc.UnlockVault(ctx, password); err != nil {
+			if err := svc.UnlockKeystore(ctx, password); err != nil {
 				fmt.Fprintf(out, "error: %v\n", err)
 				continue
 			}
-			fmt.Fprintln(out, "Vault unlocked.")
+			fmt.Fprintln(out, "Keystore unlocked.")
 			continue
 		case "lock":
-			svc.LockVault()
-			fmt.Fprintln(out, "Vault locked. Run 'unlock' before private-key operations.")
+			svc.LockKeystore()
+			fmt.Fprintln(out, "Keystore locked. Run 'unlock' before private-key operations.")
 			continue
 		case "help":
 			if len(tokens) == 1 {

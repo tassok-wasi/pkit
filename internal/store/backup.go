@@ -193,7 +193,7 @@ func DeleteBackup(dbDir, backupPath string) error {
 		return fmt.Errorf("failed to resolve backup path: %w", err)
 	}
 	if filepath.Dir(targetAbs) != dirAbs {
-		return fmt.Errorf("%w: backup path is outside the vault directory", ErrInvalidBackup)
+		return fmt.Errorf("%w: backup path is outside the keystore directory", ErrInvalidBackup)
 	}
 	if !strings.HasPrefix(filepath.Base(targetAbs), backupNamePrefix) {
 		return fmt.Errorf("%w: file is not a pkit backup", ErrInvalidBackup)

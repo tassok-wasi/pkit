@@ -45,7 +45,7 @@ func (bc *BundleCmd) Run(ctx context.Context, svc *service.Service) error {
 	if err := pkgexport.Write(outPath, artifact); err != nil {
 		return err
 	}
-	svc.RecordExport(ctx, "certificate_bundle", bc.ID, artifact.Format)
+	svc.RecordExport(ctx, service.AuditEntityCertificateBundle, bc.ID, artifact.Format)
 
 	fmt.Printf("Success: successfully written %s bundle file to: %s\n", bc.Format, outPath)
 	return nil

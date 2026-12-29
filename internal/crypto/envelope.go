@@ -238,7 +238,7 @@ func GetActiveDEK() ([]byte, error) {
 	activeKeyMu.RLock()
 	defer activeKeyMu.RUnlock()
 	if len(activeKey) == 0 {
-		return nil, errors.New("vault is locked; unlock with your password first")
+		return nil, errors.New("keystore is locked; unlock with your password first")
 	}
 	return append([]byte(nil), activeKey...), nil
 }

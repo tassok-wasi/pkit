@@ -18,11 +18,13 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"strings"
 	"time"
 
 	pkgerr "github.com/tassok-wasi/pkit/internal/err"
 	"github.com/tassok-wasi/pkit/internal/logger"
+	"github.com/tassok-wasi/pkit/internal/pki"
 	store "github.com/tassok-wasi/pkit/internal/store"
 	"github.com/tassok-wasi/pkit/internal/store/sqlc"
 )
@@ -38,10 +40,10 @@ import (
 //     CRL_AUTO_GENERATE_FAILED {issuer_id, error}
 //   - TEMPLATE_CREATED {name}, TEMPLATE_UPDATED {name}, TEMPLATE_DELETED {}
 //   - SETTING_UPDATED {key}, SETTING_DELETED {key}
-//   - VAULT_INITIALIZED {}, VAULT_UNLOCKED {}, VAULT_PASSWORD_CHANGED {},
-//     VAULT_BACKED_UP {path}, VAULT_BACKUP_DELETED {path},
-//     VAULT_BACKUPS_DELETED {requested, all?, deleted?, count?},
-//     VAULT_INTEGRITY_CHECKED {ok}, VAULT_RESTORED {backup, safety_backup}
+//   - KEYSTORE_INITIALIZED {}, KEYSTORE_UNLOCKED {}, KEYSTORE_PASSWORD_CHANGED {},
+//     KEYSTORE_BACKED_UP {path}, KEYSTORE_BACKUP_DELETED {path},
+//     KEYSTORE_BACKUPS_DELETED {requested, all?, deleted?, count?},
+//     KEYSTORE_INTEGRITY_CHECKED {ok}, KEYSTORE_RESTORED {backup, safety_backup}
 //   - <ENTITY>_EXPORTED {format}
 //   - AUDIT_EVENTS_PRUNED {deleted, keep_days?, keep_latest?}
 // Audit writes are best-effort and happen after successful mutations; failures
@@ -49,24 +51,24 @@ import (
 
 // audit writes an audit event. Audit failures are logged but do not fail the
 // primary operation; the event table is best-effort operational history.
-func (s *Service) audit(ctx context.Context, eventType, entityType, entityID string, details map[string]any) {
+func (s *Service) audit(ctx context.Context, eventType AuditEventType, entityType AuditEntityType, entityID string, details map[string]any) {
 	s.auditWithSource(ctx, "", eventType, entityType, entityID, details)
 }
 
-func (s *Service) auditWithSource(ctx context.Context, sourceOverride, eventType, entityType, entityID string, details map[string]any) {
+func (s *Service) auditWithSource(ctx context.Context, sourceOverride AuditSource, eventType AuditEventType, entityType AuditEntityType, entityID string, details map[string]any) {
 	source := sourceOverride
 	if source == "" {
 		source = s.auditSource
 	}
 	if source == "" {
-		source = "system"
+		source = AuditSourceSystem
 	}
 	params := sqlc.CreateAuditEventParams{
-		EventType:  eventType,
-		EntityType: nullString(entityType),
+		EventType:  string(eventType),
+		EntityType: nullString(string(entityType)),
 		EntityID:   nullString(entityID),
 		Actor:      nullString(s.auditActor),
-		Source:     nullString(source),
+		Source:     nullString(string(source)),
 	}
 	if len(details) > 0 {
 		payload, err := json.Marshal(details)
@@ -76,6 +78,18 @@ func (s *Service) auditWithSource(ctx context.Context, sourceOverride, eventType
 			params.Details = sql.NullString{String: string(payload), Valid: true}
 		}
 	}
+	prevHash := ""
+	latest, err := s.q.GetLatestAuditEventHash(ctx)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		logger.Warn("failed to read latest audit event hash", "event_type", eventType, "error", err)
+	} else if err == nil && latest.Valid {
+		prevHash = latest.String
+	}
+	params.PrevHash = nullString(prevHash)
+	params.EventHash = sql.NullString{
+		String: computeAuditHash(prevHash, string(eventType), params.EntityType.String, params.EntityID.String, params.Actor.String, params.Source.String, params.Details.String),
+		Valid:  true,
+	}
 	if _, err := s.q.CreateAuditEvent(ctx, params); err != nil {
 		logger.Warn("failed to write audit event", "event_type", eventType, "entity_id", entityID, "error", err)
 	}
@@ -83,8 +97,12 @@ func (s *Service) auditWithSource(ctx context.Context, sourceOverride, eventType
 
 // RecordExport writes an export audit event after an adapter successfully
 // writes the artifact to its destination.
-func (s *Service) RecordExport(ctx context.Context, entityType, entityID, format string) {
-	eventType := strings.ToUpper(entityType) + "_EXPORTED"
+func (s *Service) RecordExport(ctx context.Context, entityType AuditEntityType, entityID, format string) {
+	eventType, ok := auditExportEventTypes[entityType]
+	if !ok {
+		logger.Warn("unknown audit export entity type", "entity_type", entityType)
+		return
+	}
 	s.audit(ctx, eventType, entityType, entityID, map[string]any{"format": format})
 }
 
@@ -228,7 +246,12 @@ func (s *Service) PruneAuditEvents(ctx context.Context, req AuditRetentionReques
 	if req.KeepLatest > 0 {
 		details["keep_latest"] = req.KeepLatest
 	}
-	s.audit(ctx, "AUDIT_EVENTS_PRUNED", "audit", "", details)
+	if deleted > 0 {
+		if err := s.reanchorAuditChain(ctx); err != nil {
+			logger.Warn("failed to re-anchor audit chain after prune", "error", err)
+		}
+	}
+	s.audit(ctx, AuditEventAuditEventsPruned, AuditEntityAudit, "", details)
 	return deleted, nil
 }
 
@@ -272,22 +295,25 @@ func (s *Service) ListCRLEntries(ctx context.Context, crlID string) ([]sqlc.CrlE
 
 // CertificateTemplateRequest is the editable template definition.
 type CertificateTemplateRequest struct {
-	Name               string `json:"name"`
-	Description        string `json:"description"`
-	CertType           string `json:"cert_type"`
-	KeyAlgorithm       string `json:"key_algorithm"`
-	KeyUsage           string `json:"key_usage"`
-	ExtendedKeyUsage   string `json:"extended_key_usage"`
-	ValidityHours      int64  `json:"validity_hours"`
-	PathLength         *int   `json:"path_length"`
-	IsCA               bool   `json:"is_ca"`
-	CommonName         string `json:"common_name"`
-	Organization       string `json:"organization"`
-	OrganizationalUnit string `json:"organizational_unit"`
-	Locality           string `json:"locality"`
-	Province           string `json:"province"`
-	Country            string `json:"country"`
-	SANs               []SAN  `json:"sans"`
+	Name                  string `json:"name"`
+	Description           string `json:"description"`
+	CertType              string `json:"cert_type"`
+	KeyAlgorithm          string `json:"key_algorithm"`
+	KeyUsage              string `json:"key_usage"`
+	ExtendedKeyUsage      string `json:"extended_key_usage"`
+	ValidityHours         int64  `json:"validity_hours"`
+	PathLength            *int   `json:"path_length"`
+	IsCA                  bool   `json:"is_ca"`
+	CommonName            string `json:"common_name"`
+	Organization          string `json:"organization"`
+	OrganizationalUnit    string `json:"organizational_unit"`
+	Locality              string `json:"locality"`
+	Province              string `json:"province"`
+	Country               string `json:"country"`
+	CRLDistributionPoints string `json:"crl_distribution_points"`
+	OCSPURLs              string `json:"ocsp_urls"`
+	CAIssuerURLs          string `json:"ca_issuer_urls"`
+	SANs                  []SAN  `json:"sans"`
 }
 
 func (r CertificateTemplateRequest) validate() error {
@@ -305,6 +331,15 @@ func (r CertificateTemplateRequest) validate() error {
 	if r.PathLength != nil && *r.PathLength < 0 {
 		return pkgerr.Validation("path length must not be negative")
 	}
+	if _, err := normalizeURLList("CRL distribution point", r.CRLDistributionPoints); err != nil {
+		return err
+	}
+	if _, err := normalizeURLList("OCSP", r.OCSPURLs); err != nil {
+		return err
+	}
+	if _, err := normalizeURLList("CA issuer", r.CAIssuerURLs); err != nil {
+		return err
+	}
 	for _, san := range r.SANs {
 		kind := strings.ToUpper(strings.TrimSpace(san.Kind))
 		switch kind {
@@ -317,6 +352,17 @@ func (r CertificateTemplateRequest) validate() error {
 		}
 	}
 	return nil
+}
+
+// normalizeURLList validates a comma-separated or repeated URL list and
+// returns the canonical comma-separated representation.
+func normalizeURLList(field, raw string) (string, error) {
+	values := strings.Split(raw, ",")
+	clean, err := pki.ValidateURLs(field, values)
+	if err != nil {
+		return "", pkgerr.Validation("%v", err)
+	}
+	return strings.Join(clean, ","), nil
 }
 
 func normalizeTemplateSANs(sans []SAN) []SAN {
@@ -365,27 +411,33 @@ func (s *Service) CreateCertificateTemplate(ctx context.Context, req Certificate
 	province := nullString(strings.TrimSpace(req.Province))
 	country := nullString(strings.TrimSpace(req.Country))
 	sans := normalizeTemplateSANs(req.SANs)
+	crlDP, _ := normalizeURLList("CRL distribution point", req.CRLDistributionPoints)
+	ocspURLs, _ := normalizeURLList("OCSP", req.OCSPURLs)
+	caIssuerURLs, _ := normalizeURLList("CA issuer", req.CAIssuerURLs)
 
 	var created sqlc.CertificateTemplate
 	err := store.RunInTx(ctx, s.db, func(txQuerier sqlc.Querier) error {
 		var txErr error
 		created, txErr = createWithIDRetry("certificate_templates", func() (sqlc.CertificateTemplate, error) {
 			return txQuerier.CreateCertificateTemplate(ctx, sqlc.CreateCertificateTemplateParams{
-				Name:               name,
-				Description:        description,
-				CertType:           certType,
-				KeyAlgorithm:       keyAlgorithm,
-				KeyUsage:           keyUsage,
-				ExtendedKeyUsage:   extKeyUsage,
-				ValidityHours:      validityHours,
-				PathLength:         pathLength,
-				IsCa:               isCA,
-				CommonName:         commonName,
-				Organization:       organization,
-				OrganizationalUnit: organizationalUnit,
-				Locality:           locality,
-				Province:           province,
-				Country:            country,
+				Name:                  name,
+				Description:           description,
+				CertType:              certType,
+				KeyAlgorithm:          keyAlgorithm,
+				KeyUsage:              keyUsage,
+				ExtendedKeyUsage:      extKeyUsage,
+				ValidityHours:         validityHours,
+				PathLength:            pathLength,
+				IsCa:                  isCA,
+				CommonName:            commonName,
+				Organization:          organization,
+				OrganizationalUnit:    organizationalUnit,
+				Locality:              locality,
+				Province:              province,
+				Country:               country,
+				CrlDistributionPoints: nullString(crlDP),
+				OcspUrls:              nullString(ocspURLs),
+				CaIssuerUrls:          nullString(caIssuerURLs),
 			})
 		})
 		if txErr != nil {
@@ -405,7 +457,7 @@ func (s *Service) CreateCertificateTemplate(ctx context.Context, req Certificate
 	if err != nil {
 		return sqlc.CertificateTemplate{}, dbError("certificate template", err)
 	}
-	s.audit(ctx, "TEMPLATE_CREATED", "certificate_template", created.ID, map[string]any{"name": created.Name})
+	s.audit(ctx, AuditEventTemplateCreated, AuditEntityCertificateTemplate, created.ID, map[string]any{"name": created.Name})
 	logger.Debug("certificate template created", "id", created.ID, "name", created.Name)
 	return created, nil
 }
@@ -422,27 +474,33 @@ func (s *Service) UpdateCertificateTemplate(ctx context.Context, id string, req 
 	province := nullString(strings.TrimSpace(req.Province))
 	country := nullString(strings.TrimSpace(req.Country))
 	sans := normalizeTemplateSANs(req.SANs)
+	crlDP, _ := normalizeURLList("CRL distribution point", req.CRLDistributionPoints)
+	ocspURLs, _ := normalizeURLList("OCSP", req.OCSPURLs)
+	caIssuerURLs, _ := normalizeURLList("CA issuer", req.CAIssuerURLs)
 
 	var updated sqlc.CertificateTemplate
 	err := store.RunInTx(ctx, s.db, func(txQuerier sqlc.Querier) error {
 		var txErr error
 		updated, txErr = txQuerier.UpdateCertificateTemplate(ctx, sqlc.UpdateCertificateTemplateParams{
-			Name:               name,
-			Description:        description,
-			CertType:           certType,
-			KeyAlgorithm:       keyAlgorithm,
-			KeyUsage:           keyUsage,
-			ExtendedKeyUsage:   extKeyUsage,
-			ValidityHours:      validityHours,
-			PathLength:         pathLength,
-			IsCa:               isCA,
-			CommonName:         commonName,
-			Organization:       organization,
-			OrganizationalUnit: organizationalUnit,
-			Locality:           locality,
-			Province:           province,
-			Country:            country,
-			ID:                 id,
+			Name:                  name,
+			Description:           description,
+			CertType:              certType,
+			KeyAlgorithm:          keyAlgorithm,
+			KeyUsage:              keyUsage,
+			ExtendedKeyUsage:      extKeyUsage,
+			ValidityHours:         validityHours,
+			PathLength:            pathLength,
+			IsCa:                  isCA,
+			CommonName:            commonName,
+			Organization:          organization,
+			OrganizationalUnit:    organizationalUnit,
+			Locality:              locality,
+			Province:              province,
+			Country:               country,
+			CrlDistributionPoints: nullString(crlDP),
+			OcspUrls:              nullString(ocspURLs),
+			CaIssuerUrls:          nullString(caIssuerURLs),
+			ID:                    id,
 		})
 		if txErr != nil {
 			return txErr
@@ -464,7 +522,7 @@ func (s *Service) UpdateCertificateTemplate(ctx context.Context, id string, req 
 	if err != nil {
 		return sqlc.CertificateTemplate{}, dbError("certificate template", err)
 	}
-	s.audit(ctx, "TEMPLATE_UPDATED", "certificate_template", id, map[string]any{"name": updated.Name})
+	s.audit(ctx, AuditEventTemplateUpdated, AuditEntityCertificateTemplate, id, map[string]any{"name": updated.Name})
 	return updated, nil
 }
 
@@ -491,6 +549,21 @@ func (s *Service) DeleteCertificateTemplate(ctx context.Context, id string) erro
 	if err := s.q.DeleteCertificateTemplateByID(ctx, id); err != nil {
 		return dbError("certificate template", err)
 	}
-	s.audit(ctx, "TEMPLATE_DELETED", "certificate_template", id, nil)
+	s.audit(ctx, AuditEventTemplateDeleted, AuditEntityCertificateTemplate, id, nil)
 	return nil
+}
+
+// BulkDeleteCertificateTemplates deletes each template independently.
+func (s *Service) BulkDeleteCertificateTemplates(ctx context.Context, req BulkRequest) (BulkResult, error) {
+	ids, err := normalizeBulkIDs(req.IDs)
+	if err != nil {
+		return BulkResult{}, err
+	}
+	return s.bulk(ids, "delete", func(id string) (string, string, error) {
+		rec, getErr := s.q.GetCertificateTemplateByID(ctx, id)
+		if getErr != nil {
+			return "", "", dbError("certificate template", getErr)
+		}
+		return rec.Name, "", s.DeleteCertificateTemplate(ctx, id)
+	}), nil
 }

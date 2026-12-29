@@ -23,17 +23,19 @@ import (
 )
 
 type ExportCmd struct {
-	ID     string `arg:"" help:"ID of the key pair to export."`
-	Path   string `name:"path" short:"p" help:"Destination directory or file path for the exported key pair."`
-	Format string `name:"format" short:"f" default:"pem" help:"File format for the exported key pair (e.g., pem, der)."`
-	Blob   bool   `name:"blob" short:"b" help:"Export the private key as an encrypted binary blob."`
+	ID         string `arg:"" help:"ID of the key pair to export."`
+	Path       string `name:"path" short:"p" help:"Destination directory or file path for the exported key pair."`
+	Format     string `name:"format" short:"f" default:"pem" help:"File format for the exported key pair (e.g., pem, der)."`
+	Encrypt    bool   `name:"encrypt" short:"e" help:"Export the private key as a standard passphrase-encrypted PKCS#8 key."`
+	Passphrase string `name:"passphrase" help:"Passphrase for --encrypt standard PKCS#8 encryption."`
 }
 
 func (ec *ExportCmd) Run(ctx context.Context, svc *service.Service) error {
 	privateArtifact, publicArtifact, err := svc.RenderKey(ctx, service.ExportKeyRequest{
-		ID:     ec.ID,
-		Format: ec.Format,
-		Blob:   ec.Blob,
+		ID:         ec.ID,
+		Format:     ec.Format,
+		Encrypted:  ec.Encrypt,
+		Passphrase: ec.Passphrase,
 	})
 	if err != nil {
 		return err
@@ -48,7 +50,7 @@ func (ec *ExportCmd) Run(ctx context.Context, svc *service.Service) error {
 	if err := export.Write(pubKeyFilePath, publicArtifact); err != nil {
 		return err
 	}
-	svc.RecordExport(ctx, "key", ec.ID, privateArtifact.Format)
+	svc.RecordExport(ctx, service.AuditEntityKey, ec.ID, privateArtifact.Format)
 
 	fmt.Printf("Successfully exported Private Key to: %s\n", privKeyFilePath)
 	fmt.Printf("Successfully exported Public Key to:  %s\n", pubKeyFilePath)

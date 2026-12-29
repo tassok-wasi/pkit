@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-package vault
+package keystore
 
 import (
 	"context"
@@ -27,14 +27,14 @@ import (
 type InfoCmd struct{}
 
 func (c *InfoCmd) Run(ctx context.Context, svc *service.Service) error {
-	info, err := svc.VaultInfo(ctx)
+	info, err := svc.KeystoreInfo(ctx)
 	if err != nil {
 		return err
 	}
 	fmt.Printf("Database path:      %s\n", info.DBPath)
 	fmt.Printf("Schema version:     %d\n", info.SchemaVersion)
 	fmt.Printf("Goose version:      %d\n", info.GooseVersion)
-	fmt.Printf("Vault initialized:  %t\n", info.VaultInitialized)
+	fmt.Printf("Keystore initialized:  %t\n", info.KeystoreInitialized)
 	fmt.Printf("Backups:            %d\n", info.BackupCount)
 	fmt.Printf("Database size:      %d bytes\n", info.SizeBytes)
 	if !info.ModifiedAt.IsZero() {
@@ -50,10 +50,10 @@ func (c *ChangePasswordCmd) Run(ctx context.Context, svc *service.Service) error
 	if err != nil {
 		return err
 	}
-	if err := svc.ChangeVaultPassword(ctx, oldPassword, newPassword); err != nil {
+	if err := svc.ChangeKeystorePassword(ctx, oldPassword, newPassword); err != nil {
 		return err
 	}
-	fmt.Println("Vault password changed successfully.")
+	fmt.Println("Keystore password changed successfully.")
 	return nil
 }
 
@@ -106,7 +106,7 @@ func (c *RestoreCmd) Run(ctx context.Context, svc *service.Service) error {
 	}
 	fmt.Printf("Restored database from: %s\n", result.RestoredFrom)
 	fmt.Printf("Previous database saved as safety backup: %s\n", result.SafetyBackup)
-	fmt.Println("The vault is now locked. Unlock it again before using private-key operations.")
+	fmt.Println("The keystore is now locked. Unlock it again before using private-key operations.")
 	return nil
 }
 
@@ -138,6 +138,6 @@ func (c *CheckCmd) Run(ctx context.Context, svc *service.Service) error {
 	if err := svc.CheckIntegrity(ctx); err != nil {
 		return err
 	}
-	fmt.Println("Vault database integrity check passed.")
+	fmt.Println("Keystore database integrity check passed.")
 	return nil
 }

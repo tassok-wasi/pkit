@@ -25,21 +25,24 @@ import (
 )
 
 type LeafCmd struct {
-	CommonName         string   `name:"cn" required:"" help:"Common Name (CN) of the certificate subject."`
-	Country            []string `name:"c" help:"Country (C) code(s) for the certificate subject."`
-	Organization       []string `name:"org" help:"Organization (O) name(s) for the certificate subject."`
-	OrganizationalUnit []string `name:"ou" help:"Organizational Unit (OU) name(s) for the certificate subject."`
-	Locality           []string `name:"locality" help:"Locality or city (L) name(s) for the certificate subject."`
-	Province           []string `name:"st" help:"State or province (ST) name(s) for the certificate subject."`
-	StreetAddress      []string `name:"street" help:"Street address(es) for the certificate subject."`
-	PostalCode         []string `name:"postal-code" help:"Postal code(s) for the certificate subject."`
-	TTL                string   `name:"ttl" help:"Validity duration/time-to-live for the certificate (default: 8760h unless a template supplies it)."`
-	DNSNames           []string `name:"dns" help:"DNS Subject Alternative Names (SANs)."`
-	EmailAddresses     []string `name:"email" help:"Email Subject Alternative Names (SANs)."`
-	IPAddresses        []string `name:"ip" help:"IP address Subject Alternative Names (SANs)."`
-	URIs               []string `name:"uri" help:"URI Subject Alternative Names (SANs)."`
-	KeyUsages          []string `name:"ku" enum:"digital-signature,content-commitment,key-encipherment,data-encipherment,key-agreement,cert-sign,crl-sign,encipher-only,decipher-only" help:"Key usage extensions to enable (can be specified multiple times or comma-separated)."`
-	ExtKeyUsages       []string `name:"eku" enum:"any,server-auth,client-auth,code-signing,email-protection,time-stamping,ocsp-signing" help:"Extended key usage (EKU) extensions to enable (can be specified multiple times or comma-separated)."`
+	CommonName            string   `name:"cn" required:"" help:"Common Name (CN) of the certificate subject."`
+	Country               []string `name:"c" help:"Country (C) code(s) for the certificate subject."`
+	Organization          []string `name:"org" help:"Organization (O) name(s) for the certificate subject."`
+	OrganizationalUnit    []string `name:"ou" help:"Organizational Unit (OU) name(s) for the certificate subject."`
+	Locality              []string `name:"locality" help:"Locality or city (L) name(s) for the certificate subject."`
+	Province              []string `name:"st" help:"State or province (ST) name(s) for the certificate subject."`
+	StreetAddress         []string `name:"street" help:"Street address(es) for the certificate subject."`
+	PostalCode            []string `name:"postal-code" help:"Postal code(s) for the certificate subject."`
+	TTL                   string   `name:"ttl" help:"Validity duration/time-to-live for the certificate (default: 8760h unless a template supplies it)."`
+	DNSNames              []string `name:"dns" help:"DNS Subject Alternative Names (SANs)."`
+	EmailAddresses        []string `name:"email" help:"Email Subject Alternative Names (SANs)."`
+	IPAddresses           []string `name:"ip" help:"IP address Subject Alternative Names (SANs)."`
+	URIs                  []string `name:"uri" help:"URI Subject Alternative Names (SANs)."`
+	KeyUsages             []string `name:"ku" enum:"digital-signature,content-commitment,key-encipherment,data-encipherment,key-agreement,cert-sign,crl-sign,encipher-only,decipher-only" help:"Key usage extensions to enable (can be specified multiple times or comma-separated)."`
+	ExtKeyUsages          []string `name:"eku" enum:"any,server-auth,client-auth,code-signing,email-protection,time-stamping,ocsp-signing" help:"Extended key usage (EKU) extensions to enable (can be specified multiple times or comma-separated)."`
+	CRLDistributionPoints []string `name:"cdp" help:"CRL Distribution Point URL(s) to embed in the certificate."`
+	OCSPURLs              []string `name:"ocsp" help:"OCSP responder URL(s) for Authority Information Access."`
+	CAIssuerURLs          []string `name:"ca-issuer" help:"CA Issuer certificate URL(s) for Authority Information Access."`
 
 	IssuerID   string `name:"iss" help:"ID of the issuing parent certificate."`
 	KeyID      string `name:"kid" short:"k" help:"ID of the key pair; a new key is generated automatically when omitted."`
@@ -79,13 +82,16 @@ func (lc *LeafCmd) Run(ctx context.Context, svc *service.Service) error {
 			IPAddresses:    netIps,
 			URIs:           urls,
 		},
-		TTL:          ttl,
-		KeyID:        lc.KeyID,
-		KeyType:      lc.KeyType,
-		IssuerID:     lc.IssuerID,
-		KeyUsages:    lc.KeyUsages,
-		ExtKeyUsages: lc.ExtKeyUsages,
-		TemplateID:   lc.TemplateID,
+		TTL:                   ttl,
+		KeyID:                 lc.KeyID,
+		KeyType:               lc.KeyType,
+		IssuerID:              lc.IssuerID,
+		KeyUsages:             lc.KeyUsages,
+		ExtKeyUsages:          lc.ExtKeyUsages,
+		TemplateID:            lc.TemplateID,
+		CRLDistributionPoints: lc.CRLDistributionPoints,
+		OCSPURLs:              lc.OCSPURLs,
+		CAIssuerURLs:          lc.CAIssuerURLs,
 	})
 	if err != nil {
 		return err

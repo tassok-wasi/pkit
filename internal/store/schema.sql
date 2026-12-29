@@ -150,6 +150,9 @@ CREATE TABLE IF NOT EXISTS certificate_templates (
     locality TEXT,
     province TEXT,
     country TEXT,
+    crl_distribution_points TEXT,
+    ocsp_urls TEXT,
+    ca_issuer_urls TEXT,
     CHECK (cert_type IN ('CA', 'INTERMEDIATE', 'LEAF'))
 );
 
@@ -171,12 +174,28 @@ CREATE TABLE IF NOT EXISTS settings (
 CREATE TABLE IF NOT EXISTS audit_events (
     id TEXT PRIMARY KEY NOT NULL DEFAULT (lower(hex(randomblob(6)))),
     occurred_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    event_type TEXT NOT NULL,
-    entity_type TEXT,
+    event_type TEXT NOT NULL CHECK (event_type IN (
+        'KEY_CREATED', 'KEY_IMPORTED', 'KEY_RENAMED', 'KEY_STATUS_CHANGED', 'KEY_DELETED', 'KEY_EXPORTED',
+        'CERTIFICATE_ISSUED', 'CERTIFICATE_IMPORTED', 'CERTIFICATE_REVOKED', 'CERTIFICATE_ROTATED',
+        'CERTIFICATE_DELETED', 'CERTIFICATE_EXPORTED', 'CERTIFICATE_CHAIN_EXPORTED', 'CERTIFICATE_BUNDLE_EXPORTED',
+        'CSR_CREATED', 'CSR_IMPORTED', 'CSR_SIGNED', 'CSR_REJECTED', 'CSR_EXPORTED',
+        'CRL_GENERATED', 'CRL_IMPORTED', 'CRL_AUTO_GENERATE_FAILED', 'CRL_EXPORTED', 'CRL_DELETED',
+        'TEMPLATE_CREATED', 'TEMPLATE_UPDATED', 'TEMPLATE_DELETED',
+        'SETTING_UPDATED', 'SETTING_DELETED',
+        'KEYSTORE_INITIALIZED', 'KEYSTORE_UNLOCKED', 'KEYSTORE_PASSWORD_CHANGED', 'KEYSTORE_BACKED_UP',
+        'KEYSTORE_BACKUP_DELETED', 'KEYSTORE_BACKUPS_DELETED', 'KEYSTORE_INTEGRITY_CHECKED', 'KEYSTORE_RESTORED',
+        'AUDIT_EVENTS_PRUNED', 'AUDIT_EXPORTED'
+    )),
+    entity_type TEXT CHECK (entity_type IS NULL OR entity_type IN (
+        'key', 'certificate', 'certificate_chain', 'certificate_bundle', 'csr', 'crl',
+        'certificate_template', 'setting', 'keystore', 'audit'
+    )),
     entity_id TEXT,
     actor TEXT,
-    source TEXT,
+    source TEXT CHECK (source IS NULL OR source IN ('cli', 'gui', 'system')),
     details TEXT,
+    prev_hash TEXT,
+    event_hash TEXT,
     CHECK (details IS NULL OR json_valid(details))
 );
 
@@ -209,4 +228,4 @@ CREATE INDEX IF NOT EXISTS idx_audit_event_type ON audit_events(event_type);
 CREATE INDEX IF NOT EXISTS idx_audit_actor ON audit_events(actor);
 CREATE INDEX IF NOT EXISTS idx_audit_source ON audit_events(source);
 
-PRAGMA user_version = 6;
+PRAGMA user_version = 8;

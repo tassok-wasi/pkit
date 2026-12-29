@@ -94,11 +94,14 @@ type KeySummary struct {
 	CreatedAt            time.Time  `json:"created_at"`
 }
 
-// ExportKeyRequest describes a key pair export to render.
+// ExportKeyRequest describes a key pair export to render. Encrypted exports a
+// standard passphrase-encrypted PKCS#8 private key compatible with other PKI
+// tools; otherwise the private key is exported unencrypted in PEM or DER.
 type ExportKeyRequest struct {
-	ID     string `json:"id"`
-	Format string `json:"format"`
-	Blob   bool   `json:"blob"`
+	ID         string `json:"id"`
+	Format     string `json:"format"`
+	Encrypted  bool   `json:"encrypted"`
+	Passphrase string `json:"passphrase"`
 }
 
 // createWithIDRetry retries inserts when the generated short ID collides.
@@ -149,7 +152,7 @@ func (s *Service) GenerateKey(ctx context.Context, req GenerateKeyRequest) (sqlc
 	if err != nil {
 		return sqlc.Key{}, dbError("key", err)
 	}
-	s.audit(ctx, "KEY_CREATED", "key", created.ID, map[string]any{"name": created.Name, "algorithm": created.Algorithm})
+	s.audit(ctx, AuditEventKeyCreated, AuditEntityKey, created.ID, map[string]any{"name": created.Name, "algorithm": created.Algorithm})
 	logger.Debug("key generated", "id", created.ID, "name", created.Name, "algorithm", created.Algorithm)
 	return created, nil
 }
@@ -340,7 +343,7 @@ func (s *Service) RenameKey(ctx context.Context, id string, name string) error {
 	if _, err := s.q.UpdateKeyName(ctx, sqlc.UpdateKeyNameParams{ID: id, Name: newName}); err != nil {
 		return dbError("key", err)
 	}
-	s.audit(ctx, "KEY_RENAMED", "key", id, map[string]any{"name": newName})
+	s.audit(ctx, AuditEventKeyRenamed, AuditEntityKey, id, map[string]any{"name": newName})
 	logger.Debug("key renamed", "id", id, "name", newName)
 	return nil
 }
@@ -366,7 +369,7 @@ func (s *Service) UpdateKeyStatus(ctx context.Context, id, status string) (KeyDe
 	if err != nil {
 		return KeyDetail{}, dbError("key", err)
 	}
-	s.audit(ctx, "KEY_STATUS_CHANGED", "key", id, map[string]any{
+	s.audit(ctx, AuditEventKeyStatus, AuditEntityKey, id, map[string]any{
 		"old_status": rec.Status,
 		"new_status": newStatus,
 	})
@@ -382,7 +385,7 @@ func (s *Service) DeleteKey(ctx context.Context, id string) error {
 	if err := s.q.DeleteKeyByID(ctx, id); err != nil {
 		return dbError("key", err)
 	}
-	s.audit(ctx, "KEY_DELETED", "key", id, nil)
+	s.audit(ctx, AuditEventKeyDeleted, AuditEntityKey, id, nil)
 	logger.Debug("key deleted", "id", id)
 	return nil
 }
@@ -409,10 +412,23 @@ func (s *Service) RenderKey(ctx context.Context, req ExportKeyRequest) (export.A
 	} else if format != "pem" {
 		return export.Artifact{}, export.Artifact{}, pkgerr.Unsupported("unsupported format %q: expected 'pem' or 'der'", req.Format)
 	}
+	if req.Encrypted && req.Passphrase == "" {
+		return export.Artifact{}, export.Artifact{}, pkgerr.Validation("passphrase is required for encrypted key export")
+	}
 
 	var privBytes, pubBytes []byte
 	if format == "pem" {
-		if !req.Blob {
+		switch {
+		case req.Encrypted:
+			privateKey, _, err := parseKeyRecord(key)
+			if err != nil {
+				return export.Artifact{}, export.Artifact{}, wrapError(err, "failed to decrypt or parse key")
+			}
+			privBytes, err = crypto.EncryptPKCS8PrivateKeyPEM(privateKey, req.Passphrase)
+			if err != nil {
+				return export.Artifact{}, export.Artifact{}, pkgerr.Internal(err, "failed to encrypt private key")
+			}
+		default:
 			decryptedPrivKey, err := crypto.DecryptPrivateKey([]byte(key.PrivateKeyPem), []byte(key.PublicKeyPem))
 			if err != nil {
 				return export.Artifact{}, export.Artifact{}, pkgerr.Internal(err, "failed to decrypt private key")
@@ -421,23 +437,25 @@ func (s *Service) RenderKey(ctx context.Context, req ExportKeyRequest) (export.A
 				Type:  "PRIVATE KEY",
 				Bytes: decryptedPrivKey,
 			})
-		} else {
-			privBytes = []byte(key.PrivateKeyPem)
 		}
 		pubBytes = []byte(key.PublicKeyPem)
 	} else {
-		if !req.Blob {
+		switch {
+		case req.Encrypted:
+			privateKey, _, err := parseKeyRecord(key)
+			if err != nil {
+				return export.Artifact{}, export.Artifact{}, wrapError(err, "failed to decrypt or parse key")
+			}
+			privBytes, err = crypto.EncryptPKCS8PrivateKeyDER(privateKey, req.Passphrase)
+			if err != nil {
+				return export.Artifact{}, export.Artifact{}, pkgerr.Internal(err, "failed to encrypt private key")
+			}
+		default:
 			decryptedPrivKey, err := crypto.DecryptPrivateKey([]byte(key.PrivateKeyPem), []byte(key.PublicKeyPem))
 			if err != nil {
 				return export.Artifact{}, export.Artifact{}, pkgerr.Internal(err, "failed to decrypt private key")
 			}
 			privBytes = decryptedPrivKey
-		} else {
-			privBlock, _ := pem.Decode([]byte(key.PrivateKeyPem))
-			if privBlock == nil {
-				return export.Artifact{}, export.Artifact{}, pkgerr.Internal(errors.New("decode failed"), "failed to decode private key PEM into DER")
-			}
-			privBytes = privBlock.Bytes
 		}
 
 		pubBlock, _ := pem.Decode([]byte(key.PublicKeyPem))
@@ -448,8 +466,12 @@ func (s *Service) RenderKey(ctx context.Context, req ExportKeyRequest) (export.A
 	}
 
 	sanitizedBase := util.ToSnakeCase(util.SanitizeFilename(key.Name, "exported_key"))
+	privateSuffix := "_private_key"
+	if req.Encrypted {
+		privateSuffix = "_encrypted_private_key"
+	}
 	privateArtifact := export.Artifact{
-		Filename: sanitizedBase + "_private_key" + ext,
+		Filename: sanitizedBase + privateSuffix + ext,
 		Content:  privBytes,
 		Mode:     0o600,
 		Format:   format,

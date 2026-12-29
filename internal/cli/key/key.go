@@ -15,13 +15,15 @@
 package key
 
 type KeyCmd struct {
-	Generate GenerateCmd `cmd:"" help:"Generate a new cryptographic key pair."`
-	List     ListCmd     `cmd:"" help:"List cryptographic key pairs stored in the database."`
-	Read     ReadCmd     `cmd:"" help:"Display the raw PEM encoded data of a key pair."`
-	Verify   VerifyCmd   `cmd:"" help:"Verify the cryptographic integrity and match of a key pair against a certificate."`
-	Inspect  InspectCmd  `cmd:"" help:"Inspect detailed technical specifications and mathematical validity of a key pair."`
-	Rename   RenameCmd   `cmd:"" help:"Rename an existing cryptographic key pair."`
-	Status   StatusCmd   `cmd:"" help:"Update a key's lifecycle status (ACTIVE, COMPROMISED, ARCHIVED, DESTROYED)."`
-	Delete   DeleteCmd   `cmd:"" help:"Delete an existing cryptographic key pair."`
-	Export   ExportCmd   `cmd:"" help:"Export key pairs to PEM, DER, or encrypted binary blob files."`
+	Generate   GenerateCmd   `cmd:"" help:"Generate a new cryptographic key pair."`
+	Import     ImportCmd     `cmd:"" help:"Import an existing PEM private key into the keystore."`
+	BulkDelete BulkDeleteCmd `cmd:"" name:"bulk-delete" help:"Delete multiple key pairs by ID."`
+	List       ListCmd       `cmd:"" help:"List cryptographic key pairs stored in the database."`
+	Read       ReadCmd       `cmd:"" help:"Display the raw PEM encoded data of a key pair."`
+	Verify     VerifyCmd     `cmd:"" help:"Verify the cryptographic integrity and match of a key pair against a certificate."`
+	Inspect    InspectCmd    `cmd:"" help:"Inspect detailed technical specifications and mathematical validity of a key pair."`
+	Rename     RenameCmd     `cmd:"" help:"Rename an existing cryptographic key pair."`
+	Status     StatusCmd     `cmd:"" help:"Update a key's lifecycle status (ACTIVE, COMPROMISED, ARCHIVED, DESTROYED)."`
+	Delete     DeleteCmd     `cmd:"" help:"Delete an existing cryptographic key pair."`
+	Export     ExportCmd     `cmd:"" help:"Export key pairs to PEM, DER, or passphrase-encrypted PKCS#8 files."`
 }
