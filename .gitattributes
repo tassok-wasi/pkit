@@ -1,0 +1,3 @@
+frontend/src/** linguist-detectable=true
+frontend/src/** -linguist-vendored
+frontend/src/** -linguist-generated
