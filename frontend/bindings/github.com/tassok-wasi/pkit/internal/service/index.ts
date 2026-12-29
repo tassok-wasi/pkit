@@ -7,14 +7,22 @@ export {
 };
 
 export {
+    AuditEntityType,
+    AuditEventType,
+    AuditSource,
     SettingType
 } from "./models.js";
 
 export type {
+    AuditCatalog,
+    AuditChainResult,
     AuditEventDetail,
     AuditEventFilter,
     AuditEventPage,
     AuditRetentionRequest,
+    BulkItemResult,
+    BulkRequest,
+    BulkResult,
     CRLDetail,
     CRLEntryDetail,
     CRLPage,
@@ -35,20 +43,24 @@ export type {
     GenerateCRLRequest,
     GenerateCSRRequest,
     GenerateKeyRequest,
+    ImportCRLRequest,
+    ImportCertificateRequest,
+    ImportKeyRequest,
     IssueRequest,
     KeyDetail,
     KeyPage,
     KeySummary,
+    KeystoreInfo,
     ListCRLsRequest,
     ListCSRsRequest,
     ListCertificatesRequest,
     ListKeysRequest,
     RenewCertificateRequest,
+    RenewExpiringRequest,
     RestoreResult,
     RotateRequest,
     SAN,
     SettingDefinition,
     SettingDetail,
-    SignCSRRequest,
-    VaultInfo
+    SignCSRRequest
 } from "./models.js";

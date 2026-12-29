@@ -15,6 +15,48 @@ import * as sql$0 from "../../../../../database/sql/models.js";
 import * as pki$0 from "../pki/models.js";
 
 /**
+ * AuditCatalog is the fixed list of audit event types, entity types, and
+ * sources exposed to adapters such as the GUI for dropdowns.
+ */
+export interface AuditCatalog {
+    "event_types": AuditEventType[] | null;
+    "entity_types": AuditEntityType[] | null;
+    "sources": AuditSource[] | null;
+}
+
+/**
+ * AuditChainResult reports the outcome of verifying the audit hash chain.
+ */
+export interface AuditChainResult {
+    "valid": boolean;
+    "total": number;
+    "hashed": number;
+    "broken_at_id"?: string;
+    "message"?: string;
+}
+
+/**
+ * Typed audit entity names.
+ */
+export enum AuditEntityType {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    AuditEntityKey = "key",
+    AuditEntityCertificate = "certificate",
+    AuditEntityCertificateChain = "certificate_chain",
+    AuditEntityCertificateBundle = "certificate_bundle",
+    AuditEntityCSR = "csr",
+    AuditEntityCRL = "crl",
+    AuditEntityCertificateTemplate = "certificate_template",
+    AuditEntitySetting = "setting",
+    AuditEntityKeystore = "keystore",
+    AuditEntityAudit = "audit",
+};
+
+/**
  * AuditEventDetail is the GUI-safe audit event representation with decoded
  * JSON details.
  */
@@ -28,6 +70,8 @@ export interface AuditEventDetail {
     "source": string;
     "details"?: { [_ in string]?: any } | null;
     "details_raw"?: string;
+    "prev_hash"?: string;
+    "event_hash"?: string;
 }
 
 /**
@@ -57,12 +101,106 @@ export interface AuditEventPage {
 }
 
 /**
+ * AuditEventType is the typed set of audit event names.
+ */
+export enum AuditEventType {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    AuditEventKeyCreated = "KEY_CREATED",
+    AuditEventKeyImported = "KEY_IMPORTED",
+    AuditEventKeyRenamed = "KEY_RENAMED",
+    AuditEventKeyStatus = "KEY_STATUS_CHANGED",
+    AuditEventKeyDeleted = "KEY_DELETED",
+    AuditEventKeyExported = "KEY_EXPORTED",
+    AuditEventCertificateIssued = "CERTIFICATE_ISSUED",
+    AuditEventCertificateImported = "CERTIFICATE_IMPORTED",
+    AuditEventCertificateRevoked = "CERTIFICATE_REVOKED",
+    AuditEventCertificateRotated = "CERTIFICATE_ROTATED",
+    AuditEventCertificateDeleted = "CERTIFICATE_DELETED",
+    AuditEventCertificateExported = "CERTIFICATE_EXPORTED",
+    AuditEventCertChainExported = "CERTIFICATE_CHAIN_EXPORTED",
+    AuditEventCertBundleExported = "CERTIFICATE_BUNDLE_EXPORTED",
+    AuditEventCSRCreated = "CSR_CREATED",
+    AuditEventCSRImported = "CSR_IMPORTED",
+    AuditEventCSRSigned = "CSR_SIGNED",
+    AuditEventCSRRejected = "CSR_REJECTED",
+    AuditEventCSRExported = "CSR_EXPORTED",
+    AuditEventCRLGenerated = "CRL_GENERATED",
+    AuditEventCRLImported = "CRL_IMPORTED",
+    AuditEventCRLAutoGenFailed = "CRL_AUTO_GENERATE_FAILED",
+    AuditEventCRLExported = "CRL_EXPORTED",
+    AuditEventCRLDeleted = "CRL_DELETED",
+    AuditEventTemplateCreated = "TEMPLATE_CREATED",
+    AuditEventTemplateUpdated = "TEMPLATE_UPDATED",
+    AuditEventTemplateDeleted = "TEMPLATE_DELETED",
+    AuditEventSettingUpdated = "SETTING_UPDATED",
+    AuditEventSettingDeleted = "SETTING_DELETED",
+    AuditEventKeystoreInitialized = "KEYSTORE_INITIALIZED",
+    AuditEventKeystoreUnlocked = "KEYSTORE_UNLOCKED",
+    AuditEventKeystorePasswordChanged = "KEYSTORE_PASSWORD_CHANGED",
+    AuditEventKeystoreBackedUp = "KEYSTORE_BACKED_UP",
+    AuditEventKeystoreBackupDeleted = "KEYSTORE_BACKUP_DELETED",
+    AuditEventKeystoreBackupsDeleted = "KEYSTORE_BACKUPS_DELETED",
+    AuditEventKeystoreIntegrityChecked = "KEYSTORE_INTEGRITY_CHECKED",
+    AuditEventKeystoreRestored = "KEYSTORE_RESTORED",
+    AuditEventAuditEventsPruned = "AUDIT_EVENTS_PRUNED",
+    AuditEventAuditExported = "AUDIT_EXPORTED",
+};
+
+/**
  * AuditRetentionRequest describes explicit audit retention cleanup. Neither
  * limit is applied automatically; callers must invoke PruneAuditEvents.
  */
 export interface AuditRetentionRequest {
     "keep_days": number;
     "keep_latest": number;
+}
+
+/**
+ * AuditSource identifies which adapter recorded an audit event.
+ */
+export enum AuditSource {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    AuditSourceCLI = "cli",
+    AuditSourceGUI = "gui",
+    AuditSourceSystem = "system",
+};
+
+/**
+ * BulkItemResult reports the outcome for a single bulk item.
+ */
+export interface BulkItemResult {
+    "id": string;
+    "name"?: string;
+    "action": string;
+    "status": string;
+    "message"?: string;
+    "new_id"?: string;
+}
+
+/**
+ * BulkRequest describes a set of entity IDs to act on and an optional reason.
+ */
+export interface BulkRequest {
+    "ids": string[] | null;
+    "reason"?: string;
+}
+
+/**
+ * BulkResult summarizes a bulk operation.
+ */
+export interface BulkResult {
+    "succeeded": number;
+    "failed": number;
+    "skipped": number;
+    "items": BulkItemResult[] | null;
 }
 
 /**
@@ -210,6 +348,9 @@ export interface CertificateDetail {
     "is_revoked": boolean;
     "revocation_reason"?: number | null;
     "revocation_time"?: string | null;
+    "crl_distribution_points": string[] | null;
+    "ocsp_urls": string[] | null;
+    "ca_issuer_urls": string[] | null;
     "sans": SAN[] | null;
     "created_at": string;
 }
@@ -264,6 +405,9 @@ export interface CertificateTemplateDetail {
     "locality": string;
     "province": string;
     "country": string;
+    "crl_distribution_points": string;
+    "ocsp_urls": string;
+    "ca_issuer_urls": string;
     "sans": SAN[] | null;
     "created_at": string;
     "updated_at": string;
@@ -288,6 +432,9 @@ export interface CertificateTemplateRequest {
     "locality": string;
     "province": string;
     "country": string;
+    "crl_distribution_points": string;
+    "ocsp_urls": string;
+    "ca_issuer_urls": string;
     "sans": SAN[] | null;
 }
 
@@ -310,12 +457,15 @@ export interface ExportBundleRequest {
 }
 
 /**
- * ExportKeyRequest describes a key pair export to render.
+ * ExportKeyRequest describes a key pair export to render. Encrypted exports a
+ * standard passphrase-encrypted PKCS#8 private key compatible with other PKI
+ * tools; otherwise the private key is exported unencrypted in PEM or DER.
  */
 export interface ExportKeyRequest {
     "id": string;
     "format": string;
-    "blob": boolean;
+    "encrypted": boolean;
+    "passphrase": string;
 }
 
 /**
@@ -358,6 +508,34 @@ export interface GenerateKeyRequest {
 }
 
 /**
+ * ImportCRLRequest describes an existing PEM CRL to import.
+ */
+export interface ImportCRLRequest {
+    "crl_pem": string;
+    "issuer_id": string;
+}
+
+/**
+ * ImportCertificateRequest describes an existing PEM certificate to import.
+ */
+export interface ImportCertificateRequest {
+    "certificate_pem": string;
+    "key_id": string;
+    "issuer_id": string;
+}
+
+/**
+ * ImportKeyRequest describes an existing PEM private key to import. Encrypted
+ * PKCS#8 keys require Passphrase.
+ */
+export interface ImportKeyRequest {
+    "name": string;
+    "key_type": string;
+    "private_key_pem": string;
+    "passphrase": string;
+}
+
+/**
  * IssueRequest describes a certificate to issue at any tier of the hierarchy.
  */
 export interface IssueRequest {
@@ -372,6 +550,9 @@ export interface IssueRequest {
     "ext_key_usages": string[] | null;
     "path_len": number | null;
     "template_id": string;
+    "crl_distribution_points": string[] | null;
+    "ocsp_urls": string[] | null;
+    "ca_issuer_urls": string[] | null;
 }
 
 /**
@@ -417,6 +598,19 @@ export interface KeySummary {
     "status": string;
     "status_changed_at": string | null;
     "created_at": string;
+}
+
+/**
+ * KeystoreInfo describes the open keystore database and encryption state.
+ */
+export interface KeystoreInfo {
+    "db_path": string;
+    "schema_version": number;
+    "goose_version": number;
+    "keystore_initialized": boolean;
+    "backup_count": number;
+    "size_bytes": number;
+    "modified_at": string;
 }
 
 /**
@@ -482,6 +676,14 @@ export interface RenewCertificateRequest {
     "key_id": string;
     "key_type": string;
     "keep_key": boolean;
+}
+
+/**
+ * RenewExpiringRequest configures bulk renewal; WithinDays <= 0 uses the
+ * certificate.renewal_window_days setting.
+ */
+export interface RenewExpiringRequest {
+    "within_days": number;
 }
 
 /**
@@ -558,17 +760,7 @@ export interface SignCSRRequest {
     "path_len": number | null;
     "issuer_id": string;
     "template_id": string;
-}
-
-/**
- * VaultInfo describes the open vault database and encryption state.
- */
-export interface VaultInfo {
-    "db_path": string;
-    "schema_version": number;
-    "goose_version": number;
-    "vault_initialized": boolean;
-    "backup_count": number;
-    "size_bytes": number;
-    "modified_at": string;
+    "crl_distribution_points": string[] | null;
+    "ocsp_urls": string[] | null;
+    "ca_issuer_urls": string[] | null;
 }

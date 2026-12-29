@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
+import { useConfirm } from "@/components/ConfirmProvider";
+import { Checkbox } from "@/components/ui/checkbox";
 import { FileSignature, Plus, RefreshCw, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
@@ -54,6 +56,7 @@ import {
 const PAGE_SIZE = 25;
 
 export function CSRsPage() {
+  const confirm = useConfirm();
   const [items, setItems] = useState<Svc.CSRSummary[]>([]);
   const [total, setTotal] = useState(0);
   const [offset, setOffset] = useState(0);
@@ -65,6 +68,9 @@ export function CSRsPage() {
   const [importOpen, setImportOpen] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [exportId, setExportId] = useState<string | null>(null);
+  const [checked, setChecked] = useState<string[]>([]);
+  const [bulkReason, setBulkReason] = useState("");
+  const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -82,6 +88,7 @@ export function CSRsPage() {
       );
       setItems(page.items ?? []);
       setTotal(page.total ?? 0);
+      setChecked([]);
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -100,7 +107,7 @@ export function CSRsPage() {
         title="Certificate Signing Requests"
         description="Generate or import CSRs, then review and sign them into certificates."
         action={
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Button
               variant="outline"
               size="sm"
@@ -128,7 +135,7 @@ export function CSRsPage() {
 
       <div className="flex flex-wrap items-center gap-2">
         <Input
-          className="w-64"
+          className="w-full sm:w-64"
           placeholder="Search common name..."
           value={search}
           onChange={(event) => {
@@ -149,7 +156,7 @@ export function CSRsPage() {
             setStatus(value ?? "ALL");
           }}
         >
-          <SelectTrigger className="w-40">
+          <SelectTrigger className="w-full sm:w-40">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -159,6 +166,56 @@ export function CSRsPage() {
             <SelectItem value="REJECTED">Rejected</SelectItem>
           </SelectContent>
         </Select>
+        {checked.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2 border border-border px-2 py-1 text-xs">
+            <span className="text-muted-foreground">
+              {checked.length} selected
+            </span>
+            <Input
+              className="h-7 w-full sm:w-56"
+              placeholder="Bulk rejection reason"
+              value={bulkReason}
+              onChange={(event) => setBulkReason(event.target.value)}
+            />
+            <Button
+              size="xs"
+              variant="destructive"
+              disabled={busy}
+              onClick={() => {
+                void (async () => {
+                  if (
+                    !(await confirm({
+                      title: "Reject selected CSRs",
+                      description: `Reject ${checked.length} selected pending CSR(s)?`,
+                      confirmLabel: "Reject",
+                      destructive: true,
+                    }))
+                  )
+                    return;
+                  setBusy(true);
+                  try {
+                    const result = await gui.BulkRejectCSRs(
+                      request<Svc.BulkRequest>({
+                        ids: checked,
+                        reason: bulkReason.trim(),
+                      }),
+                    );
+                    toast.success(
+                      `Rejected ${result.succeeded}, failed ${result.failed}`,
+                    );
+                    await load();
+                  } catch (error) {
+                    toast.error(errorMessage(error));
+                  } finally {
+                    setBusy(false);
+                  }
+                })();
+              }}
+            >
+              Reject
+            </Button>
+          </div>
+        )}
       </div>
 
       <ErrorBanner message={error} />
@@ -168,6 +225,22 @@ export function CSRsPage() {
           <Table>
             <TableHeader>
               <TableRow>
+                <TableHead className="w-8">
+                  <Checkbox
+                    aria-label="Select all CSRs"
+                    checked={
+                      items.length > 0 &&
+                      items.every((item) => checked.includes(item.id))
+                    }
+                    onCheckedChange={(checked) =>
+                      setChecked(
+                        checked
+                          ? items.map((item) => item.id)
+                          : [],
+                      )
+                    }
+                  />
+                </TableHead>
                 <TableHead>Common Name</TableHead>
                 <TableHead>Key</TableHead>
                 <TableHead>Status</TableHead>
@@ -179,7 +252,7 @@ export function CSRsPage() {
               {items.length === 0 ? (
                 <TableRow>
                   <TableCell
-                    colSpan={5}
+                    colSpan={6}
                     className="py-8 text-center text-muted-foreground"
                   >
                     {loading ? "Loading CSRs..." : "No CSRs found."}
@@ -188,6 +261,19 @@ export function CSRsPage() {
               ) : (
                 items.map((item) => (
                   <TableRow key={item.id}>
+                    <TableCell>
+                      <Checkbox
+                        aria-label={`Select CSR ${item.common_name}`}
+                        checked={checked.includes(item.id)}
+                        onCheckedChange={(checked) =>
+                          setChecked((current) =>
+                            checked
+                              ? [...current, item.id]
+                              : current.filter((id) => id !== item.id),
+                          )
+                        }
+                      />
+                    </TableCell>
                     <TableCell>
                       <div className="font-medium">{item.common_name}</div>
                       <div className="font-mono text-[10px] text-muted-foreground">
@@ -278,8 +364,15 @@ export function CSRsPage() {
               trust_only: false,
             }),
           );
-          await gui.RecordExport("csr", exportId, format);
           return artifact;
+        }}
+        onDownload={(artifact) => {
+          if (!exportId) return;
+          void gui.RecordExport(
+            Svc.AuditEntityType.AuditEntityCSR,
+            exportId,
+            artifact.format || "pem",
+          );
         }}
       />
     </div>
@@ -444,6 +537,7 @@ function CSRDetailDialog({
   onOpenChange: (open: boolean) => void;
   onChanged: () => void;
 }) {
+  const confirm = useConfirm();
   const [detail, setDetail] = useState<Svc.CSRDetail | null>(null);
   const [issuers, setIssuers] = useState<IssuerOption[]>([]);
   const [templates, setTemplates] = useState<Svc.CertificateTemplateDetail[]>(
@@ -460,6 +554,9 @@ function CSRDetailDialog({
   const [signType, setSignType] = useState("LEAF");
   const [signTtl, setSignTtl] = useState("8760h");
   const [signPathLen, setSignPathLen] = useState("");
+  const [signCdp, setSignCdp] = useState("");
+  const [signOcsp, setSignOcsp] = useState("");
+  const [signCaIssuer, setSignCaIssuer] = useState("");
   const [issuerId, setIssuerId] = useState("");
   const [templateId, setTemplateId] = useState("NONE");
   const [signKeyUsages, setSignKeyUsages] = useState<string[]>([]);
@@ -477,6 +574,9 @@ function CSRDetailDialog({
       setSignType("LEAF");
       setSignTtl("8760h");
       setSignPathLen("");
+      setSignCdp("");
+      setSignOcsp("");
+      setSignCaIssuer("");
       setTemplateId("NONE");
       setSignKeyUsages([]);
       setSignExtKeyUsages([]);
@@ -527,6 +627,9 @@ function CSRDetailDialog({
       setSignType("LEAF");
       setSignTtl("8760h");
       setSignPathLen("");
+      setSignCdp("");
+      setSignOcsp("");
+      setSignCaIssuer("");
       setSignKeyUsages([]);
       setSignExtKeyUsages([]);
       return;
@@ -534,6 +637,9 @@ function CSRDetailDialog({
     setSignType(tpl.cert_type === "INTERMEDIATE" ? "INTERMEDIATE" : "LEAF");
     setSignTtl(`${tpl.validity_hours}h`);
     setSignPathLen(tpl.path_length == null ? "" : String(tpl.path_length));
+    setSignCdp(tpl.crl_distribution_points ?? "");
+    setSignOcsp(tpl.ocsp_urls ?? "");
+    setSignCaIssuer(tpl.ca_issuer_urls ?? "");
     setSignKeyUsages(splitList(tpl.key_usage ?? ""));
     setSignExtKeyUsages(splitList(tpl.extended_key_usage ?? ""));
   };
@@ -563,6 +669,9 @@ function CSRDetailDialog({
           path_len: Number.isNaN(signPathLenValue) ? null : signPathLenValue,
           issuer_id: issuerId,
           template_id: templateId === "NONE" ? "" : templateId,
+          crl_distribution_points: splitList(signCdp),
+          ocsp_urls: splitList(signOcsp),
+          ca_issuer_urls: splitList(signCaIssuer),
         }),
       );
       toast.success(`CSR signed as certificate ${cert.id}`);
@@ -594,7 +703,7 @@ function CSRDetailDialog({
           <div className="text-xs text-muted-foreground">Loading...</div>
         ) : (
           <div className="grid max-h-[65vh] gap-4 overflow-y-auto pr-1">
-            <div className="grid grid-cols-3 gap-x-6 gap-y-3 text-xs">
+            <div className="grid grid-cols-1 gap-x-6 gap-y-3 text-xs sm:grid-cols-2 lg:grid-cols-3">
               <Info label="ID" value={detail.id} mono />
               <Info label="Status" value={detail.status} />
               <Info label="Key algorithm" value={detail.key_algorithm || "—"} />
@@ -782,7 +891,7 @@ function CSRDetailDialog({
                     </p>
                   )}
                 </div>
-                <div className="grid grid-cols-3 gap-3">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                   <div className="grid gap-1.5">
                     <Label>Certificate type</Label>
                     <Select
@@ -821,6 +930,35 @@ function CSRDetailDialog({
                       value={signPathLen}
                       onChange={(event) => setSignPathLen(event.target.value)}
                       placeholder="unconstrained"
+                    />
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  <div className="grid gap-1.5">
+                    <Label htmlFor="csr-sign-cdp">CRL distribution points</Label>
+                    <Input
+                      id="csr-sign-cdp"
+                      value={signCdp}
+                      onChange={(event) => setSignCdp(event.target.value)}
+                      placeholder="https://pki.example/ca.crl"
+                    />
+                  </div>
+                  <div className="grid gap-1.5">
+                    <Label htmlFor="csr-sign-ocsp">OCSP URLs</Label>
+                    <Input
+                      id="csr-sign-ocsp"
+                      value={signOcsp}
+                      onChange={(event) => setSignOcsp(event.target.value)}
+                      placeholder="https://ocsp.example"
+                    />
+                  </div>
+                  <div className="grid gap-1.5">
+                    <Label htmlFor="csr-sign-ca-issuer">CA issuer URLs</Label>
+                    <Input
+                      id="csr-sign-ca-issuer"
+                      value={signCaIssuer}
+                      onChange={(event) => setSignCaIssuer(event.target.value)}
+                      placeholder="https://pki.example/ca.crt"
                     />
                   </div>
                 </div>
@@ -873,7 +1011,7 @@ function CSRDetailDialog({
                     Sign CSR
                   </Button>
                   <Input
-                    className="w-64"
+                    className="w-full sm:w-64"
                     placeholder="Rejection reason (optional)"
                     value={reason}
                     onChange={(event) => setReason(event.target.value)}
@@ -885,9 +1023,12 @@ function CSRDetailDialog({
                     onClick={() =>
                       void (async () => {
                         if (
-                          !window.confirm(
-                            `Reject CSR for "${detail.common_name}"?`,
-                          )
+                          !(await confirm({
+                            title: "Reject CSR",
+                            description: `Reject CSR for "${detail.common_name}"?`,
+                            confirmLabel: "Reject",
+                            destructive: true,
+                          }))
                         )
                           return;
                         setBusy(true);

@@ -1,5 +1,15 @@
 import { useCallback, useEffect, useState } from "react";
-import { Plus, RefreshCw, ShieldCheck, Trash2 } from "lucide-react";
+import { useConfirm } from "@/components/ConfirmProvider";
+import { Checkbox } from "@/components/ui/checkbox";
+import {
+  Ban,
+  Plus,
+  RefreshCw,
+  RotateCw,
+  ShieldCheck,
+  Trash2,
+  Upload,
+} from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -29,6 +39,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { Textarea } from "@/components/ui/textarea";
 import { ExportDialog } from "@/components/ExportDialog";
 import { Pagination } from "@/components/Pagination";
 import { ErrorBanner, Info, PageTitle } from "@/components/Page";
@@ -56,6 +67,7 @@ const PAGE_SIZE = 25;
 type ExportTarget = { id: string; kind: "cert" | "chain" | "bundle" };
 
 export function CertificatesPage() {
+  const confirm = useConfirm();
   const [items, setItems] = useState<Svc.CertificateSummary[]>([]);
   const [total, setTotal] = useState(0);
   const [offset, setOffset] = useState(0);
@@ -65,8 +77,12 @@ export function CertificatesPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [issueOpen, setIssueOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [exportTarget, setExportTarget] = useState<ExportTarget | null>(null);
+  const [checked, setChecked] = useState<string[]>([]);
+  const [bulkReason, setBulkReason] = useState("unspecified");
+  const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -85,6 +101,7 @@ export function CertificatesPage() {
       );
       setItems(page.items ?? []);
       setTotal(page.total ?? 0);
+      setChecked([]);
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -103,7 +120,42 @@ export function CertificatesPage() {
         title="Certificates"
         description="Issue, inspect, validate, renew, revoke, and export X.509 certificates."
         action={
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={busy}
+              onClick={() => {
+                void (async () => {
+                  if (
+                    !(await confirm({
+                      title: "Renew expiring certificates",
+                      description:
+                        "Renew all certificates inside the configured renewal window? Root CAs are skipped.",
+                      confirmLabel: "Renew",
+                    }))
+                  )
+                    return;
+                  setBusy(true);
+                  try {
+                    const result = await gui.RenewExpiringCertificates(
+                      request<Svc.RenewExpiringRequest>({ within_days: 0 }),
+                    );
+                    toast.success(
+                      `Renewed ${result.succeeded}, failed ${result.failed}, skipped ${result.skipped}`,
+                    );
+                    await load();
+                  } catch (error) {
+                    toast.error(errorMessage(error));
+                  } finally {
+                    setBusy(false);
+                  }
+                })();
+              }}
+            >
+              <RotateCw />
+              Renew expiring
+            </Button>
             <Button
               variant="outline"
               size="sm"
@@ -112,6 +164,14 @@ export function CertificatesPage() {
             >
               <RefreshCw />
               Refresh
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setImportOpen(true)}
+            >
+              <Upload />
+              Import
             </Button>
             <Button size="sm" onClick={() => setIssueOpen(true)}>
               <Plus />
@@ -123,7 +183,7 @@ export function CertificatesPage() {
 
       <div className="flex flex-wrap items-center gap-2">
         <Input
-          className="w-64"
+          className="w-full sm:w-64"
           placeholder="Search CN, serial, SKID..."
           value={search}
           onChange={(event) => {
@@ -144,7 +204,7 @@ export function CertificatesPage() {
             setTypeFilter(value ?? "ALL");
           }}
         >
-          <SelectTrigger className="w-40">
+          <SelectTrigger className="w-full sm:w-40">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -167,7 +227,7 @@ export function CertificatesPage() {
             setStatusFilter(value ?? "ALL");
           }}
         >
-          <SelectTrigger className="w-40">
+          <SelectTrigger className="w-full sm:w-40">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -177,6 +237,136 @@ export function CertificatesPage() {
             <SelectItem value="EXPIRED">Expired</SelectItem>
           </SelectContent>
         </Select>
+        {checked.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2 border border-border px-2 py-1 text-xs">
+            <span className="text-muted-foreground">
+              {checked.length} selected
+            </span>
+            <Select
+              items={REVOCATION_REASONS}
+              value={bulkReason}
+              onValueChange={(value) => setBulkReason(value ?? "unspecified")}
+            >
+              <SelectTrigger className="h-7 w-full sm:w-48">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {REVOCATION_REASONS.map((item) => (
+                  <SelectItem key={item.value} value={item.value}>
+                    {item.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Button
+              size="xs"
+              variant="outline"
+              disabled={busy}
+              onClick={() => {
+                void (async () => {
+                  if (
+                    !(await confirm({
+                      title: "Renew selected certificates",
+                      description: `Renew ${checked.length} selected certificate(s)? Previous certificates are revoked.`,
+                      confirmLabel: "Renew",
+                    }))
+                  )
+                    return;
+                  setBusy(true);
+                  try {
+                    const result = await gui.BulkRenewCertificates(
+                      request<Svc.BulkRequest>({ ids: checked }),
+                    );
+                    toast.success(
+                      `Renewed ${result.succeeded}, failed ${result.failed}`,
+                    );
+                    await load();
+                  } catch (error) {
+                    toast.error(errorMessage(error));
+                  } finally {
+                    setBusy(false);
+                  }
+                })();
+              }}
+            >
+              <RotateCw />
+              Renew
+            </Button>
+            <Button
+              size="xs"
+              variant="outline"
+              disabled={busy}
+              onClick={() => {
+                void (async () => {
+                  if (
+                    !(await confirm({
+                      title: "Revoke selected certificates",
+                      description: `Revoke ${checked.length} selected certificate(s)?`,
+                      confirmLabel: "Revoke",
+                      destructive: true,
+                    }))
+                  )
+                    return;
+                  setBusy(true);
+                  try {
+                    const result = await gui.BulkRevokeCertificates(
+                      request<Svc.BulkRequest>({
+                        ids: checked,
+                        reason: bulkReason,
+                      }),
+                    );
+                    toast.success(
+                      `Revoked ${result.succeeded}, failed ${result.failed}`,
+                    );
+                    await load();
+                  } catch (error) {
+                    toast.error(errorMessage(error));
+                  } finally {
+                    setBusy(false);
+                  }
+                })();
+              }}
+            >
+              <Ban />
+              Revoke
+            </Button>
+            <Button
+              size="xs"
+              variant="destructive"
+              disabled={busy}
+              onClick={() => {
+                void (async () => {
+                  if (
+                    !(await confirm({
+                      title: "Delete selected certificates",
+                      description: `Delete ${checked.length} selected certificate(s)? This cannot be undone.`,
+                      confirmLabel: "Delete",
+                      destructive: true,
+                    }))
+                  )
+                    return;
+                  setBusy(true);
+                  try {
+                    const result = await gui.BulkDeleteCertificates(
+                      request<Svc.BulkRequest>({ ids: checked }),
+                    );
+                    toast.success(
+                      `Deleted ${result.succeeded}, failed ${result.failed}`,
+                    );
+                    await load();
+                  } catch (error) {
+                    toast.error(errorMessage(error));
+                  } finally {
+                    setBusy(false);
+                  }
+                })();
+              }}
+            >
+              <Trash2 />
+              Delete
+            </Button>
+          </div>
+        )}
       </div>
 
       <ErrorBanner message={error} />
@@ -186,6 +376,22 @@ export function CertificatesPage() {
           <Table>
             <TableHeader>
               <TableRow>
+                <TableHead className="w-8">
+                  <Checkbox
+                    aria-label="Select all certificates"
+                    checked={
+                      items.length > 0 &&
+                      items.every((item) => checked.includes(item.id))
+                    }
+                    onCheckedChange={(checked) =>
+                      setChecked(
+                        checked
+                          ? items.map((item) => item.id)
+                          : [],
+                      )
+                    }
+                  />
+                </TableHead>
                 <TableHead>Common Name</TableHead>
                 <TableHead>Type</TableHead>
                 <TableHead>Status</TableHead>
@@ -198,7 +404,7 @@ export function CertificatesPage() {
               {items.length === 0 ? (
                 <TableRow>
                   <TableCell
-                    colSpan={6}
+                    colSpan={7}
                     className="py-8 text-center text-muted-foreground"
                   >
                     {loading
@@ -209,6 +415,19 @@ export function CertificatesPage() {
               ) : (
                 items.map((item) => (
                   <TableRow key={item.id}>
+                    <TableCell>
+                      <Checkbox
+                        aria-label={`Select certificate ${item.common_name}`}
+                        checked={checked.includes(item.id)}
+                        onCheckedChange={(checked) =>
+                          setChecked((current) =>
+                            checked
+                              ? [...current, item.id]
+                              : current.filter((id) => id !== item.id),
+                          )
+                        }
+                      />
+                    </TableCell>
                     <TableCell>
                       <div className="font-medium">{item.common_name}</div>
                       <div className="font-mono text-[10px] text-muted-foreground">
@@ -268,11 +487,23 @@ export function CertificatesPage() {
         }}
       />
 
+      <ImportCertificateDialog
+        open={importOpen}
+        onOpenChange={setImportOpen}
+        onImported={() => {
+          setOffset(0);
+          void load();
+        }}
+      />
+
       <CertificateDetailDialog
         certId={selectedId}
         onOpenChange={(open) => !open && setSelectedId(null)}
         onChanged={() => void load()}
-        onExport={setExportTarget}
+        onExport={(target) => {
+          setSelectedId(null);
+          setExportTarget(target);
+        }}
       />
 
       <ExportDialog
@@ -310,7 +541,6 @@ export function CertificatesPage() {
                 trust_only: false,
               }),
             );
-            await gui.RecordExport("certificate", exportTarget.id, format);
             return artifact;
           }
           if (exportTarget.kind === "chain") {
@@ -321,7 +551,6 @@ export function CertificatesPage() {
                 trust_only: options.trustOnly,
               }),
             );
-            await gui.RecordExport("certificate", exportTarget.id, format);
             return artifact;
           }
           const artifact = await gui.RenderCertificateBundle(
@@ -331,8 +560,15 @@ export function CertificatesPage() {
               pass_phrase: options.passphrase,
             }),
           );
-          await gui.RecordExport("certificate", exportTarget.id, format);
           return artifact;
+        }}
+        onDownload={(artifact) => {
+          if (!exportTarget) return;
+          void gui.RecordExport(
+            Svc.AuditEntityType.AuditEntityCertificate,
+            exportTarget.id,
+            artifact.format || "pem",
+          );
         }}
       />
     </div>
@@ -357,6 +593,9 @@ function IssueCertificateDialog({
   const [issuerId, setIssuerId] = useState("");
   const [templateId, setTemplateId] = useState("NONE");
   const [pathLen, setPathLen] = useState("");
+  const [crlDistributionPoints, setCrlDistributionPoints] = useState("");
+  const [ocspURLs, setOcspURLs] = useState("");
+  const [caIssuerURLs, setCaIssuerURLs] = useState("");
   const [keyUsages, setKeyUsages] = useState<string[]>([]);
   const [extKeyUsages, setExtKeyUsages] = useState<string[]>([]);
   const [issuers, setIssuers] = useState<IssuerOption[]>([]);
@@ -374,6 +613,9 @@ function IssueCertificateDialog({
     setIssuerId("");
     setTemplateId("NONE");
     setPathLen("");
+    setCrlDistributionPoints("");
+    setOcspURLs("");
+    setCaIssuerURLs("");
     setKeyUsages([]);
     setExtKeyUsages([]);
     void (async () => {
@@ -413,6 +655,9 @@ function IssueCertificateDialog({
       setKeyType("ecdsa-256");
       setTtl("8760h");
       setPathLen("");
+      setCrlDistributionPoints("");
+      setOcspURLs("");
+      setCaIssuerURLs("");
       setKeyUsages([]);
       setExtKeyUsages([]);
       setSubject({ ...emptySubjectForm });
@@ -422,6 +667,9 @@ function IssueCertificateDialog({
     setKeyType(tpl.key_algorithm || "ecdsa-256");
     setTtl(`${tpl.validity_hours}h`);
     setPathLen(tpl.path_length == null ? "" : String(tpl.path_length));
+    setCrlDistributionPoints(tpl.crl_distribution_points ?? "");
+    setOcspURLs(tpl.ocsp_urls ?? "");
+    setCaIssuerURLs(tpl.ca_issuer_urls ?? "");
     setKeyUsages(splitList(tpl.key_usage ?? ""));
     setExtKeyUsages(splitList(tpl.extended_key_usage ?? ""));
     const sans = tpl.sans ?? [];
@@ -473,6 +721,9 @@ function IssueCertificateDialog({
         ext_key_usages: extKeyUsages,
         path_len: Number.isNaN(pathLenValue) ? null : pathLenValue,
         template_id: templateId === "NONE" ? "" : templateId,
+        crl_distribution_points: splitList(crlDistributionPoints),
+        ocsp_urls: splitList(ocspURLs),
+        ca_issuer_urls: splitList(caIssuerURLs),
       });
       await gui.IssueCertificateDetail(req);
       toast.success("Certificate issued");
@@ -534,7 +785,7 @@ function IssueCertificateDialog({
             )}
           </div>
 
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div className="grid gap-1.5">
               <Label>Certificate type</Label>
               <Select
@@ -654,6 +905,42 @@ function IssueCertificateDialog({
               disabled={type === "LEAF"}
             />
           </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div className="grid gap-1.5">
+              <Label htmlFor="cert-cdp">CRL distribution points</Label>
+              <Input
+                id="cert-cdp"
+                value={crlDistributionPoints}
+                onChange={(event) =>
+                  setCrlDistributionPoints(event.target.value)
+                }
+                placeholder="https://pki.example/ca.crl"
+              />
+            </div>
+            <div className="grid gap-1.5">
+              <Label htmlFor="cert-ocsp">OCSP URLs</Label>
+              <Input
+                id="cert-ocsp"
+                value={ocspURLs}
+                onChange={(event) => setOcspURLs(event.target.value)}
+                placeholder="https://ocsp.example"
+              />
+            </div>
+            <div className="grid gap-1.5">
+              <Label htmlFor="cert-ca-issuer">CA issuer URLs</Label>
+              <Input
+                id="cert-ca-issuer"
+                value={caIssuerURLs}
+                onChange={(event) => setCaIssuerURLs(event.target.value)}
+                placeholder="https://pki.example/ca.crt"
+              />
+            </div>
+          </div>
+          <p className="text-[10px] text-muted-foreground">
+            Comma-separated absolute http(s) URLs. Leave empty to use template
+            defaults.
+          </p>
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>
@@ -661,6 +948,104 @@ function IssueCertificateDialog({
           </Button>
           <Button onClick={submit} disabled={busy}>
             {busy ? "Issuing..." : "Issue certificate"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function ImportCertificateDialog({
+  open,
+  onOpenChange,
+  onImported,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onImported: () => void;
+}) {
+  const [pem, setPem] = useState("");
+  const [keyId, setKeyId] = useState("");
+  const [issuerId, setIssuerId] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (open) {
+      setPem("");
+      setKeyId("");
+      setIssuerId("");
+    }
+  }, [open]);
+
+  const submit = async () => {
+    setBusy(true);
+    try {
+      await gui.ImportCertificateDetail(
+        request<Svc.ImportCertificateRequest>({
+          certificate_pem: pem,
+          key_id: keyId.trim(),
+          issuer_id: issuerId.trim(),
+        }),
+      );
+      toast.success("Certificate imported");
+      onOpenChange(false);
+      onImported();
+    } catch (error) {
+      toast.error(errorMessage(error));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-2xl">
+        <DialogHeader>
+          <DialogTitle>Import certificate</DialogTitle>
+          <DialogDescription>
+            Paste a PEM-encoded X.509 certificate. Optionally link it to an
+            existing key pair and issuer certificate.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="grid gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="grid gap-1.5">
+              <Label htmlFor="import-cert-key">Key ID (optional)</Label>
+              <Input
+                id="import-cert-key"
+                value={keyId}
+                onChange={(event) => setKeyId(event.target.value)}
+                placeholder="Existing key pair ID"
+              />
+            </div>
+            <div className="grid gap-1.5">
+              <Label htmlFor="import-cert-issuer">Issuer ID (optional)</Label>
+              <Input
+                id="import-cert-issuer"
+                value={issuerId}
+                onChange={(event) => setIssuerId(event.target.value)}
+                placeholder="Auto-detected when omitted"
+              />
+            </div>
+          </div>
+          <div className="grid gap-1.5">
+            <Label htmlFor="import-cert-pem">Certificate PEM *</Label>
+            <Textarea
+              id="import-cert-pem"
+              rows={10}
+              value={pem}
+              onChange={(event) => setPem(event.target.value)}
+              placeholder="-----BEGIN CERTIFICATE-----"
+              className="font-mono text-[11px]"
+            />
+          </div>
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={() => onOpenChange(false)}>
+            Cancel
+          </Button>
+          <Button onClick={submit} disabled={busy || !pem.trim()}>
+            {busy ? "Importing..." : "Import certificate"}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -679,6 +1064,7 @@ function CertificateDetailDialog({
   onChanged: () => void;
   onExport: (target: ExportTarget) => void;
 }) {
+  const confirm = useConfirm();
   const [detail, setDetail] = useState<Svc.CertificateDetail | null>(null);
   const [validation, setValidation] = useState<{
     issues: string[];
@@ -723,7 +1109,7 @@ function CertificateDetailDialog({
           <div className="text-xs text-muted-foreground">Loading...</div>
         ) : (
           <div className="grid max-h-[65vh] gap-4 overflow-y-auto pr-1">
-            <div className="grid grid-cols-3 gap-x-6 gap-y-3 text-xs">
+            <div className="grid grid-cols-1 gap-x-6 gap-y-3 text-xs sm:grid-cols-2 lg:grid-cols-3">
               <Info label="ID" value={detail.id} mono />
               <Info label="Serial" value={detail.serial_number} mono />
               <Info label="Status" value={detail.status} />
@@ -789,6 +1175,36 @@ function CertificateDetailDialog({
                   .join(" · ") || "—"}
               </div>
             </div>
+
+            {((detail.crl_distribution_points ?? []).length > 0 ||
+              (detail.ocsp_urls ?? []).length > 0 ||
+              (detail.ca_issuer_urls ?? []).length > 0) && (
+              <div className="grid gap-1 text-xs">
+                <div className="text-[10px] uppercase tracking-wide text-muted-foreground">
+                  Revocation and issuer endpoints
+                </div>
+                <div className="grid gap-1">
+                  {(detail.crl_distribution_points ?? []).length > 0 && (
+                    <div className="break-all">
+                      <span className="text-muted-foreground">CRL DP: </span>
+                      {(detail.crl_distribution_points ?? []).join(", ")}
+                    </div>
+                  )}
+                  {(detail.ocsp_urls ?? []).length > 0 && (
+                    <div className="break-all">
+                      <span className="text-muted-foreground">OCSP: </span>
+                      {(detail.ocsp_urls ?? []).join(", ")}
+                    </div>
+                  )}
+                  {(detail.ca_issuer_urls ?? []).length > 0 && (
+                    <div className="break-all">
+                      <span className="text-muted-foreground">CA issuer: </span>
+                      {(detail.ca_issuer_urls ?? []).join(", ")}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
 
             <div className="grid gap-1 text-xs">
               <div className="text-[10px] uppercase tracking-wide text-muted-foreground">
@@ -886,6 +1302,12 @@ function CertificateDetailDialog({
               <Button
                 size="sm"
                 variant="outline"
+                disabled={!detail.issuer_id}
+                title={
+                  detail.issuer_id
+                    ? "Export certificate chain"
+                    : "Root/self-signed certificates have no parent chain"
+                }
                 onClick={() => onExport({ id: detail.id, kind: "chain" })}
               >
                 Export chain
@@ -905,10 +1327,9 @@ function CertificateDetailDialog({
                 <Label>Renew certificate</Label>
                 <div className="flex flex-wrap items-center gap-2">
                   <label className="flex items-center gap-2 text-xs">
-                    <input
-                      type="checkbox"
+                    <Checkbox
                       checked={keepKey}
-                      onChange={(event) => setKeepKey(event.target.checked)}
+                      onCheckedChange={(checked) => setKeepKey(checked)}
                     />
                     Reuse existing key
                   </label>
@@ -948,7 +1369,7 @@ function CertificateDetailDialog({
               {!detail.is_revoked && (
                 <div className="grid gap-1.5">
                   <Label>Revoke certificate</Label>
-                  <div className="flex gap-2">
+                  <div className="flex flex-wrap gap-2">
                     <Select
                       items={REVOCATION_REASONS}
                       value={reason}
@@ -956,7 +1377,7 @@ function CertificateDetailDialog({
                         setReason(value ?? "unspecified")
                       }
                     >
-                      <SelectTrigger className="w-64">
+                      <SelectTrigger className="w-full sm:w-64">
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
@@ -974,7 +1395,12 @@ function CertificateDetailDialog({
                       onClick={() =>
                         void (async () => {
                           if (
-                            !window.confirm(`Revoke "${detail.common_name}"?`)
+                            !(await confirm({
+                              title: "Revoke certificate",
+                              description: `Revoke "${detail.common_name}"?`,
+                              confirmLabel: "Revoke",
+                              destructive: true,
+                            }))
                           )
                             return;
                           setBusy(true);
@@ -1003,13 +1429,16 @@ function CertificateDetailDialog({
                   variant="destructive"
                   disabled={busy}
                   onClick={() => {
-                    if (
-                      !window.confirm(
-                        `Delete certificate "${detail.common_name}"? This cannot be undone.`,
-                      )
-                    )
-                      return;
                     void (async () => {
+                      if (
+                        !(await confirm({
+                          title: "Delete certificate",
+                          description: `Delete certificate "${detail.common_name}"? This cannot be undone.`,
+                          confirmLabel: "Delete",
+                          destructive: true,
+                        }))
+                      )
+                        return;
                       setBusy(true);
                       try {
                         await gui.DeleteCertificate(detail.id);

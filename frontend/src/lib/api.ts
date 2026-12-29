@@ -48,8 +48,45 @@ export function artifactText(artifact: ArtifactLike): string {
   return new TextDecoder().decode(base64ToBytes(artifact.content));
 }
 
+// isTextArtifact reports whether an artifact is safe to display/copy as text.
+// Binary formats (DER, PKCS#7, PKCS#12) must not be copied as text.
+export function isTextArtifact(artifact: ArtifactLike): boolean {
+  const format = (artifact.format ?? "").toLowerCase();
+  if (format) {
+    if (["pem", "json", "csv", "txt"].includes(format)) return true;
+    if (["der", "pkcs7", "pkcs12"].includes(format)) return false;
+  }
+  const mime = (artifact.mime_type ?? "").toLowerCase();
+  if (mime.startsWith("text/")) return true;
+  if (mime.includes("json") || mime.includes("pem") || mime.includes("xml")) return true;
+  const name = artifact.filename.toLowerCase();
+  return name.endsWith(".pem") || name.endsWith(".json") || name.endsWith(".csv") || name.endsWith(".txt");
+}
+
+export async function copyText(text: string): Promise<void> {
+  if (navigator.clipboard?.writeText) {
+    await navigator.clipboard.writeText(text);
+    return;
+  }
+  const textarea = document.createElement("textarea");
+  textarea.value = text;
+  textarea.setAttribute("readonly", "");
+  textarea.style.position = "fixed";
+  textarea.style.opacity = "0";
+  document.body.appendChild(textarea);
+  textarea.focus();
+  textarea.select();
+  try {
+    if (!document.execCommand("copy")) {
+      throw new Error("Clipboard copy is not available");
+    }
+  } finally {
+    textarea.remove();
+  }
+}
+
 export async function copyArtifact(artifact: ArtifactLike): Promise<void> {
-  await navigator.clipboard.writeText(artifactText(artifact));
+  await copyText(artifactText(artifact));
 }
 
 export function downloadArtifact(artifact: ArtifactLike): void {

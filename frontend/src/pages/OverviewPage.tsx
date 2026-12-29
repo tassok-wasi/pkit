@@ -28,7 +28,7 @@ type Summary = {
   pendingCsrs: number;
   crls: number;
   expiring: Svc.CertificateSummary[];
-  vault: Svc.VaultInfo | null;
+  keystore: Svc.KeystoreInfo | null;
   expiredCrls: Svc.CRLSummary[];
   recentAudit: Svc.AuditEventDetail[];
   error: string | null;
@@ -51,7 +51,7 @@ export function OverviewPage({
           csrs,
           crls,
           expiring,
-          vault,
+          keystore,
           expiredCrls,
           recentAudit,
         ] = await Promise.all([
@@ -64,7 +64,7 @@ export function OverviewPage({
           ),
           gui.QueryCRLs(request<Svc.ListCRLsRequest>({ limit: 1 })),
           gui.ListExpiringCertificates(30 * 24 * 60 * 60 * 1e9),
-          gui.VaultInfo(),
+          gui.KeystoreInfo(),
           gui.ListExpiredCRLs(),
           gui.ListAuditEventDetails(8, 0),
         ]);
@@ -75,7 +75,7 @@ export function OverviewPage({
           pendingCsrs: csrs.total,
           crls: crls.total,
           expiring: expiring ?? [],
-          vault,
+          keystore,
           expiredCrls: expiredCrls ?? [],
           recentAudit: recentAudit ?? [],
           error: null,
@@ -88,7 +88,7 @@ export function OverviewPage({
             pendingCsrs: 0,
             crls: 0,
             expiring: [],
-            vault: null,
+            keystore: null,
             expiredCrls: [],
             recentAudit: [],
             error: errorMessage(error),
@@ -140,7 +140,7 @@ export function OverviewPage({
       <div>
         <h1 className="text-xl font-semibold tracking-tight">Overview</h1>
         <p className="text-xs text-muted-foreground">
-          Local PKI inventory, vault health, and upcoming expiry.
+          Local PKI inventory, keystore health, and upcoming expiry.
         </p>
       </div>
 
@@ -150,7 +150,7 @@ export function OverviewPage({
         </div>
       )}
 
-      <div className="grid grid-cols-4 gap-3">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {stats.map((stat) => {
           const Icon = stat.icon;
           return (
@@ -176,8 +176,8 @@ export function OverviewPage({
         })}
       </div>
 
-      <div className="grid grid-cols-3 gap-3">
-        <Card className="col-span-2">
+      <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
+        <Card className="min-w-0 lg:col-span-2">
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <Clock className="size-4" />
@@ -224,32 +224,36 @@ export function OverviewPage({
           </CardContent>
         </Card>
 
-        <Card>
+        <Card className="min-w-0">
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <Database className="size-4" />
-              Vault
+              Keystore
             </CardTitle>
           </CardHeader>
           <CardContent className="grid gap-2 text-xs">
-            {summary.vault ? (
+            {summary.keystore ? (
               <>
-                <Row label="Database" value={summary.vault.db_path} mono />
+                <Row label="Database" value={summary.keystore.db_path} mono />
                 <Row
-                  label="Schema version"
-                  value={String(summary.vault.schema_version)}
+                  label="Keystore"
+                  value={
+                    summary.keystore.keystore_initialized
+                      ? "Initialized"
+                      : "Not initialized"
+                  }
                 />
                 <Row
                   label="Size"
-                  value={formatBytes(summary.vault.size_bytes)}
+                  value={formatBytes(summary.keystore.size_bytes)}
                 />
                 <Row
                   label="Backups"
-                  value={String(summary.vault.backup_count)}
+                  value={String(summary.keystore.backup_count)}
                 />
                 <Row
                   label="Modified"
-                  value={formatDate(summary.vault.modified_at)}
+                  value={formatDate(summary.keystore.modified_at)}
                 />
                 <Row
                   label="Expired CRLs"
@@ -263,7 +267,7 @@ export function OverviewPage({
         </Card>
       </div>
 
-      <Card>
+      <Card className="min-w-0">
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
             <ScrollText className="size-4" />
@@ -321,7 +325,7 @@ function Row({
   mono?: boolean;
 }) {
   return (
-    <div className="grid grid-cols-[110px_1fr] gap-2">
+    <div className="grid grid-cols-[90px_1fr] gap-2 sm:grid-cols-[110px_1fr]">
       <span className="text-muted-foreground">{label}</span>
       <span className={mono ? "break-all font-mono" : "break-all"}>
         {value}

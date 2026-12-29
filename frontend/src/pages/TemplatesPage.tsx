@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Plus, RefreshCw, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
@@ -29,6 +30,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { useConfirm } from "@/components/ConfirmProvider";
 import { ErrorBanner, PageTitle } from "@/components/Page";
 import { SubjectFields } from "@/components/SubjectFields";
 import { UsageSelector } from "@/components/UsageSelector";
@@ -43,18 +45,22 @@ import {
 import { emptySubjectForm, type SubjectForm } from "@/lib/forms";
 
 export function TemplatesPage() {
+  const confirm = useConfirm();
   const [items, setItems] = useState<Svc.CertificateTemplateDetail[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [editing, setEditing] = useState<
     Svc.CertificateTemplateDetail | "new" | null
   >(null);
+  const [checked, setChecked] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
     setError("");
     try {
       setItems((await gui.ListCertificateTemplateDetails()) ?? []);
+      setChecked([]);
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -72,7 +78,7 @@ export function TemplatesPage() {
         title="Certificate Templates"
         description="Reusable issuance defaults for validity, key algorithm, usages, and CA constraints."
         action={
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Button
               variant="outline"
               size="sm"
@@ -90,6 +96,49 @@ export function TemplatesPage() {
         }
       />
 
+      {checked.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 border border-border px-2 py-1 text-xs">
+          <span className="text-muted-foreground">
+            {checked.length} selected
+          </span>
+          <Button
+            size="xs"
+            variant="destructive"
+            disabled={busy}
+            onClick={() => {
+              void (async () => {
+                if (
+                  !(await confirm({
+                    title: "Delete selected templates",
+                    description: `Delete ${checked.length} selected template(s)? Existing certificates that referenced them keep their stored profile.`,
+                    confirmLabel: "Delete",
+                    destructive: true,
+                  }))
+                )
+                  return;
+                setBusy(true);
+                try {
+                  const result = await gui.BulkDeleteCertificateTemplates(
+                    request<Svc.BulkRequest>({ ids: checked }),
+                  );
+                  toast.success(
+                    `Deleted ${result.succeeded} template(s), ${result.failed} failed`,
+                  );
+                  await load();
+                } catch (err) {
+                  toast.error(errorMessage(err));
+                } finally {
+                  setBusy(false);
+                }
+              })();
+            }}
+          >
+            <Trash2 />
+            Delete
+          </Button>
+        </div>
+      )}
+
       <ErrorBanner message={error} />
 
       <Card>
@@ -97,6 +146,22 @@ export function TemplatesPage() {
           <Table>
             <TableHeader>
               <TableRow>
+                <TableHead className="w-8">
+                  <Checkbox
+                    aria-label="Select all templates"
+                    checked={
+                      items.length > 0 &&
+                      items.every((item) => checked.includes(item.id))
+                    }
+                    onCheckedChange={(checked) =>
+                      setChecked(
+                        checked
+                          ? items.map((item) => item.id)
+                          : [],
+                      )
+                    }
+                  />
+                </TableHead>
                 <TableHead>Name</TableHead>
                 <TableHead>Type</TableHead>
                 <TableHead>Key algorithm</TableHead>
@@ -110,7 +175,7 @@ export function TemplatesPage() {
               {items.length === 0 ? (
                 <TableRow>
                   <TableCell
-                    colSpan={7}
+                    colSpan={8}
                     className="py-8 text-center text-muted-foreground"
                   >
                     {loading ? "Loading templates..." : "No templates defined."}
@@ -119,6 +184,19 @@ export function TemplatesPage() {
               ) : (
                 items.map((item) => (
                   <TableRow key={item.id}>
+                    <TableCell>
+                      <Checkbox
+                        aria-label={`Select template ${item.name}`}
+                        checked={checked.includes(item.id)}
+                        onCheckedChange={(checked) =>
+                          setChecked((current) =>
+                            checked
+                              ? [...current, item.id]
+                              : current.filter((id) => id !== item.id),
+                          )
+                        }
+                      />
+                    </TableCell>
                     <TableCell>
                       <div className="font-medium">{item.name}</div>
                       {item.common_name && (
@@ -156,11 +234,16 @@ export function TemplatesPage() {
                           size="xs"
                           variant="ghost"
                           onClick={() => {
-                            if (
-                              !window.confirm(`Delete template "${item.name}"?`)
-                            )
-                              return;
                             void (async () => {
+                              if (
+                                !(await confirm({
+                                  title: "Delete template",
+                                  description: `Delete template "${item.name}"?`,
+                                  confirmLabel: "Delete",
+                                  destructive: true,
+                                }))
+                              )
+                                return;
                               try {
                                 await gui.DeleteCertificateTemplate(item.id);
                                 toast.success("Template deleted");
@@ -211,6 +294,9 @@ function TemplateDialog({
   const [extKeyUsages, setExtKeyUsages] = useState<string[]>([]);
   const [validityHours, setValidityHours] = useState("8760");
   const [pathLength, setPathLength] = useState("");
+  const [crlDistributionPoints, setCrlDistributionPoints] = useState("");
+  const [ocspURLs, setOcspURLs] = useState("");
+  const [caIssuerURLs, setCaIssuerURLs] = useState("");
   const [subject, setSubject] = useState<SubjectForm>({ ...emptySubjectForm });
   const [busy, setBusy] = useState(false);
 
@@ -225,6 +311,9 @@ function TemplateDialog({
       setExtKeyUsages([]);
       setValidityHours("8760");
       setPathLength("");
+      setCrlDistributionPoints("");
+      setOcspURLs("");
+      setCaIssuerURLs("");
       setSubject({ ...emptySubjectForm });
     } else {
       setName(target.name);
@@ -237,6 +326,9 @@ function TemplateDialog({
       setPathLength(
         target.path_length == null ? "" : String(target.path_length),
       );
+      setCrlDistributionPoints(target.crl_distribution_points ?? "");
+      setOcspURLs(target.ocsp_urls ?? "");
+      setCaIssuerURLs(target.ca_issuer_urls ?? "");
       const sans = target.sans ?? [];
       const byKind = (kind: string) =>
         sans
@@ -283,6 +375,9 @@ function TemplateDialog({
         locality: subject.locality.trim(),
         province: subject.province.trim(),
         country: subject.country.trim(),
+        crl_distribution_points: crlDistributionPoints.trim(),
+        ocsp_urls: ocspURLs.trim(),
+        ca_issuer_urls: caIssuerURLs.trim(),
         sans,
       });
       if (isNew) {
@@ -314,7 +409,7 @@ function TemplateDialog({
           </DialogDescription>
         </DialogHeader>
         <div className="grid max-h-[65vh] gap-3 overflow-y-auto pr-1">
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="grid gap-1.5">
               <Label htmlFor="tpl-name">Name *</Label>
               <Input
@@ -394,6 +489,41 @@ function TemplateDialog({
               />
             </div>
           </div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div className="grid gap-1.5">
+              <Label htmlFor="tpl-cdp">CRL distribution points</Label>
+              <Input
+                id="tpl-cdp"
+                value={crlDistributionPoints}
+                onChange={(event) =>
+                  setCrlDistributionPoints(event.target.value)
+                }
+                placeholder="https://pki.example/ca.crl"
+              />
+            </div>
+            <div className="grid gap-1.5">
+              <Label htmlFor="tpl-ocsp">OCSP URLs</Label>
+              <Input
+                id="tpl-ocsp"
+                value={ocspURLs}
+                onChange={(event) => setOcspURLs(event.target.value)}
+                placeholder="https://ocsp.example"
+              />
+            </div>
+            <div className="grid gap-1.5">
+              <Label htmlFor="tpl-ca-issuer">CA issuer URLs</Label>
+              <Input
+                id="tpl-ca-issuer"
+                value={caIssuerURLs}
+                onChange={(event) => setCaIssuerURLs(event.target.value)}
+                placeholder="https://pki.example/ca.crt"
+              />
+            </div>
+          </div>
+          <p className="text-[10px] text-muted-foreground">
+            Comma-separated absolute http(s) URLs embedded via
+            CRLDistributionPoints and AuthorityInformationAccess.
+          </p>
           <SubjectFields
             value={subject}
             onChange={setSubject}

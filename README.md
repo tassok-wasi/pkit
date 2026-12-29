@@ -1,17 +1,22 @@
 # pkit - PKI Lifecycle Management Toolkit
 
-`pkit` is a complete internal Public Key Infrastructure (PKI) lifecycle management CLI tool. It provides comprehensive management of cryptographic keys, X.509 certificates, Certificate Signing Requests (CSRs), and Certificate Revocation Lists (CRLs) with a SQLite-backed persistent database and password-protected envelope encryption.
+`pkit` is a local Public Key Infrastructure (PKI) lifecycle management toolkit, available as a CLI and a Wails desktop GUI. It provides comprehensive management of cryptographic keys, X.509 certificates, Certificate Signing Requests (CSRs), and Certificate Revocation Lists (CRLs) with a SQLite-backed persistent database and password-protected envelope encryption.
 
 ---
 
 ## Features
 
-- **Key Management:** Generate, inspect, list, export, and verify cryptographic key pairs (RSA, ECDSA, Ed25519)
-- **Certificate Management:** Generate Root CAs, Intermediate CAs, and Leaf certificates; inspect, validate, verify chains, revoke, rotate, and delete certificates
-- **CSR Management:** Generate, inspect, sign, and export Certificate Signing Requests
-- **CRL Management:** Generate, inspect, verify, and export Certificate Revocation Lists
+- **Key Management:** Generate, import, inspect, list, export, and verify cryptographic key pairs (RSA, ECDSA, Ed25519); lifecycle statuses and bulk deletion
+- **Certificate Management:** Generate Root CAs, Intermediate CAs, and Leaf certificates; import existing certificates; inspect, validate, verify chains, renew, rotate, revoke, and delete certificates (single or bulk); CDP and AIA/OCSP/CDP URL extensions
+- **CSR Management:** Generate, import, inspect, sign, reject, validate, verify, and export Certificate Signing Requests (with bulk rejection)
+- **CRL Management:** Generate, import, inspect, verify, diff, and export Certificate Revocation Lists; automatic CRL generation on revocation; regenerate expired CRLs
+- **Templates & Settings:** Reusable certificate templates (subject, SANs, usages, validity, path length, CDP/AIA URLs), typed settings, and configurable CRL automation
+- **Lifecycle Automation:** Bulk renewal of certificates inside the renewal window, refresh of expired CRLs, and a periodic GUI background CRL refresh
+- **Audit Log:** Hash-chained tamper-evident audit events with filtering, pruning, JSON/CSV export, and chain verification
+- **Keystore & Backups:** Password-protected envelope encryption with keystore backup, restore, integrity check, and password change
 - **Secure Storage:** Private keys are encrypted using AES-256-GCM with a data encryption key (DEK) that is wrapped with an Argon2id-derived key and stored in the database settings table
 - **Export Formats:** PEM, DER, PKCS#12, and PKCS#7 support
+- **Desktop GUI:** React + Wails desktop app covering keys, certificates, CSRs, CRLs, templates, backups, audit, settings, and overview
 
 ---
 
@@ -31,20 +36,20 @@ go install github.com/tassok-wasi/pkit@latest
 pkit init
 ```
 
-This creates the database (`~/.pkit/pkit.db`), asks for a vault password, and generates a random data encryption key (DEK). The DEK is wrapped with a key derived from your password using Argon2id and stored in the `settings` table. The password itself is never stored. Commands prompt for the password to unwrap the DEK; set `PKIT_PASSWORD` to supply it non-interactively.
+This creates the database (`~/.pkit/pkit.db`), asks for a keystore password, and generates a random data encryption key (DEK). The DEK is wrapped with a key derived from your password using Argon2id and stored in the `settings` table. The password itself is never stored. Commands prompt for the password to unwrap the DEK; set `PKIT_PASSWORD` to supply it non-interactively.
 
 ### Interactive Session and Headless Usage
 
-Run `pkit` with no arguments (or `pkit shell`) to unlock the vault once and enter an interactive session. Type `help` to list commands, `help <command>` for details, `unlock`/`lock` to manage the active vault key, and `exit` or `quit` to leave.
+Run `pkit` with no arguments (or `pkit shell`) to unlock the keystore once and enter an interactive session. Type `help` to list commands, `help <command>` for details, `unlock`/`lock` to manage the active keystore key, and `exit` or `quit` to leave.
 
 For scripts and headless use, run one-shot commands with `PKIT_PASSWORD`:
 
 ```bash
 PKIT_PASSWORD=secret pkit key list
-PKIT_PASSWORD=secret pkit vault backup
+PKIT_PASSWORD=secret pkit keystore backup
 ```
 
-Change the vault password non-interactively with `PKIT_PASSWORD` and `PKIT_NEW_PASSWORD`. Additional command groups cover vault backups/restore/integrity (`pkit vault`), settings (`pkit settings`), certificate templates (`pkit template`), and audit events (`pkit audit`).
+Change the keystore password non-interactively with `PKIT_PASSWORD` and `PKIT_NEW_PASSWORD`. Additional command groups cover keystore backups/restore/integrity (`pkit keystore`), settings (`pkit settings`), certificate templates (`pkit template`), and audit events (`pkit audit`).
 
 ### 2. Generate a Key Pair
 
@@ -83,14 +88,39 @@ pkit key export 3f2a9c1b7d4e --path ./mykey --format pem
 # DER format
 pkit key export 3f2a9c1b7d4e --path ./mykey --format der
 
-# Encrypted blob (stored encrypted as in database)
-pkit key export 3f2a9c1b7d4e --path ./mykey --blob
+# Passphrase-encrypted PKCS#8 (standard PBES2, compatible with OpenSSL)
+pkit key export 3f2a9c1b7d4e --path ./mykey --format pem --encrypt --passphrase "secret"
 ```
+
+### Import a Key Pair
+
+```bash
+# Unencrypted PEM: PKCS#8, PKCS#1 (RSA), or SEC1 (EC)
+pkit key import ./ca-key.pem --name "External CA Key"
+pkit key import ./ca-key.pem --name "External CA Key" --type rsa-4096
+
+# Standard passphrase-encrypted PKCS#8 PEM
+pkit key import ./encrypted-key.pem --name "Imported Encrypted Key" --passphrase "secret"
+```
+
+### Export a Passphrase-Encrypted Key
+
+```bash
+pkit key export 3f2a9c1b7d4e --path ./mykey --format pem --encrypt --passphrase "secret"
+pkit key export 3f2a9c1b7d4e --path ./mykey --format der --encrypt --passphrase "secret"
+```
+
+`--encrypt` emits a standard PBES2 (PBKDF2-HMAC-SHA256 + AES-256-CBC)
+`ENCRYPTED PRIVATE KEY` PKCS#8 artifact, decryptable with OpenSSL and other PKI
+tools using the same passphrase. It can also be re-imported into pkit with
+`pkit key import --passphrase ...`. The GUI key export dialog exposes the same
+encryption option, and key import accepts passphrase-encrypted PKCS#8 keys.
 
 ### Delete a Key
 
 ```bash
 pkit key delete 3f2a9c1b7d4e
+pkit key bulk-delete 3f2a9c1b7d4e 5a6b7c8d9e0f
 ```
 
 ---
@@ -232,6 +262,26 @@ pkit cert export chain 1 --path ./chain --format pem --full
 pkit cert export bundle 1 --path ./bundle --format pkcs12 --pass-phrase "secret"
 ```
 
+### Import a Certificate
+
+```bash
+pkit cert import ./ca.crt
+pkit cert import ./leaf.crt --kid 5a6b7c8d9e0f --iss 7c1d2e3f4a5b
+```
+
+### Bulk Operations and Lifecycle Automation
+
+```bash
+pkit cert renew-expiring --within-days 30
+pkit cert bulk-renew 7c1d2e3f4a5b 1a2b3c4d5e6f
+pkit cert bulk-revoke 7c1d2e3f4a5b --reason superseded
+pkit cert bulk-delete 7c1d2e3f4a5b 1a2b3c4d5e6f
+```
+
+### CRL Distribution Points and AIA Extensions
+
+`cert generate ca|ica|leaf` and `csr sign` accept `--cdp` (CRL Distribution Points), `--ocsp` (OCSP responder URL), and `--ca-issuer` (CA Issuer URL). Templates accept the same defaults via `pkit template create|update --cdp ... --ocsp ... --ca-issuer ...`. Only absolute `http(s)` URLs are accepted.
+
 ### Delete a Certificate
 
 ```bash
@@ -303,6 +353,13 @@ pkit csr export 2b3c4d5e6f70 --path ./csr --format pem
 pkit csr export 2b3c4d5e6f70 --path ./csr --format der
 ```
 
+### Reject CSRs (single or bulk)
+
+```bash
+pkit csr reject 2b3c4d5e6f70 --reason "incomplete subject"
+pkit csr bulk-reject 2b3c4d5e6f70 3c4d5e6f7081 --reason "batch cleanup"
+```
+
 ---
 
 ## CRL Management (`pkit crl`)
@@ -360,13 +417,69 @@ pkit crl export 4d5e6f708192 --path ./crl --format pem
 pkit crl export 4d5e6f708192 --path ./crl --format der
 ```
 
+### Import and Refresh CRLs
+
+```bash
+pkit crl import ./issuer.crl --iss 1a2b3c4d5e6f
+pkit crl regenerate-expired
+pkit crl delete 4d5e6f708192
+pkit crl bulk-delete 4d5e6f708192 5e6f708192a3
+```
+
+Imported CRLs are signature-verified against the issuer before storage.
+
 ---
 
-## Global Flags
+## Certificate Templates and Settings
 
-| Flag | Description |
-|------|-------------|
-| `--help` | Show help for any command |
+```bash
+pkit template create --name leaf-web --type LEAF --validity-hours 8760 \
+  --ku digital-signature --eku server-auth \
+  --cdp https://pki.example.test/ca.crl \
+  --ocsp https://ocsp.example.test \
+  --ca-issuer https://pki.example.test/ca.crt
+
+pkit cert generate leaf --cn api.example.test --iss 1a2b3c4d5e6f --template <template-id>
+pkit template bulk-delete <template-id> <template-id>
+
+pkit settings list
+pkit settings set crl.auto_generate_on_revoke true
+pkit settings set certificate.renewal_window_days 30
+pkit settings set security.auto_lock_minutes 15   # 0 disables GUI idle auto-lock
+```
+
+---
+
+## Audit Log
+
+Audit events are hash-chained (`prev_hash`/`event_hash`) so edits, insertions, or deletions are detectable.
+
+```bash
+pkit audit list --event-type CERTIFICATE_ISSUED
+pkit audit verify
+pkit audit export --path ./audit --format json
+pkit audit export --format csv --event-type KEY_CREATED --path ./audit.csv
+pkit audit prune --keep-days 90 --keep-latest 1000
+```
+
+---
+
+## Keystore and Backups
+
+```bash
+pkit keystore info
+pkit keystore backup --path ~/pkit-backups
+pkit keystore backups
+pkit keystore restore ./pkit-backups/pkit-<timestamp>.db
+pkit keystore check
+pkit keystore change-password
+```
+
+---
+
+## Desktop GUI
+
+The Wails desktop app (`task dev` / `task build`) exposes the same service layer through `GUIService`: keys (including import and bulk delete), certificates (issue with templates/CDP/AIA, import, renew-expiring, bulk renew/revoke/delete), CSRs (generate/import/sign/reject/bulk-reject), CRLs (generate/import/refresh expired), templates, backups, audit (filter/export/verify chain/prune), and settings. A background task in the app periodically regenerates expired CRLs while the keystore is unlocked, and an auto-lock worker clears the in-memory DEK after `security.auto_lock_minutes` minutes of GUI inactivity (default 15, `0` disables).
 
 ---
 
@@ -374,9 +487,20 @@ pkit crl export 4d5e6f708192 --path ./crl --format der
 
 `pkit` uses SQLite with the following tables:
 - `keys` - Cryptographic key pairs (private keys stored encrypted)
-- `certificates` - X.509 certificates
-- `csrs` - Certificate Signing Requests
-- `crls` - Certificate Revocation Lists
+- `certificates`, `certificate_sans` - X.509 certificates and their SANs
+- `csrs`, `csr_sans` - Certificate Signing Requests and their SANs
+- `crls`, `crl_entries` - Certificate Revocation Lists and their revoked entries
+- `certificate_templates`, `certificate_template_sans` - Reusable issuance templates
+- `settings` - Typed settings and the wrapped keystore DEK
+- `audit_events` - Hash-chained audit history
+
+---
+
+## Global Flags
+
+| Flag | Description |
+|------|-------------|
+| `--help` | Show help for any command |
 
 ---
 

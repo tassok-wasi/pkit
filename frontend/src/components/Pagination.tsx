@@ -15,7 +15,7 @@ export function Pagination({ total, limit, offset, onOffsetChange }: Props) {
   const to = Math.min(total, offset + limit);
 
   return (
-    <div className="flex items-center justify-between gap-3 border-t border-border px-3 py-2 text-xs text-muted-foreground">
+    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-3 py-2 text-xs text-muted-foreground">
       <span>
         Showing {from}–{to} of {total}
       </span>

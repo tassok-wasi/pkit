@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { AppShell, type PageKey } from "@/components/AppShell";
-import { VaultGate } from "@/components/VaultGate";
+import { ConfirmProvider } from "@/components/ConfirmProvider";
+import { KeystoreGate } from "@/components/KeystoreGate";
 import { Toaster } from "@/components/ui/sonner";
 import { errorMessage, gui } from "@/lib/api";
 import { AuditPage } from "@/pages/AuditPage";
@@ -14,17 +15,18 @@ import { OverviewPage } from "@/pages/OverviewPage";
 import { SettingsPage } from "@/pages/SettingsPage";
 import { TemplatesPage } from "@/pages/TemplatesPage";
 
-function App() {
+function AppContent() {
   const [loading, setLoading] = useState(true);
   const [initialized, setInitialized] = useState(false);
   const [unlocked, setUnlocked] = useState(false);
   const [active, setActive] = useState<PageKey>("overview");
   const [loadError, setLoadError] = useState("");
+  const manualLock = useRef(false);
 
   useEffect(() => {
     void (async () => {
       try {
-        setInitialized(await gui.IsVaultInitialized());
+        setInitialized(await gui.IsKeystoreInitialized());
       } catch (error) {
         setLoadError(errorMessage(error));
       } finally {
@@ -34,8 +36,9 @@ function App() {
   }, []);
 
   const lock = async () => {
+    manualLock.current = true;
     try {
-      await gui.LockVault();
+      await gui.LockKeystore();
     } catch (error) {
       toast.error(errorMessage(error));
     } finally {
@@ -43,9 +46,58 @@ function App() {
     }
   };
 
+  // Report user activity to the backend idle timer (throttled to avoid IPC
+  // chatter on mousemove).
+  useEffect(() => {
+    if (!unlocked) return;
+    let lastSignal = 0;
+    const signal = () => {
+      const now = Date.now();
+      if (now - lastSignal < 5000) return;
+      lastSignal = now;
+      void gui.TouchActivity();
+    };
+    const events = [
+      "pointerdown",
+      "keydown",
+      "wheel",
+      "touchstart",
+      "scroll",
+      "mousemove",
+    ];
+    events.forEach((name) =>
+      window.addEventListener(name, signal, { passive: true }),
+    );
+    signal();
+    return () => {
+      events.forEach((name) => window.removeEventListener(name, signal));
+    };
+  }, [unlocked]);
+
+  // Detect backend auto-lock (or any external lock) and return to KeystoreGate.
+  useEffect(() => {
+    if (!unlocked) return;
+    const id = window.setInterval(() => {
+      void (async () => {
+        try {
+          const isUnlocked = await gui.IsKeystoreUnlocked();
+          if (!isUnlocked) {
+            if (!manualLock.current) {
+              toast.info("Keystore locked automatically after inactivity");
+            }
+            setUnlocked(false);
+          }
+        } catch {
+          // Ignore transient IPC errors while the window is closing.
+        }
+      })();
+    }, 3000);
+    return () => window.clearInterval(id);
+  }, [unlocked]);
+
   if (loading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-background text-xs text-muted-foreground">
+      <div className="flex min-h-dvh items-center justify-center bg-background text-xs text-muted-foreground">
         Loading pkit...
       </div>
     );
@@ -53,7 +105,7 @@ function App() {
 
   if (loadError) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-background p-6">
+      <div className="flex min-h-dvh items-center justify-center bg-background p-6">
         <div className="max-w-md border border-destructive/40 bg-destructive/10 p-4 text-xs text-destructive">
           Failed to initialize application: {loadError}
         </div>
@@ -65,9 +117,10 @@ function App() {
   if (!unlocked) {
     return (
       <>
-        <VaultGate
+        <KeystoreGate
           initialized={initialized}
           onUnlocked={() => {
+            manualLock.current = false;
             setInitialized(true);
             setUnlocked(true);
             setActive("overview");
@@ -97,6 +150,14 @@ function App() {
       </AppShell>
       <Toaster />
     </>
+  );
+}
+
+function App() {
+  return (
+    <ConfirmProvider>
+      <AppContent />
+    </ConfirmProvider>
   );
 }
 

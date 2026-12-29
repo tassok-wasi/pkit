@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { useConfirm } from "@/components/ConfirmProvider";
 import {
   DatabaseBackup,
   RefreshCw,
@@ -26,7 +27,8 @@ type BackupInfo = NonNullable<
 >[number];
 
 export function BackupsPage({ onLock }: { onLock: () => void }) {
-  const [info, setInfo] = useState<Svc.VaultInfo | null>(null);
+  const confirm = useConfirm();
+  const [info, setInfo] = useState<Svc.KeystoreInfo | null>(null);
   const [backups, setBackups] = useState<BackupInfo[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -36,11 +38,11 @@ export function BackupsPage({ onLock }: { onLock: () => void }) {
     setLoading(true);
     setError("");
     try {
-      const [vault, list] = await Promise.all([
-        gui.VaultInfo(),
+      const [keystore, list] = await Promise.all([
+        gui.KeystoreInfo(),
         gui.ListBackups(),
       ]);
-      setInfo(vault);
+      setInfo(keystore);
       setBackups(list ?? []);
     } catch (err) {
       setError(errorMessage(err));
@@ -52,6 +54,12 @@ export function BackupsPage({ onLock }: { onLock: () => void }) {
   useEffect(() => {
     void load();
   }, [load]);
+
+  const lastBackup = backups[0];
+  const totalBackupBytes = backups.reduce(
+    (total, backup) => total + backup.size,
+    0,
+  );
 
   const run = async (action: () => Promise<void>, success: string) => {
     setBusy(true);
@@ -69,10 +77,10 @@ export function BackupsPage({ onLock }: { onLock: () => void }) {
   return (
     <div className="grid gap-4">
       <PageTitle
-        title="Vault & Backups"
+        title="Keystore & Backups"
         description="Create, validate, restore, and manage local SQLite database backups."
         action={
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Button
               variant="outline"
               size="sm"
@@ -118,22 +126,32 @@ export function BackupsPage({ onLock }: { onLock: () => void }) {
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <DatabaseBackup className="size-4" />
-              Vault database
+              Keystore database
             </CardTitle>
           </CardHeader>
-          <CardContent className="grid grid-cols-3 gap-x-6 gap-y-3 text-xs">
+          <CardContent className="grid grid-cols-1 gap-x-6 gap-y-3 text-xs sm:grid-cols-2 lg:grid-cols-3">
             <Info label="Database path" value={info.db_path} mono />
-            <Info label="Schema version" value={String(info.schema_version)} />
-            <Info label="Goose version" value={String(info.goose_version)} />
             <Info label="Size" value={formatBytes(info.size_bytes)} />
             <Info label="Modified" value={formatDate(info.modified_at)} />
-            <Info label="Backups" value={String(info.backup_count)} />
+            <Info label="Backups" value={String(backups.length)} />
+            <Info
+              label="Last backup"
+              value={
+                lastBackup ? formatDate(lastBackup.modified_at) : "No backups yet"
+              }
+            />
+            <Info
+              label="Backup storage"
+              value={
+                backups.length > 0 ? formatBytes(totalBackupBytes) : "—"
+              }
+            />
           </CardContent>
         </Card>
       )}
 
       <Card>
-        <CardHeader className="flex flex-row items-center justify-between">
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
           <CardTitle>Backups ({backups.length})</CardTitle>
           {backups.length > 0 && (
             <Button
@@ -141,9 +159,21 @@ export function BackupsPage({ onLock }: { onLock: () => void }) {
               variant="destructive"
               disabled={busy}
               onClick={() => {
-                if (!window.confirm(`Delete all ${backups.length} backup(s)?`))
-                  return;
-                void run(() => gui.DeleteAllBackups(), "All backups deleted");
+                void (async () => {
+                  if (
+                    !(await confirm({
+                      title: "Delete all backups",
+                      description: `Delete all ${backups.length} backup(s)?`,
+                      confirmLabel: "Delete all",
+                      destructive: true,
+                    }))
+                  )
+                    return;
+                  await run(
+                    () => gui.DeleteAllBackups(),
+                    "All backups deleted",
+                  );
+                })();
               }}
             >
               <Trash2 />
@@ -189,13 +219,15 @@ export function BackupsPage({ onLock }: { onLock: () => void }) {
                           variant="outline"
                           disabled={busy}
                           onClick={() => {
-                            if (
-                              !window.confirm(
-                                `Restore backup "${backup.name}"? The current database is preserved as a safety backup and you will be locked out until you unlock again.`,
-                              )
-                            )
-                              return;
                             void (async () => {
+                              if (
+                                !(await confirm({
+                                  title: "Restore backup",
+                                  description: `Restore backup "${backup.name}"? The current database is preserved as a safety backup and you will be locked out until you unlock again.`,
+                                  confirmLabel: "Restore",
+                                }))
+                              )
+                                return;
                               setBusy(true);
                               try {
                                 const result = await gui.RestoreBackup(
@@ -220,14 +252,21 @@ export function BackupsPage({ onLock }: { onLock: () => void }) {
                           variant="ghost"
                           disabled={busy}
                           onClick={() => {
-                            if (
-                              !window.confirm(`Delete backup "${backup.name}"?`)
-                            )
-                              return;
-                            void run(
-                              () => gui.DeleteBackup(backup.path),
-                              "Backup deleted",
-                            );
+                            void (async () => {
+                              if (
+                                !(await confirm({
+                                  title: "Delete backup",
+                                  description: `Delete backup "${backup.name}"?`,
+                                  confirmLabel: "Delete",
+                                  destructive: true,
+                                }))
+                              )
+                                return;
+                              await run(
+                                () => gui.DeleteBackup(backup.path),
+                                "Backup deleted",
+                              );
+                            })();
                           }}
                         >
                           <Trash2 />

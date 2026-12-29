@@ -8,7 +8,7 @@
 - Entrypoint: `cmd/pkit/main.go`
 - Layers: `internal/cli` -> `internal/service` -> `internal/store`; `internal/crypto` and `internal/pki` hold domain logic.
 - SQLite driver in use is `modernc.org/sqlite` (`sql.Open("sqlite", ...)`). `mattn/go-sqlite3` is still blank-imported in `internal/cli/init.go` but nothing opens the `sqlite3` driver; do not mix drivers.
-- Vault unlock requires the user's password (or `PKIT_PASSWORD`); the wrapped DEK lives in `settings` under `crypto.wrapped_dek`. Tests set an active DEK directly with `crypto.SetActiveDEK`.
+- Keystore unlock requires the user's password (or `PKIT_PASSWORD`); the wrapped DEK lives in `settings` under `crypto.wrapped_dek`. Tests set an active DEK directly with `crypto.SetActiveDEK`.
 - `.rules` requires using the codebase-memory-mcp graph for navigation before reading files.
 - The project is moving from a CLI-only tool to a Wails desktop GUI for local PKI management. The current focus is schema, store, service, and GUI readiness; **do not update or redesign the CLI interface right away**. Keep existing CLI commands compiling and tested, and defer CLI UX changes until the GUI is stable.
 - The system stays fully local/offline: no online PKI provider or remote CA support.

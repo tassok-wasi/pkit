@@ -32,7 +32,7 @@ export function SubjectFields({
           placeholder="e.g. api.internal.example"
         />
       </div>
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div className="grid gap-1.5">
           <Label htmlFor="subject-org">Organization</Label>
           <Input
@@ -84,7 +84,7 @@ export function SubjectFields({
           <div className="text-xs font-medium text-muted-foreground">
             Subject Alternative Names
           </div>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="grid gap-1.5">
               <Label htmlFor="san-dns">
                 DNS names (comma/newline separated)

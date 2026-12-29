@@ -32,12 +32,47 @@ import * as time$0 from "../../../../../time/models.js";
 // @ts-ignore: Unused imports
 import * as $models from "./models.js";
 
+/**
+ * AuditCatalog returns the fixed audit event/entity/source vocabulary.
+ */
+export function AuditCatalog(): $CancellablePromise<$models.AuditCatalog> {
+    return $Call.ByID(1671019399);
+}
+
 export function BackupNow(destPath: string): $CancellablePromise<store$0.BackupInfo> {
     return $Call.ByID(2739752153, destPath);
 }
 
-export function ChangeVaultPassword(oldPassword: string, newPassword: string): $CancellablePromise<void> {
-    return $Call.ByID(2874820990, oldPassword, newPassword);
+export function BulkDeleteCRLs(req: $models.BulkRequest): $CancellablePromise<$models.BulkResult> {
+    return $Call.ByID(1842422762, req);
+}
+
+export function BulkDeleteCertificateTemplates(req: $models.BulkRequest): $CancellablePromise<$models.BulkResult> {
+    return $Call.ByID(1624334608, req);
+}
+
+export function BulkDeleteCertificates(req: $models.BulkRequest): $CancellablePromise<$models.BulkResult> {
+    return $Call.ByID(438914378, req);
+}
+
+export function BulkDeleteKeys(req: $models.BulkRequest): $CancellablePromise<$models.BulkResult> {
+    return $Call.ByID(618395486, req);
+}
+
+export function BulkRejectCSRs(req: $models.BulkRequest): $CancellablePromise<$models.BulkResult> {
+    return $Call.ByID(2238766763, req);
+}
+
+export function BulkRenewCertificates(req: $models.BulkRequest): $CancellablePromise<$models.BulkResult> {
+    return $Call.ByID(982404006, req);
+}
+
+export function BulkRevokeCertificates(req: $models.BulkRequest): $CancellablePromise<$models.BulkResult> {
+    return $Call.ByID(9714315, req);
+}
+
+export function ChangeKeystorePassword(oldPassword: string, newPassword: string): $CancellablePromise<void> {
+    return $Call.ByID(3055502344, oldPassword, newPassword);
 }
 
 export function CheckIntegrity(): $CancellablePromise<void> {
@@ -58,6 +93,10 @@ export function DeleteBackup(backupPath: string): $CancellablePromise<void> {
 
 export function DeleteBackups(backupPaths: string[] | null): $CancellablePromise<void> {
     return $Call.ByID(1289468461, backupPaths);
+}
+
+export function DeleteCRL(id: string): $CancellablePromise<void> {
+    return $Call.ByID(3290337989, id);
 }
 
 export function DeleteCertificate(id: string): $CancellablePromise<void> {
@@ -86,6 +125,14 @@ export function DiffCSRs(id1: string, id2: string): $CancellablePromise<$models.
 
 export function DiffCertificates(id1: string, id2: string): $CancellablePromise<$models.DiffResult> {
     return $Call.ByID(2605787042, id1, id2);
+}
+
+/**
+ * ExportAuditEvents is a privileged export operation and should only be called
+ * after explicit user intent.
+ */
+export function ExportAuditEvents(filter: $models.AuditEventFilter, format: string): $CancellablePromise<export$0.Artifact> {
+    return $Call.ByID(1013513199, filter, format);
 }
 
 export function GenerateCRLDetail(req: $models.GenerateCRLRequest): $CancellablePromise<$models.CRLDetail> {
@@ -132,20 +179,43 @@ export function GetSettingDetail(key: string): $CancellablePromise<$models.Setti
     return $Call.ByID(2779511068, key);
 }
 
+export function ImportCRLDetail(req: $models.ImportCRLRequest): $CancellablePromise<$models.CRLDetail> {
+    return $Call.ByID(1935409226, req);
+}
+
 export function ImportCSRDetail(csrPEM: string): $CancellablePromise<$models.CSRDetail> {
     return $Call.ByID(798230641, csrPEM);
 }
 
-export function InitializeVault(password: string): $CancellablePromise<void> {
-    return $Call.ByID(4061802493, password);
+export function ImportCertificateDetail(req: $models.ImportCertificateRequest): $CancellablePromise<$models.CertificateDetail> {
+    return $Call.ByID(3764225578, req);
 }
 
-export function IsVaultInitialized(): $CancellablePromise<boolean> {
-    return $Call.ByID(3925868115);
+export function ImportKeyDetail(req: $models.ImportKeyRequest): $CancellablePromise<$models.KeyDetail> {
+    return $Call.ByID(3833242770, req);
+}
+
+export function InitializeKeystore(password: string): $CancellablePromise<void> {
+    return $Call.ByID(84994083, password);
+}
+
+export function IsKeystoreInitialized(): $CancellablePromise<boolean> {
+    return $Call.ByID(1531367701);
+}
+
+/**
+ * IsKeystoreUnlocked reports whether the keystore currently has an active DEK.
+ */
+export function IsKeystoreUnlocked(): $CancellablePromise<boolean> {
+    return $Call.ByID(1886438996);
 }
 
 export function IssueCertificateDetail(req: $models.IssueRequest): $CancellablePromise<$models.CertificateDetail> {
     return $Call.ByID(1189693062, req);
+}
+
+export function KeystoreInfo(): $CancellablePromise<$models.KeystoreInfo> {
+    return $Call.ByID(569343005);
 }
 
 export function ListAuditEventDetails(limit: number, offset: number): $CancellablePromise<$models.AuditEventDetail[] | null> {
@@ -188,8 +258,8 @@ export function ListSettingDetails(): $CancellablePromise<$models.SettingDetail[
     return $Call.ByID(554011023);
 }
 
-export function LockVault(): $CancellablePromise<void> {
-    return $Call.ByID(2457287454);
+export function LockKeystore(): $CancellablePromise<void> {
+    return $Call.ByID(2569423378);
 }
 
 export function PruneAuditEvents(req: $models.AuditRetentionRequest): $CancellablePromise<number> {
@@ -224,8 +294,12 @@ export function ReadKey(id: string): $CancellablePromise<[string, string]> {
     return $Call.ByID(1533489852, id);
 }
 
-export function RecordExport(entityType: string, entityID: string, format: string): $CancellablePromise<void> {
+export function RecordExport(entityType: $models.AuditEntityType, entityID: string, format: string): $CancellablePromise<void> {
     return $Call.ByID(642242890, entityType, entityID, format);
+}
+
+export function RegenerateExpiredCRLs(): $CancellablePromise<$models.BulkResult> {
+    return $Call.ByID(213118248);
 }
 
 export function RejectCSR(id: string, reason: string): $CancellablePromise<void> {
@@ -273,6 +347,10 @@ export function RenewCertificate(req: $models.RenewCertificateRequest): $Cancell
     return $Call.ByID(2355076121, req);
 }
 
+export function RenewExpiringCertificates(req: $models.RenewExpiringRequest): $CancellablePromise<$models.BulkResult> {
+    return $Call.ByID(2201469978, req);
+}
+
 export function RestoreBackup(backupPath: string): $CancellablePromise<$models.RestoreResult> {
     return $Call.ByID(2091823267, backupPath);
 }
@@ -288,7 +366,7 @@ export function RotateCertificateDetail(req: $models.RotateRequest): $Cancellabl
 /**
  * SetAuditContext configures audit actor/source attribution for GUI actions.
  */
-export function SetAuditContext(source: string, actor: string): $CancellablePromise<void> {
+export function SetAuditContext(source: $models.AuditSource, actor: string): $CancellablePromise<void> {
     return $Call.ByID(3636193445, source, actor);
 }
 
@@ -304,8 +382,15 @@ export function SignCSRDetail(req: $models.SignCSRRequest): $CancellablePromise<
     return $Call.ByID(1668387073, req);
 }
 
-export function UnlockVault(password: string): $CancellablePromise<void> {
-    return $Call.ByID(203159311, password);
+/**
+ * TouchActivity records recent user interaction for the idle auto-lock timer.
+ */
+export function TouchActivity(): $CancellablePromise<void> {
+    return $Call.ByID(2150690165);
+}
+
+export function UnlockKeystore(password: string): $CancellablePromise<void> {
+    return $Call.ByID(193326429, password);
 }
 
 export function UpdateCertificateTemplateDetail(id: string, req: $models.CertificateTemplateRequest): $CancellablePromise<$models.CertificateTemplateDetail> {
@@ -328,8 +413,8 @@ export function ValidateCertificate(id: string): $CancellablePromise<pki$0.Valid
     return $Call.ByID(2892734218, id);
 }
 
-export function VaultInfo(): $CancellablePromise<$models.VaultInfo> {
-    return $Call.ByID(2054333003);
+export function VerifyAuditChain(): $CancellablePromise<$models.AuditChainResult> {
+    return $Call.ByID(616342872);
 }
 
 export function VerifyCRL(id: string): $CancellablePromise<x509$0.RevocationList | null> {

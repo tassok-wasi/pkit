@@ -22,11 +22,13 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { useConfirm } from "@/components/ConfirmProvider";
 import { ErrorBanner, PageTitle } from "@/components/Page";
 import { errorMessage, Svc, gui } from "@/lib/api";
 import { formatDate } from "@/lib/format";
 
 export function SettingsPage() {
+  const confirm = useConfirm();
   const [items, setItems] = useState<Svc.SettingDetail[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -53,9 +55,9 @@ export function SettingsPage() {
     <div className="grid gap-4">
       <PageTitle
         title="Settings"
-        description="Vault-scoped defaults for CRL validity, renewal, and expiry warnings."
+        description="Keystore-scoped defaults for CRL validity, renewal, expiry warnings, and GUI auto-lock."
         action={
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Button
               variant="outline"
               size="sm"
@@ -81,13 +83,13 @@ export function SettingsPage() {
 
       <Card>
         <CardContent className="p-0">
-          <Table>
+          <Table className="min-w-[760px]">
             <TableHeader>
               <TableRow>
-                <TableHead className="w-56">Key</TableHead>
+                <TableHead className="w-48">Key</TableHead>
                 <TableHead className="w-36">Value</TableHead>
                 <TableHead className="w-16">Type</TableHead>
-                <TableHead className="w-80">Description</TableHead>
+                <TableHead>Description</TableHead>
                 <TableHead className="w-44 whitespace-nowrap">
                   Updated
                 </TableHead>
@@ -123,7 +125,7 @@ export function SettingsPage() {
                     <TableCell className="align-top whitespace-nowrap">
                       {item.type || "string"}
                     </TableCell>
-                    <TableCell className="w-80 max-w-80 align-top text-muted-foreground whitespace-normal wrap-break-word">
+                    <TableCell className="max-w-80 align-top text-muted-foreground whitespace-normal wrap-break-word">
                       {item.description || "—"}
                     </TableCell>
                     <TableCell className="align-top whitespace-nowrap">
@@ -145,13 +147,16 @@ export function SettingsPage() {
                           disabled={item.is_default}
                           title="Reset to default"
                           onClick={() => {
-                            if (
-                              !window.confirm(
-                                `Reset "${item.key}" to its default value?`,
-                              )
-                            )
-                              return;
                             void (async () => {
+                              if (
+                                !(await confirm({
+                                  title: "Reset setting",
+                                  description: `Reset "${item.key}" to its default value?`,
+                                  confirmLabel: "Reset",
+                                  destructive: true,
+                                }))
+                              )
+                                return;
                               try {
                                 await gui.DeleteSetting(item.key);
                                 toast.success("Setting reset");
@@ -282,8 +287,8 @@ function ChangePasswordDialog({
     }
     setBusy(true);
     try {
-      await gui.ChangeVaultPassword(oldPassword, newPassword);
-      toast.success("Vault password changed");
+      await gui.ChangeKeystorePassword(oldPassword, newPassword);
+      toast.success("Keystore password changed");
       onOpenChange(false);
     } catch (error) {
       toast.error(errorMessage(error));
@@ -296,7 +301,7 @@ function ChangePasswordDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Change vault password</DialogTitle>
+          <DialogTitle>Change keystore password</DialogTitle>
           <DialogDescription>
             Re-wraps the data encryption key with a new password-derived key.
             Encrypted data is not re-encrypted.

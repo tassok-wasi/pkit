@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
-import { Plus, RefreshCw, Trash2, KeyRound } from "lucide-react";
+import { useConfirm } from "@/components/ConfirmProvider";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Plus, RefreshCw, Trash2, KeyRound, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -29,6 +31,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { Textarea } from "@/components/ui/textarea";
 import { ExportDialog } from "@/components/ExportDialog";
 import { Pagination } from "@/components/Pagination";
 import { Info, PageTitle } from "@/components/Page";
@@ -39,6 +42,7 @@ const PAGE_SIZE = 25;
 const KEY_STATUSES = ["ACTIVE", "COMPROMISED", "ARCHIVED", "DESTROYED"];
 
 export function KeysPage() {
+  const confirm = useConfirm();
   const [items, setItems] = useState<Svc.KeySummary[]>([]);
   const [total, setTotal] = useState(0);
   const [offset, setOffset] = useState(0);
@@ -46,8 +50,11 @@ export function KeysPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [generateOpen, setGenerateOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [exportId, setExportId] = useState<string | null>(null);
+  const [checked, setChecked] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -64,6 +71,7 @@ export function KeysPage() {
       );
       setItems(page.items ?? []);
       setTotal(page.total ?? 0);
+      setChecked([]);
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -79,9 +87,9 @@ export function KeysPage() {
     <div className="grid gap-4">
       <PageTitle
         title="Keys"
-        description="Key pairs stored in the vault. Private key material is encrypted at rest."
+        description="Key pairs stored in the keystore. Private key material is encrypted at rest."
         action={
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Button
               variant="outline"
               size="sm"
@@ -91,6 +99,14 @@ export function KeysPage() {
               <RefreshCw />
               Refresh
             </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setImportOpen(true)}
+            >
+              <Upload />
+              Import key
+            </Button>
             <Button size="sm" onClick={() => setGenerateOpen(true)}>
               <Plus />
               Generate key
@@ -99,7 +115,7 @@ export function KeysPage() {
         }
       />
 
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <Select
           items={[
             { value: "ALL", label: "All statuses" },
@@ -111,7 +127,7 @@ export function KeysPage() {
             setStatus(value ?? "ALL");
           }}
         >
-          <SelectTrigger className="w-40">
+          <SelectTrigger className="w-full sm:w-40">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -123,6 +139,48 @@ export function KeysPage() {
             ))}
           </SelectContent>
         </Select>
+        {checked.length > 0 && (
+          <div className="flex items-center gap-2 border border-border px-2 py-1 text-xs">
+            <span className="text-muted-foreground">
+              {checked.length} selected
+            </span>
+            <Button
+              size="xs"
+              variant="destructive"
+              disabled={busy}
+              onClick={() => {
+                void (async () => {
+                  if (
+                    !(await confirm({
+                      title: "Delete selected keys",
+                      description: `Delete ${checked.length} selected key pair(s)? This cannot be undone.`,
+                      confirmLabel: "Delete",
+                      destructive: true,
+                    }))
+                  )
+                    return;
+                  setBusy(true);
+                  try {
+                    const result = await gui.BulkDeleteKeys(
+                      request<Svc.BulkRequest>({ ids: checked }),
+                    );
+                    toast.success(
+                      `Deleted ${result.succeeded} key(s), ${result.failed} failed`,
+                    );
+                    await load();
+                  } catch (err) {
+                    toast.error(errorMessage(err));
+                  } finally {
+                    setBusy(false);
+                  }
+                })();
+              }}
+            >
+              <Trash2 />
+              Delete
+            </Button>
+          </div>
+        )}
       </div>
 
       {error && (
@@ -136,6 +194,22 @@ export function KeysPage() {
           <Table>
             <TableHeader>
               <TableRow>
+                <TableHead className="w-8">
+                  <Checkbox
+                    aria-label="Select all keys"
+                    checked={
+                      items.length > 0 &&
+                      items.every((item) => checked.includes(item.id))
+                    }
+                    onCheckedChange={(checked) =>
+                      setChecked(
+                        checked
+                          ? items.map((item) => item.id)
+                          : [],
+                      )
+                    }
+                  />
+                </TableHead>
                 <TableHead>Name</TableHead>
                 <TableHead>Algorithm</TableHead>
                 <TableHead>Status</TableHead>
@@ -148,7 +222,7 @@ export function KeysPage() {
               {items.length === 0 ? (
                 <TableRow>
                   <TableCell
-                    colSpan={6}
+                    colSpan={7}
                     className="py-8 text-center text-muted-foreground"
                   >
                     {loading ? "Loading keys..." : "No keys found."}
@@ -157,6 +231,19 @@ export function KeysPage() {
               ) : (
                 items.map((item) => (
                   <TableRow key={item.id}>
+                    <TableCell>
+                      <Checkbox
+                        aria-label={`Select key ${item.name}`}
+                        checked={checked.includes(item.id)}
+                        onCheckedChange={(checked) =>
+                          setChecked((current) =>
+                            checked
+                              ? [...current, item.id]
+                              : current.filter((id) => id !== item.id),
+                          )
+                        }
+                      />
+                    </TableCell>
                     <TableCell>
                       <div className="font-medium">{item.name}</div>
                       <div className="font-mono text-[10px] text-muted-foreground">
@@ -185,6 +272,16 @@ export function KeysPage() {
                         <Button
                           size="xs"
                           variant="ghost"
+                          disabled={
+                            item.status === "COMPROMISED" ||
+                            item.status === "DESTROYED"
+                          }
+                          title={
+                            item.status === "COMPROMISED" ||
+                            item.status === "DESTROYED"
+                              ? `Keys with status ${item.status} cannot be exported`
+                              : "Export key pair"
+                          }
                           onClick={() => setExportId(item.id)}
                         >
                           Export
@@ -214,6 +311,15 @@ export function KeysPage() {
         }}
       />
 
+      <ImportKeyDialog
+        open={importOpen}
+        onOpenChange={setImportOpen}
+        onImported={() => {
+          setOffset(0);
+          void load();
+        }}
+      />
+
       <KeyDetailDialog
         keyId={selectedId}
         onOpenChange={(open) => !open && setSelectedId(null)}
@@ -226,17 +332,26 @@ export function KeysPage() {
         title="Export key pair"
         description="The private key export is decrypted only after explicit confirmation."
         formats={["pem", "der"]}
-        onExport={async (format) => {
+        showEncryptOption
+        onExport={async (format, options) => {
           if (!exportId) throw new Error("No key selected");
           const [privateArtifact, publicArtifact] = await gui.RenderKey(
             request<Svc.ExportKeyRequest>({
               id: exportId,
               format,
-              blob: false,
+              encrypted: options.encrypt,
+              passphrase: options.encrypt ? options.passphrase : "",
             }),
           );
-          await gui.RecordExport("key", exportId, format);
           return [privateArtifact, publicArtifact];
+        }}
+        onDownload={(artifact) => {
+          if (!exportId) return;
+          void gui.RecordExport(
+            Svc.AuditEntityType.AuditEntityKey,
+            exportId,
+            artifact.format || "pem",
+          );
         }}
       />
     </div>
@@ -285,7 +400,7 @@ function GenerateKeyDialog({
         <DialogHeader>
           <DialogTitle>Generate key pair</DialogTitle>
           <DialogDescription>
-            Creates a new key pair and encrypts it with the vault DEK.
+            Creates a new key pair and encrypts it with the keystore DEK.
           </DialogDescription>
         </DialogHeader>
         <div className="grid gap-3">
@@ -331,6 +446,134 @@ function GenerateKeyDialog({
   );
 }
 
+function ImportKeyDialog({
+  open,
+  onOpenChange,
+  onImported,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onImported: () => void;
+}) {
+  const [name, setName] = useState("");
+  const [keyType, setKeyType] = useState("AUTO");
+  const [pem, setPem] = useState("");
+  const [passphrase, setPassphrase] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (open) {
+      setName("");
+      setKeyType("AUTO");
+      setPem("");
+      setPassphrase("");
+    }
+  }, [open]);
+
+  const submit = async () => {
+    setBusy(true);
+    try {
+      await gui.ImportKeyDetail(
+        request<Svc.ImportKeyRequest>({
+          name: name.trim(),
+          key_type: keyType === "AUTO" ? "" : keyType,
+          private_key_pem: pem,
+          passphrase,
+        }),
+      );
+      toast.success("Key imported");
+      onOpenChange(false);
+      onImported();
+    } catch (error) {
+      toast.error(errorMessage(error));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-2xl">
+        <DialogHeader>
+          <DialogTitle>Import private key</DialogTitle>
+          <DialogDescription>
+            Paste an unencrypted PEM private key (PKCS#8, PKCS#1, or SEC1) or a
+            passphrase-encrypted PKCS#8 key. It is decrypted when needed and
+            stored encrypted with the keystore DEK.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="grid gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="grid gap-1.5">
+              <Label htmlFor="import-key-name">Name *</Label>
+              <Input
+                id="import-key-name"
+                value={name}
+                onChange={(event) => setName(event.target.value)}
+                placeholder="e.g. external-ca-key"
+              />
+            </div>
+            <div className="grid gap-1.5">
+              <Label>Key type</Label>
+              <Select
+                items={[
+                  { value: "AUTO", label: "Auto-detect" },
+                  ...KEY_TYPES,
+                ]}
+                value={keyType}
+                onValueChange={(value) => setKeyType(value ?? "AUTO")}
+              >
+                <SelectTrigger className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="AUTO">Auto-detect</SelectItem>
+                  {KEY_TYPES.map((item) => (
+                    <SelectItem key={item.value} value={item.value}>
+                      {item.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+          <div className="grid gap-1.5">
+            <Label htmlFor="import-key-pem">Private key PEM *</Label>
+            <Textarea
+              id="import-key-pem"
+              rows={10}
+              value={pem}
+              onChange={(event) => setPem(event.target.value)}
+              placeholder="-----BEGIN PRIVATE KEY-----"
+              className="font-mono text-[11px]"
+            />
+          </div>
+          <div className="grid gap-1.5">
+            <Label htmlFor="import-key-passphrase">
+              Passphrase (for ENCRYPTED PRIVATE KEY)
+            </Label>
+            <Input
+              id="import-key-passphrase"
+              type="password"
+              value={passphrase}
+              onChange={(event) => setPassphrase(event.target.value)}
+              placeholder="Leave empty for unencrypted PEM keys"
+            />
+          </div>
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={() => onOpenChange(false)}>
+            Cancel
+          </Button>
+          <Button onClick={submit} disabled={busy || !name.trim() || !pem.trim()}>
+            {busy ? "Importing..." : "Import key"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 function KeyDetailDialog({
   keyId,
   onOpenChange,
@@ -340,6 +583,7 @@ function KeyDetailDialog({
   onOpenChange: (open: boolean) => void;
   onChanged: () => void;
 }) {
+  const confirm = useConfirm();
   const [detail, setDetail] = useState<Svc.KeyDetail | null>(null);
   const [renameTo, setRenameTo] = useState("");
   const [busy, setBusy] = useState(false);
@@ -393,7 +637,7 @@ function KeyDetailDialog({
           <div className="text-xs text-muted-foreground">Loading...</div>
         ) : (
           <div className="grid gap-4">
-            <div className="grid grid-cols-2 gap-x-6 gap-y-2 text-xs">
+            <div className="grid grid-cols-1 gap-x-6 gap-y-2 text-xs sm:grid-cols-2">
               <Info label="ID" value={detail.id} mono />
               <Info label="Algorithm" value={detail.algorithm} />
               <Info label="Key type" value={detail.key_type || "—"} />
@@ -431,7 +675,7 @@ function KeyDetailDialog({
             <div className="grid gap-3 border border-border p-3">
               <div className="grid gap-1.5">
                 <Label htmlFor="key-rename">Rename</Label>
-                <div className="flex gap-2">
+                <div className="flex items-center gap-2">
                   <Input
                     id="key-rename"
                     value={renameTo}
@@ -492,13 +736,16 @@ function KeyDetailDialog({
                   variant="destructive"
                   disabled={busy}
                   onClick={() => {
-                    if (
-                      !window.confirm(
-                        `Delete key "${detail.name}"? This cannot be undone.`,
-                      )
-                    )
-                      return;
                     void (async () => {
+                      if (
+                        !(await confirm({
+                          title: "Delete key",
+                          description: `Delete key "${detail.name}"? This cannot be undone.`,
+                          confirmLabel: "Delete",
+                          destructive: true,
+                        }))
+                      )
+                        return;
                       setBusy(true);
                       try {
                         await gui.DeleteKey(detail.id);

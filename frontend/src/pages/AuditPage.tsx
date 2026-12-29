@@ -1,5 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
-import { RefreshCw, Trash2, Search } from "lucide-react";
+import {
+  Copy,
+  Download,
+  RefreshCw,
+  ShieldCheck,
+  Trash2,
+  Search,
+} from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -14,6 +21,13 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
   Table,
   TableBody,
   TableCell,
@@ -23,7 +37,14 @@ import {
 } from "@/components/ui/table";
 import { Pagination } from "@/components/Pagination";
 import { ErrorBanner, PageTitle } from "@/components/Page";
-import { errorMessage, Svc, gui, request } from "@/lib/api";
+import {
+  copyText,
+  downloadArtifact,
+  errorMessage,
+  Svc,
+  gui,
+  request,
+} from "@/lib/api";
 import { formatDate } from "@/lib/format";
 
 const PAGE_SIZE = 50;
@@ -32,30 +53,83 @@ export function AuditPage() {
   const [items, setItems] = useState<Svc.AuditEventDetail[]>([]);
   const [total, setTotal] = useState(0);
   const [offset, setOffset] = useState(0);
-  const [eventType, setEventType] = useState("");
-  const [entityType, setEntityType] = useState("");
+  const [eventType, setEventType] = useState("ALL");
+  const [entityType, setEntityType] = useState("ALL");
+  const [source, setSource] = useState("ALL");
   const [actor, setActor] = useState("");
+  const [catalog, setCatalog] = useState<Svc.AuditCatalog | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [selected, setSelected] = useState<Svc.AuditEventDetail | null>(null);
   const [pruneOpen, setPruneOpen] = useState(false);
+  const [chain, setChain] = useState<Svc.AuditChainResult | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    void (async () => {
+      try {
+        setCatalog(await gui.AuditCatalog());
+      } catch (err) {
+        toast.error(errorMessage(err));
+      }
+    })();
+  }, []);
+
+  const filter = useCallback(
+    (limit: number, offsetValue: number) =>
+      request<Svc.AuditEventFilter>({
+        event_type: eventType === "ALL" ? "" : eventType,
+        entity_type: entityType === "ALL" ? "" : entityType,
+        actor: actor.trim(),
+        source: source === "ALL" ? "" : source,
+        from: "0001-01-01T00:00:00Z",
+        to: "0001-01-01T00:00:00Z",
+        limit,
+        offset: offsetValue,
+      }),
+    [eventType, entityType, source, actor],
+  );
+
+  const verifyChain = async () => {
+    setBusy(true);
+    try {
+      const result = await gui.VerifyAuditChain();
+      setChain(result);
+      if (result.valid) {
+        toast.success(`Audit chain valid (${result.hashed} event(s))`);
+      } else {
+        toast.error(`Audit chain invalid at ${result.broken_at_id}`);
+      }
+    } catch (err) {
+      toast.error(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const exportAudit = async (format: string) => {
+    setBusy(true);
+    try {
+      const artifact = await gui.ExportAuditEvents(filter(0, 0), format);
+      await gui.RecordExport(
+        Svc.AuditEntityType.AuditEntityAudit,
+        "",
+        format,
+      );
+      downloadArtifact(artifact);
+      toast.success(`Audit events exported as ${format.toUpperCase()}`);
+    } catch (err) {
+      toast.error(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const load = useCallback(async () => {
     setLoading(true);
     setError("");
     try {
-      const page = await gui.QueryAuditEvents(
-        request<Svc.AuditEventFilter>({
-          event_type: eventType.trim().toUpperCase(),
-          entity_type: entityType.trim(),
-          actor: actor.trim(),
-          source: "",
-          from: "0001-01-01T00:00:00Z",
-          to: "0001-01-01T00:00:00Z",
-          limit: PAGE_SIZE,
-          offset,
-        }),
-      );
+      const page = await gui.QueryAuditEvents(filter(PAGE_SIZE, offset));
       setItems(page.items ?? []);
       setTotal(page.total ?? 0);
     } catch (err) {
@@ -63,7 +137,7 @@ export function AuditPage() {
     } finally {
       setLoading(false);
     }
-  }, [offset, eventType, entityType, actor]);
+  }, [offset, filter]);
 
   useEffect(() => {
     const timer = setTimeout(() => void load(), 200);
@@ -76,7 +150,34 @@ export function AuditPage() {
         title="Audit Log"
         description="Every mutation records an audit event. Filter and inspect security-sensitive activity."
         action={
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => void verifyChain()}
+              disabled={busy}
+            >
+              <ShieldCheck />
+              Verify chain
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => void exportAudit("json")}
+              disabled={busy}
+            >
+              <Download />
+              Export JSON
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => void exportAudit("csv")}
+              disabled={busy}
+            >
+              <Download />
+              Export CSV
+            </Button>
             <Button
               variant="outline"
               size="sm"
@@ -98,37 +199,111 @@ export function AuditPage() {
         }
       />
 
+      {chain && (
+        <div
+          className={`border px-3 py-2 text-xs ${
+            chain.valid
+              ? "border-border text-muted-foreground"
+              : "border-destructive/40 bg-destructive/10 text-destructive"
+          }`}
+        >
+          {chain.valid
+            ? `Audit hash chain verified: ${chain.total} event(s).`
+            : `Audit chain invalid at ${chain.broken_at_id || "unknown event"}: ${chain.message}`}
+        </div>
+      )}
+
       <div className="flex flex-wrap items-center gap-2">
-        <div className="relative">
+        <Select
+          items={[
+            { value: "ALL", label: "All event types" },
+            ...(catalog?.event_types ?? []).map((item) => ({
+              value: item,
+              label: item,
+            })),
+          ]}
+          value={eventType}
+          onValueChange={(value) => {
+            setOffset(0);
+            setEventType(value ?? "ALL");
+          }}
+        >
+          <SelectTrigger className="w-full sm:w-64">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="ALL">All event types</SelectItem>
+            {(catalog?.event_types ?? []).map((item) => (
+              <SelectItem key={item} value={item}>
+                {item}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <Select
+          items={[
+            { value: "ALL", label: "All entity types" },
+            ...(catalog?.entity_types ?? []).map((item) => ({
+              value: item,
+              label: item,
+            })),
+          ]}
+          value={entityType}
+          onValueChange={(value) => {
+            setOffset(0);
+            setEntityType(value ?? "ALL");
+          }}
+        >
+          <SelectTrigger className="w-full sm:w-52">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="ALL">All entity types</SelectItem>
+            {(catalog?.entity_types ?? []).map((item) => (
+              <SelectItem key={item} value={item}>
+                {item}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <Select
+          items={[
+            { value: "ALL", label: "All sources" },
+            ...(catalog?.sources ?? []).map((item) => ({
+              value: item,
+              label: item,
+            })),
+          ]}
+          value={source}
+          onValueChange={(value) => {
+            setOffset(0);
+            setSource(value ?? "ALL");
+          }}
+        >
+          <SelectTrigger className="w-full sm:w-36">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="ALL">All sources</SelectItem>
+            {(catalog?.sources ?? []).map((item) => (
+              <SelectItem key={item} value={item}>
+                {item}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <div className="relative w-full sm:w-auto">
           <Search className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground" />
           <Input
-            className="w-56 pl-7"
-            placeholder="Event type (e.g. KEY_GENERATED)"
-            value={eventType}
+            className="w-full pl-7 sm:w-40"
+            placeholder="Actor"
+            value={actor}
             onChange={(event) => {
               setOffset(0);
-              setEventType(event.target.value);
+              setActor(event.target.value);
             }}
           />
         </div>
-        <Input
-          className="w-40"
-          placeholder="Entity type"
-          value={entityType}
-          onChange={(event) => {
-            setOffset(0);
-            setEntityType(event.target.value);
-          }}
-        />
-        <Input
-          className="w-36"
-          placeholder="Actor"
-          value={actor}
-          onChange={(event) => {
-            setOffset(0);
-            setActor(event.target.value);
-          }}
-        />
       </div>
 
       <ErrorBanner message={error} />
@@ -211,7 +386,7 @@ export function AuditPage() {
           </DialogHeader>
           {selected && (
             <div className="grid gap-2 text-xs">
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 <div>
                   <span className="text-muted-foreground">Event ID: </span>
                   <span className="font-mono">{selected.id}</span>
@@ -229,10 +404,54 @@ export function AuditPage() {
                   {selected.source || "—"}
                 </div>
               </div>
-              <pre className="max-h-72 overflow-auto border border-border p-3 font-mono text-[11px]">
-                {selected.details_raw ||
-                  JSON.stringify(selected.details ?? {}, null, 2)}
-              </pre>
+              <div className="grid gap-1 text-[11px]">
+                <div className="break-all">
+                  <span className="text-muted-foreground">Event hash: </span>
+                  <span className="font-mono">
+                    {selected.event_hash || "—"}
+                  </span>
+                </div>
+                <div className="break-all">
+                  <span className="text-muted-foreground">Previous hash: </span>
+                  <span className="font-mono">
+                    {selected.prev_hash || "—"}
+                  </span>
+                </div>
+              </div>
+              {(() => {
+                const detailsText =
+                  selected.details_raw ||
+                  JSON.stringify(selected.details ?? {}, null, 2);
+                return (
+                  <div className="grid gap-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10px] uppercase tracking-wide text-muted-foreground">
+                        Details
+                      </span>
+                      <Button
+                        size="xs"
+                        variant="outline"
+                        onClick={() =>
+                          void (async () => {
+                            try {
+                              await copyText(detailsText);
+                              toast.success("Details copied to clipboard");
+                            } catch (error) {
+                              toast.error(errorMessage(error));
+                            }
+                          })()
+                        }
+                      >
+                        <Copy />
+                        Copy
+                      </Button>
+                    </div>
+                    <pre className="max-h-72 overflow-auto border border-border p-3 font-mono text-[11px]">
+                      {detailsText}
+                    </pre>
+                  </div>
+                );
+              })()}
             </div>
           )}
         </DialogContent>
@@ -293,7 +512,7 @@ function PruneAuditDialog({
             undone.
           </DialogDescription>
         </DialogHeader>
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div className="grid gap-1.5">
             <Label htmlFor="audit-days">Keep days</Label>
             <Input
