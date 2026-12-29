@@ -248,3 +248,118 @@ func TestKeylessExternalCSRFlows(t *testing.T) {
 		t.Fatalf("certificate detail leaked private key material: %s", encoded)
 	}
 }
+
+func TestTemplateSubjectAndSANDefaults(t *testing.T) {
+	svc, ctx := newIsolatedService(t, "template-profile")
+	suffix := fmt.Sprintf("%d", time.Now().UnixNano())
+	root := issueTestRoot(t, svc, ctx, suffix)
+
+	tpl, err := svc.CreateCertificateTemplateDetail(ctx, CertificateTemplateRequest{
+		Name:               "Profile template " + suffix,
+		Description:        "subject and SAN defaults",
+		CertType:           "LEAF",
+		KeyAlgorithm:       "ed25519",
+		KeyUsage:           "digital-signature",
+		ExtendedKeyUsage:   "server-auth",
+		ValidityHours:      24,
+		CommonName:         "tpl-" + suffix + ".example.test",
+		Organization:       "Acme,Platform",
+		OrganizationalUnit: "Engineering",
+		Locality:           "Jakarta",
+		Province:           "DKI",
+		Country:            "ID",
+		SANs: []SAN{
+			{Kind: "DNS", Value: "tpl-" + suffix + ".example.test"},
+			{Kind: "DNS", Value: "*.tpl-" + suffix + ".example.test"},
+			{Kind: "IP", Value: "10.0.0.10"},
+			{Kind: "EMAIL", Value: "ops@example.test"},
+			{Kind: "URI", Value: "spiffe://example.test/service"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("CreateCertificateTemplateDetail: %v", err)
+	}
+	if tpl.CommonName != "tpl-"+suffix+".example.test" || tpl.Organization != "Acme,Platform" || len(tpl.SANs) != 5 {
+		t.Fatalf("unexpected template detail: %+v", tpl)
+	}
+
+	// Issuance with an empty subject and SANs inherits all template profile defaults.
+	cert, err := svc.IssueCertificateDetail(ctx, IssueRequest{
+		IssuerID:   root.ID,
+		TemplateID: tpl.ID,
+	})
+	if err != nil {
+		t.Fatalf("IssueCertificateDetail from profile template: %v", err)
+	}
+	if cert.CommonName != tpl.CommonName || cert.Organization != "Acme,Platform" ||
+		cert.OrganizationalUnit != "Engineering" || cert.Locality != "Jakarta" ||
+		cert.Province != "DKI" || cert.Country != "ID" {
+		t.Fatalf("template subject defaults not applied: %+v", cert)
+	}
+	sanValues := make(map[string]bool)
+	for _, san := range cert.SANs {
+		sanValues[san.Kind+":"+san.Value] = true
+	}
+	for _, want := range []string{
+		"DNS:tpl-" + suffix + ".example.test",
+		"DNS:*.tpl-" + suffix + ".example.test",
+		"IP:10.0.0.10",
+		"EMAIL:ops@example.test",
+		"URI:spiffe://example.test/service",
+	} {
+		if !sanValues[want] {
+			t.Fatalf("missing template SAN %s in %+v", want, cert.SANs)
+		}
+	}
+
+	// Explicit subject/SAN values override template defaults per field/kind.
+	override, err := svc.IssueCertificateDetail(ctx, IssueRequest{
+		IssuerID:   root.ID,
+		TemplateID: tpl.ID,
+		Subject:    pkix.Name{CommonName: "override-" + suffix + ".example.test"},
+		SANs:       pki.SANs{DNSNames: []string{"override-" + suffix + ".example.test"}},
+	})
+	if err != nil {
+		t.Fatalf("IssueCertificateDetail override: %v", err)
+	}
+	if override.CommonName != "override-"+suffix+".example.test" {
+		t.Fatalf("explicit common name did not override template: %+v", override)
+	}
+	var overrideDNS, overrideEmail int
+	for _, san := range override.SANs {
+		switch san.Kind {
+		case "DNS":
+			overrideDNS++
+		case "EMAIL":
+			overrideEmail++
+		}
+	}
+	if overrideDNS != 1 || overrideEmail != 1 {
+		t.Fatalf("expected explicit DNS and template email, got %+v", override.SANs)
+	}
+
+	// Updating the template replaces SANs instead of appending duplicates.
+	tpl.SANs = []SAN{{Kind: "DNS", Value: "updated-" + suffix + ".example.test"}}
+	updated, err := svc.UpdateCertificateTemplateDetail(ctx, tpl.ID, CertificateTemplateRequest{
+		Name:               tpl.Name,
+		Description:        tpl.Description,
+		CertType:           tpl.CertType,
+		KeyAlgorithm:       tpl.KeyAlgorithm,
+		KeyUsage:           tpl.KeyUsage,
+		ExtendedKeyUsage:   tpl.ExtendedKeyUsage,
+		ValidityHours:      tpl.ValidityHours,
+		CommonName:         tpl.CommonName,
+		Organization:       tpl.Organization,
+		OrganizationalUnit: tpl.OrganizationalUnit,
+		Locality:           tpl.Locality,
+		Province:           tpl.Province,
+		Country:            tpl.Country,
+		SANs:               tpl.SANs,
+	})
+	if err != nil {
+		t.Fatalf("UpdateCertificateTemplateDetail: %v", err)
+	}
+	if len(updated.SANs) != 1 || updated.SANs[0].Value != "updated-"+suffix+".example.test" {
+		t.Fatalf("template SANs were not replaced: %+v", updated.SANs)
+	}
+}

@@ -577,7 +577,13 @@ INSERT INTO certificate_templates (
     extended_key_usage,
     validity_hours,
     path_length,
-    is_ca
+    is_ca,
+    common_name,
+    organization,
+    organizational_unit,
+    locality,
+    province,
+    country
 ) VALUES (
     ?1,
     ?2,
@@ -587,21 +593,33 @@ INSERT INTO certificate_templates (
     ?6,
     ?7,
     ?8,
-    ?9
+    ?9,
+    ?10,
+    ?11,
+    ?12,
+    ?13,
+    ?14,
+    ?15
 )
-RETURNING id, name, description, cert_type, key_algorithm, key_usage, extended_key_usage, validity_hours, path_length, is_ca, created_at, updated_at
+RETURNING id, name, description, cert_type, key_algorithm, key_usage, extended_key_usage, validity_hours, path_length, is_ca, created_at, updated_at, common_name, organization, organizational_unit, locality, province, country
 `
 
 type CreateCertificateTemplateParams struct {
-	Name             string         `json:"name"`
-	Description      sql.NullString `json:"description"`
-	CertType         string         `json:"cert_type"`
-	KeyAlgorithm     string         `json:"key_algorithm"`
-	KeyUsage         sql.NullString `json:"key_usage"`
-	ExtendedKeyUsage sql.NullString `json:"extended_key_usage"`
-	ValidityHours    int64          `json:"validity_hours"`
-	PathLength       sql.NullInt64  `json:"path_length"`
-	IsCa             int64          `json:"is_ca"`
+	Name               string         `json:"name"`
+	Description        sql.NullString `json:"description"`
+	CertType           string         `json:"cert_type"`
+	KeyAlgorithm       string         `json:"key_algorithm"`
+	KeyUsage           sql.NullString `json:"key_usage"`
+	ExtendedKeyUsage   sql.NullString `json:"extended_key_usage"`
+	ValidityHours      int64          `json:"validity_hours"`
+	PathLength         sql.NullInt64  `json:"path_length"`
+	IsCa               int64          `json:"is_ca"`
+	CommonName         sql.NullString `json:"common_name"`
+	Organization       sql.NullString `json:"organization"`
+	OrganizationalUnit sql.NullString `json:"organizational_unit"`
+	Locality           sql.NullString `json:"locality"`
+	Province           sql.NullString `json:"province"`
+	Country            sql.NullString `json:"country"`
 }
 
 func (q *Queries) CreateCertificateTemplate(ctx context.Context, arg CreateCertificateTemplateParams) (CertificateTemplate, error) {
@@ -615,6 +633,12 @@ func (q *Queries) CreateCertificateTemplate(ctx context.Context, arg CreateCerti
 		arg.ValidityHours,
 		arg.PathLength,
 		arg.IsCa,
+		arg.CommonName,
+		arg.Organization,
+		arg.OrganizationalUnit,
+		arg.Locality,
+		arg.Province,
+		arg.Country,
 	)
 	var i CertificateTemplate
 	err := row.Scan(
@@ -630,8 +654,30 @@ func (q *Queries) CreateCertificateTemplate(ctx context.Context, arg CreateCerti
 		&i.IsCa,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.CommonName,
+		&i.Organization,
+		&i.OrganizationalUnit,
+		&i.Locality,
+		&i.Province,
+		&i.Country,
 	)
 	return i, err
+}
+
+const createCertificateTemplateSAN = `-- name: CreateCertificateTemplateSAN :exec
+INSERT INTO certificate_template_sans (template_id, kind, value)
+VALUES (?1, ?2, ?3)
+`
+
+type CreateCertificateTemplateSANParams struct {
+	TemplateID string `json:"template_id"`
+	Kind       string `json:"kind"`
+	Value      string `json:"value"`
+}
+
+func (q *Queries) CreateCertificateTemplateSAN(ctx context.Context, arg CreateCertificateTemplateSANParams) error {
+	_, err := q.db.ExecContext(ctx, createCertificateTemplateSAN, arg.TemplateID, arg.Kind, arg.Value)
+	return err
 }
 
 const createKeyPair = `-- name: CreateKeyPair :one
@@ -793,6 +839,15 @@ DELETE FROM certificate_templates WHERE id = ?1
 
 func (q *Queries) DeleteCertificateTemplateByID(ctx context.Context, id string) error {
 	_, err := q.db.ExecContext(ctx, deleteCertificateTemplateByID, id)
+	return err
+}
+
+const deleteCertificateTemplateSANs = `-- name: DeleteCertificateTemplateSANs :exec
+DELETE FROM certificate_template_sans WHERE template_id = ?1
+`
+
+func (q *Queries) DeleteCertificateTemplateSANs(ctx context.Context, templateID string) error {
+	_, err := q.db.ExecContext(ctx, deleteCertificateTemplateSANs, templateID)
 	return err
 }
 
@@ -965,7 +1020,7 @@ func (q *Queries) GetCertificateSerialNumberByID(ctx context.Context, id string)
 }
 
 const getCertificateTemplateByID = `-- name: GetCertificateTemplateByID :one
-SELECT id, name, description, cert_type, key_algorithm, key_usage, extended_key_usage, validity_hours, path_length, is_ca, created_at, updated_at FROM certificate_templates WHERE id = ?1
+SELECT id, name, description, cert_type, key_algorithm, key_usage, extended_key_usage, validity_hours, path_length, is_ca, created_at, updated_at, common_name, organization, organizational_unit, locality, province, country FROM certificate_templates WHERE id = ?1
 `
 
 func (q *Queries) GetCertificateTemplateByID(ctx context.Context, id string) (CertificateTemplate, error) {
@@ -984,6 +1039,12 @@ func (q *Queries) GetCertificateTemplateByID(ctx context.Context, id string) (Ce
 		&i.IsCa,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.CommonName,
+		&i.Organization,
+		&i.OrganizationalUnit,
+		&i.Locality,
+		&i.Province,
+		&i.Country,
 	)
 	return i, err
 }
@@ -1848,8 +1909,37 @@ func (q *Queries) ListCertificateSANs(ctx context.Context, certificateID string)
 	return items, nil
 }
 
+const listCertificateTemplateSANs = `-- name: ListCertificateTemplateSANs :many
+SELECT template_id, kind, value FROM certificate_template_sans
+WHERE template_id = ?1
+ORDER BY rowid ASC
+`
+
+func (q *Queries) ListCertificateTemplateSANs(ctx context.Context, templateID string) ([]CertificateTemplateSan, error) {
+	rows, err := q.db.QueryContext(ctx, listCertificateTemplateSANs, templateID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CertificateTemplateSan
+	for rows.Next() {
+		var i CertificateTemplateSan
+		if err := rows.Scan(&i.TemplateID, &i.Kind, &i.Value); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listCertificateTemplates = `-- name: ListCertificateTemplates :many
-SELECT id, name, description, cert_type, key_algorithm, key_usage, extended_key_usage, validity_hours, path_length, is_ca, created_at, updated_at FROM certificate_templates ORDER BY rowid ASC
+SELECT id, name, description, cert_type, key_algorithm, key_usage, extended_key_usage, validity_hours, path_length, is_ca, created_at, updated_at, common_name, organization, organizational_unit, locality, province, country FROM certificate_templates ORDER BY rowid ASC
 `
 
 func (q *Queries) ListCertificateTemplates(ctx context.Context) ([]CertificateTemplate, error) {
@@ -1874,6 +1964,12 @@ func (q *Queries) ListCertificateTemplates(ctx context.Context) ([]CertificateTe
 			&i.IsCa,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.CommonName,
+			&i.Organization,
+			&i.OrganizationalUnit,
+			&i.Locality,
+			&i.Province,
+			&i.Country,
 		); err != nil {
 			return nil, err
 		}
@@ -2346,22 +2442,34 @@ SET name = ?1,
     validity_hours = ?7,
     path_length = ?8,
     is_ca = ?9,
+    common_name = ?10,
+    organization = ?11,
+    organizational_unit = ?12,
+    locality = ?13,
+    province = ?14,
+    country = ?15,
     updated_at = CURRENT_TIMESTAMP
-WHERE id = ?10
-RETURNING id, name, description, cert_type, key_algorithm, key_usage, extended_key_usage, validity_hours, path_length, is_ca, created_at, updated_at
+WHERE id = ?16
+RETURNING id, name, description, cert_type, key_algorithm, key_usage, extended_key_usage, validity_hours, path_length, is_ca, created_at, updated_at, common_name, organization, organizational_unit, locality, province, country
 `
 
 type UpdateCertificateTemplateParams struct {
-	Name             string         `json:"name"`
-	Description      sql.NullString `json:"description"`
-	CertType         string         `json:"cert_type"`
-	KeyAlgorithm     string         `json:"key_algorithm"`
-	KeyUsage         sql.NullString `json:"key_usage"`
-	ExtendedKeyUsage sql.NullString `json:"extended_key_usage"`
-	ValidityHours    int64          `json:"validity_hours"`
-	PathLength       sql.NullInt64  `json:"path_length"`
-	IsCa             int64          `json:"is_ca"`
-	ID               string         `json:"id"`
+	Name               string         `json:"name"`
+	Description        sql.NullString `json:"description"`
+	CertType           string         `json:"cert_type"`
+	KeyAlgorithm       string         `json:"key_algorithm"`
+	KeyUsage           sql.NullString `json:"key_usage"`
+	ExtendedKeyUsage   sql.NullString `json:"extended_key_usage"`
+	ValidityHours      int64          `json:"validity_hours"`
+	PathLength         sql.NullInt64  `json:"path_length"`
+	IsCa               int64          `json:"is_ca"`
+	CommonName         sql.NullString `json:"common_name"`
+	Organization       sql.NullString `json:"organization"`
+	OrganizationalUnit sql.NullString `json:"organizational_unit"`
+	Locality           sql.NullString `json:"locality"`
+	Province           sql.NullString `json:"province"`
+	Country            sql.NullString `json:"country"`
+	ID                 string         `json:"id"`
 }
 
 func (q *Queries) UpdateCertificateTemplate(ctx context.Context, arg UpdateCertificateTemplateParams) (CertificateTemplate, error) {
@@ -2375,6 +2483,12 @@ func (q *Queries) UpdateCertificateTemplate(ctx context.Context, arg UpdateCerti
 		arg.ValidityHours,
 		arg.PathLength,
 		arg.IsCa,
+		arg.CommonName,
+		arg.Organization,
+		arg.OrganizationalUnit,
+		arg.Locality,
+		arg.Province,
+		arg.Country,
 		arg.ID,
 	)
 	var i CertificateTemplate
@@ -2391,6 +2505,12 @@ func (q *Queries) UpdateCertificateTemplate(ctx context.Context, arg UpdateCerti
 		&i.IsCa,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.CommonName,
+		&i.Organization,
+		&i.OrganizationalUnit,
+		&i.Locality,
+		&i.Province,
+		&i.Country,
 	)
 	return i, err
 }

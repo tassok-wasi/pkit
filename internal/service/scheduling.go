@@ -25,11 +25,11 @@ import (
 // RenewCertificateRequest describes a certificate renewal. By default a fresh
 // key pair is generated; set KeepKey to reuse the certificate's stored key.
 type RenewCertificateRequest struct {
-	ID       string
-	IssuerID string
-	KeyID    string
-	KeyType  string
-	KeepKey  bool
+	ID       string `json:"id"`
+	IssuerID string `json:"issuer_id"`
+	KeyID    string `json:"key_id"`
+	KeyType  string `json:"key_type"`
+	KeepKey  bool   `json:"keep_key"`
 }
 
 // RenewCertificate rotates a certificate while preserving its subject, SANs,

@@ -63,18 +63,30 @@ type CertificateSan struct {
 }
 
 type CertificateTemplate struct {
-	ID               string         `json:"id"`
-	Name             string         `json:"name"`
-	Description      sql.NullString `json:"description"`
-	CertType         string         `json:"cert_type"`
-	KeyAlgorithm     string         `json:"key_algorithm"`
-	KeyUsage         sql.NullString `json:"key_usage"`
-	ExtendedKeyUsage sql.NullString `json:"extended_key_usage"`
-	ValidityHours    int64          `json:"validity_hours"`
-	PathLength       sql.NullInt64  `json:"path_length"`
-	IsCa             int64          `json:"is_ca"`
-	CreatedAt        time.Time      `json:"created_at"`
-	UpdatedAt        time.Time      `json:"updated_at"`
+	ID                 string         `json:"id"`
+	Name               string         `json:"name"`
+	Description        sql.NullString `json:"description"`
+	CertType           string         `json:"cert_type"`
+	KeyAlgorithm       string         `json:"key_algorithm"`
+	KeyUsage           sql.NullString `json:"key_usage"`
+	ExtendedKeyUsage   sql.NullString `json:"extended_key_usage"`
+	ValidityHours      int64          `json:"validity_hours"`
+	PathLength         sql.NullInt64  `json:"path_length"`
+	IsCa               int64          `json:"is_ca"`
+	CreatedAt          time.Time      `json:"created_at"`
+	UpdatedAt          time.Time      `json:"updated_at"`
+	CommonName         sql.NullString `json:"common_name"`
+	Organization       sql.NullString `json:"organization"`
+	OrganizationalUnit sql.NullString `json:"organizational_unit"`
+	Locality           sql.NullString `json:"locality"`
+	Province           sql.NullString `json:"province"`
+	Country            sql.NullString `json:"country"`
+}
+
+type CertificateTemplateSan struct {
+	TemplateID string `json:"template_id"`
+	Kind       string `json:"kind"`
+	Value      string `json:"value"`
 }
 
 type Crl struct {

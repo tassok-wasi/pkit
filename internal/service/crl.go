@@ -40,19 +40,19 @@ import (
 
 // GenerateCRLRequest describes a CRL to generate for an issuer.
 type GenerateCRLRequest struct {
-	IssuerID string
-	TTL      string
+	IssuerID string `json:"issuer_id"`
+	TTL      string `json:"ttl"`
 }
 
 // ListCRLsRequest filters, sorts, and paginates a CRL listing.
 type ListCRLsRequest struct {
-	Limit         int
-	Offset        int
-	IssuerID      string
-	ExpiresBefore time.Time
-	ExpiresAfter  time.Time
-	SortBy        string
-	SortDir       string
+	Limit         int       `json:"limit"`
+	Offset        int       `json:"offset"`
+	IssuerID      string    `json:"issuer_id"`
+	ExpiresBefore time.Time `json:"expires_before"`
+	ExpiresAfter  time.Time `json:"expires_after"`
+	SortBy        string    `json:"sort_by"`
+	SortDir       string    `json:"sort_dir"`
 }
 
 // GenerateCRL builds and signs a new revocation list for the given issuer.

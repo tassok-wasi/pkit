@@ -23,6 +23,7 @@ import (
 
 	pkgerr "github.com/tassok-wasi/pkit/internal/err"
 	"github.com/tassok-wasi/pkit/internal/logger"
+	store "github.com/tassok-wasi/pkit/internal/store"
 	"github.com/tassok-wasi/pkit/internal/store/sqlc"
 )
 
@@ -109,30 +110,30 @@ func (s *Service) ListAuditEvents(ctx context.Context, limit, offset int) ([]sql
 // AuditEventFilter filters and paginates audit events. Zero-value fields are
 // treated as unset filters.
 type AuditEventFilter struct {
-	EventType  string
-	EntityType string
-	EntityID   string
-	Actor      string
-	Source     string
-	From       time.Time
-	To         time.Time
-	Limit      int
-	Offset     int
+	EventType  string    `json:"event_type"`
+	EntityType string    `json:"entity_type"`
+	EntityID   string    `json:"entity_id"`
+	Actor      string    `json:"actor"`
+	Source     string    `json:"source"`
+	From       time.Time `json:"from"`
+	To         time.Time `json:"to"`
+	Limit      int       `json:"limit"`
+	Offset     int       `json:"offset"`
 }
 
 // AuditEventPage is a paginated GUI-safe audit event result.
 type AuditEventPage struct {
-	Items  []AuditEventDetail
-	Total  int64
-	Limit  int
-	Offset int
+	Items  []AuditEventDetail `json:"items"`
+	Total  int64              `json:"total"`
+	Limit  int                `json:"limit"`
+	Offset int                `json:"offset"`
 }
 
 // AuditRetentionRequest describes explicit audit retention cleanup. Neither
 // limit is applied automatically; callers must invoke PruneAuditEvents.
 type AuditRetentionRequest struct {
-	KeepDays   int
-	KeepLatest int
+	KeepDays   int `json:"keep_days"`
+	KeepLatest int `json:"keep_latest"`
 }
 
 // QueryAuditEvents returns filtered audit events newest-first with total count
@@ -271,15 +272,22 @@ func (s *Service) ListCRLEntries(ctx context.Context, crlID string) ([]sqlc.CrlE
 
 // CertificateTemplateRequest is the editable template definition.
 type CertificateTemplateRequest struct {
-	Name             string
-	Description      string
-	CertType         string
-	KeyAlgorithm     string
-	KeyUsage         string
-	ExtendedKeyUsage string
-	ValidityHours    int64
-	PathLength       *int
-	IsCA             bool
+	Name               string `json:"name"`
+	Description        string `json:"description"`
+	CertType           string `json:"cert_type"`
+	KeyAlgorithm       string `json:"key_algorithm"`
+	KeyUsage           string `json:"key_usage"`
+	ExtendedKeyUsage   string `json:"extended_key_usage"`
+	ValidityHours      int64  `json:"validity_hours"`
+	PathLength         *int   `json:"path_length"`
+	IsCA               bool   `json:"is_ca"`
+	CommonName         string `json:"common_name"`
+	Organization       string `json:"organization"`
+	OrganizationalUnit string `json:"organizational_unit"`
+	Locality           string `json:"locality"`
+	Province           string `json:"province"`
+	Country            string `json:"country"`
+	SANs               []SAN  `json:"sans"`
 }
 
 func (r CertificateTemplateRequest) validate() error {
@@ -297,7 +305,37 @@ func (r CertificateTemplateRequest) validate() error {
 	if r.PathLength != nil && *r.PathLength < 0 {
 		return pkgerr.Validation("path length must not be negative")
 	}
+	for _, san := range r.SANs {
+		kind := strings.ToUpper(strings.TrimSpace(san.Kind))
+		switch kind {
+		case "DNS", "IP", "EMAIL", "URI":
+		default:
+			return pkgerr.Validation("unsupported SAN kind %q", san.Kind)
+		}
+		if strings.TrimSpace(san.Value) == "" {
+			return pkgerr.Validation("SAN value cannot be empty")
+		}
+	}
 	return nil
+}
+
+func normalizeTemplateSANs(sans []SAN) []SAN {
+	seen := make(map[string]bool, len(sans))
+	out := make([]SAN, 0, len(sans))
+	for _, san := range sans {
+		kind := strings.ToUpper(strings.TrimSpace(san.Kind))
+		value := strings.TrimSpace(san.Value)
+		if kind == "" || value == "" {
+			continue
+		}
+		key := kind + "\x00" + value
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		out = append(out, SAN{Kind: kind, Value: value})
+	}
+	return out
 }
 
 func (r CertificateTemplateRequest) params() (name string, description sql.NullString, certType string, keyAlgorithm string, keyUsage, extKeyUsage sql.NullString, validityHours int64, pathLength sql.NullInt64, isCA int64) {
@@ -306,7 +344,7 @@ func (r CertificateTemplateRequest) params() (name string, description sql.NullS
 		keyAlgorithm = "ed25519"
 	}
 	isCA = 0
-	if r.IsCA {
+	if r.CertType == "CA" || r.CertType == "INTERMEDIATE" {
 		isCA = 1
 	}
 	if r.PathLength != nil {
@@ -320,18 +358,49 @@ func (s *Service) CreateCertificateTemplate(ctx context.Context, req Certificate
 		return sqlc.CertificateTemplate{}, err
 	}
 	name, description, certType, keyAlgorithm, keyUsage, extKeyUsage, validityHours, pathLength, isCA := req.params()
-	created, err := createWithIDRetry("certificate_templates", func() (sqlc.CertificateTemplate, error) {
-		return s.q.CreateCertificateTemplate(ctx, sqlc.CreateCertificateTemplateParams{
-			Name:             name,
-			Description:      description,
-			CertType:         certType,
-			KeyAlgorithm:     keyAlgorithm,
-			KeyUsage:         keyUsage,
-			ExtendedKeyUsage: extKeyUsage,
-			ValidityHours:    validityHours,
-			PathLength:       pathLength,
-			IsCa:             isCA,
+	commonName := nullString(strings.TrimSpace(req.CommonName))
+	organization := nullString(strings.TrimSpace(req.Organization))
+	organizationalUnit := nullString(strings.TrimSpace(req.OrganizationalUnit))
+	locality := nullString(strings.TrimSpace(req.Locality))
+	province := nullString(strings.TrimSpace(req.Province))
+	country := nullString(strings.TrimSpace(req.Country))
+	sans := normalizeTemplateSANs(req.SANs)
+
+	var created sqlc.CertificateTemplate
+	err := store.RunInTx(ctx, s.db, func(txQuerier sqlc.Querier) error {
+		var txErr error
+		created, txErr = createWithIDRetry("certificate_templates", func() (sqlc.CertificateTemplate, error) {
+			return txQuerier.CreateCertificateTemplate(ctx, sqlc.CreateCertificateTemplateParams{
+				Name:               name,
+				Description:        description,
+				CertType:           certType,
+				KeyAlgorithm:       keyAlgorithm,
+				KeyUsage:           keyUsage,
+				ExtendedKeyUsage:   extKeyUsage,
+				ValidityHours:      validityHours,
+				PathLength:         pathLength,
+				IsCa:               isCA,
+				CommonName:         commonName,
+				Organization:       organization,
+				OrganizationalUnit: organizationalUnit,
+				Locality:           locality,
+				Province:           province,
+				Country:            country,
+			})
 		})
+		if txErr != nil {
+			return txErr
+		}
+		for _, san := range sans {
+			if txErr := txQuerier.CreateCertificateTemplateSAN(ctx, sqlc.CreateCertificateTemplateSANParams{
+				TemplateID: created.ID,
+				Kind:       san.Kind,
+				Value:      san.Value,
+			}); txErr != nil {
+				return txErr
+			}
+		}
+		return nil
 	})
 	if err != nil {
 		return sqlc.CertificateTemplate{}, dbError("certificate template", err)
@@ -346,17 +415,51 @@ func (s *Service) UpdateCertificateTemplate(ctx context.Context, id string, req 
 		return sqlc.CertificateTemplate{}, err
 	}
 	name, description, certType, keyAlgorithm, keyUsage, extKeyUsage, validityHours, pathLength, isCA := req.params()
-	updated, err := s.q.UpdateCertificateTemplate(ctx, sqlc.UpdateCertificateTemplateParams{
-		Name:             name,
-		Description:      description,
-		CertType:         certType,
-		KeyAlgorithm:     keyAlgorithm,
-		KeyUsage:         keyUsage,
-		ExtendedKeyUsage: extKeyUsage,
-		ValidityHours:    validityHours,
-		PathLength:       pathLength,
-		IsCa:             isCA,
-		ID:               id,
+	commonName := nullString(strings.TrimSpace(req.CommonName))
+	organization := nullString(strings.TrimSpace(req.Organization))
+	organizationalUnit := nullString(strings.TrimSpace(req.OrganizationalUnit))
+	locality := nullString(strings.TrimSpace(req.Locality))
+	province := nullString(strings.TrimSpace(req.Province))
+	country := nullString(strings.TrimSpace(req.Country))
+	sans := normalizeTemplateSANs(req.SANs)
+
+	var updated sqlc.CertificateTemplate
+	err := store.RunInTx(ctx, s.db, func(txQuerier sqlc.Querier) error {
+		var txErr error
+		updated, txErr = txQuerier.UpdateCertificateTemplate(ctx, sqlc.UpdateCertificateTemplateParams{
+			Name:               name,
+			Description:        description,
+			CertType:           certType,
+			KeyAlgorithm:       keyAlgorithm,
+			KeyUsage:           keyUsage,
+			ExtendedKeyUsage:   extKeyUsage,
+			ValidityHours:      validityHours,
+			PathLength:         pathLength,
+			IsCa:               isCA,
+			CommonName:         commonName,
+			Organization:       organization,
+			OrganizationalUnit: organizationalUnit,
+			Locality:           locality,
+			Province:           province,
+			Country:            country,
+			ID:                 id,
+		})
+		if txErr != nil {
+			return txErr
+		}
+		if txErr := txQuerier.DeleteCertificateTemplateSANs(ctx, id); txErr != nil {
+			return txErr
+		}
+		for _, san := range sans {
+			if txErr := txQuerier.CreateCertificateTemplateSAN(ctx, sqlc.CreateCertificateTemplateSANParams{
+				TemplateID: id,
+				Kind:       san.Kind,
+				Value:      san.Value,
+			}); txErr != nil {
+				return txErr
+			}
+		}
+		return nil
 	})
 	if err != nil {
 		return sqlc.CertificateTemplate{}, dbError("certificate template", err)

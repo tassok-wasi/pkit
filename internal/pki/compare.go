@@ -28,9 +28,9 @@ import (
 
 // FieldDiff represents a single differing field between two PKI objects.
 type FieldDiff struct {
-	Field string
-	Val1  string
-	Val2  string
+	Field string `json:"field"`
+	Val1  string `json:"val1"`
+	Val2  string `json:"val2"`
 }
 
 // ComparePkixName exhaustively compares two pkix.Name structs, reporting each

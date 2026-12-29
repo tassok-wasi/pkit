@@ -28,11 +28,11 @@ import (
 
 // Artifact is a formatted export payload ready to be written by an adapter.
 type Artifact struct {
-	Filename string
-	Content  []byte
-	Mode     os.FileMode
-	Format   string
-	MimeType string
+	Filename string      `json:"filename"`
+	Content  []byte      `json:"content"`
+	Mode     os.FileMode `json:"mode"`
+	Format   string      `json:"format"`
+	MimeType string      `json:"mime_type"`
 }
 
 // WriteFile writes content atomically to path using mode.

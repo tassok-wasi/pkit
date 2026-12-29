@@ -144,7 +144,22 @@ CREATE TABLE IF NOT EXISTS certificate_templates (
     is_ca INTEGER NOT NULL DEFAULT 0 CHECK (is_ca IN (0, 1)),
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    common_name TEXT,
+    organization TEXT,
+    organizational_unit TEXT,
+    locality TEXT,
+    province TEXT,
+    country TEXT,
     CHECK (cert_type IN ('CA', 'INTERMEDIATE', 'LEAF'))
+);
+
+CREATE TABLE IF NOT EXISTS certificate_template_sans (
+    template_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    value TEXT NOT NULL,
+    PRIMARY KEY (template_id, kind, value),
+    FOREIGN KEY (template_id) REFERENCES certificate_templates(id) ON DELETE CASCADE,
+    CHECK (kind IN ('DNS', 'IP', 'EMAIL', 'URI'))
 );
 
 CREATE TABLE IF NOT EXISTS settings (
@@ -178,6 +193,7 @@ CREATE INDEX IF NOT EXISTS idx_certs_renewed_from ON certificates(renewed_from_i
 CREATE INDEX IF NOT EXISTS idx_certs_superseded_by ON certificates(superseded_by_id);
 CREATE INDEX IF NOT EXISTS idx_keys_status ON keys(status);
 CREATE INDEX IF NOT EXISTS idx_certificate_sans_value ON certificate_sans(kind, value);
+CREATE INDEX IF NOT EXISTS idx_certificate_template_sans_value ON certificate_template_sans(kind, value);
 
 -- CSR optimization indexes
 CREATE INDEX IF NOT EXISTS idx_csrs_status ON csrs(status);
@@ -193,4 +209,4 @@ CREATE INDEX IF NOT EXISTS idx_audit_event_type ON audit_events(event_type);
 CREATE INDEX IF NOT EXISTS idx_audit_actor ON audit_events(actor);
 CREATE INDEX IF NOT EXISTS idx_audit_source ON audit_events(source);
 
-PRAGMA user_version = 5;
+PRAGMA user_version = 6;

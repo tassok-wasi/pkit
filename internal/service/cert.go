@@ -39,90 +39,92 @@ import (
 
 // IssueRequest describes a certificate to issue at any tier of the hierarchy.
 type IssueRequest struct {
-	Type         pki.CertType
-	Subject      pkix.Name
-	SANs         pki.SANs
-	TTL          string
-	KeyID        string
-	KeyType      string
-	IssuerID     string
-	KeyUsages    []string
-	ExtKeyUsages []string
-	PathLen      *int
-	TemplateID   string
+	Type         pki.CertType `json:"type"`
+	Subject      pkix.Name    `json:"subject"`
+	SANs         pki.SANs     `json:"sans"`
+	TTL          string       `json:"ttl"`
+	KeyID        string       `json:"key_id"`
+	KeyType      string       `json:"key_type"`
+	IssuerID     string       `json:"issuer_id"`
+	KeyUsages    []string     `json:"key_usages"`
+	ExtKeyUsages []string     `json:"ext_key_usages"`
+	PathLen      *int         `json:"path_len"`
+	TemplateID   string       `json:"template_id"`
 }
 
 // RotateRequest describes a certificate rotation.
 type RotateRequest struct {
-	ID       string
-	IssuerID string
-	KeyID    string
-	KeyType  string
+	ID       string `json:"id"`
+	IssuerID string `json:"issuer_id"`
+	KeyID    string `json:"key_id"`
+	KeyType  string `json:"key_type"`
 }
 
 // ListCertificatesRequest filters, sorts, and paginates a certificate listing.
 type ListCertificatesRequest struct {
-	Limit         int
-	Offset        int
-	Status        string
-	Type          string
-	Search        string
-	IssuerID      string
-	Algorithm     string
-	ExpiresBefore time.Time
-	ExpiresAfter  time.Time
-	SortBy        string
-	SortDir       string
+	Limit         int       `json:"limit"`
+	Offset        int       `json:"offset"`
+	Status        string    `json:"status"`
+	Type          string    `json:"type"`
+	Search        string    `json:"search"`
+	IssuerID      string    `json:"issuer_id"`
+	Algorithm     string    `json:"algorithm"`
+	ExpiresBefore time.Time `json:"expires_before"`
+	ExpiresAfter  time.Time `json:"expires_after"`
+	SortBy        string    `json:"sort_by"`
+	SortDir       string    `json:"sort_dir"`
 }
 
 // CertificateSummary is a normalized row for listing certificates.
 type CertificateSummary struct {
-	ID           string
-	SerialNumber string
-	CommonName   string
-	Type         string
-	Status       string
-	NotAfter     time.Time
-	IsRevoked    bool
-	IsKeyless    bool
-	Skid         string
-	Akid         string
-	IssuerID     string
-	KeyID        string
-	KeyAlgorithm string
-	CreatedAt    time.Time
+	ID           string    `json:"id"`
+	SerialNumber string    `json:"serial_number"`
+	CommonName   string    `json:"common_name"`
+	Type         string    `json:"type"`
+	Status       string    `json:"status"`
+	NotAfter     time.Time `json:"not_after"`
+	IsRevoked    bool      `json:"is_revoked"`
+	IsKeyless    bool      `json:"is_keyless"`
+	Skid         string    `json:"skid"`
+	Akid         string    `json:"akid"`
+	IssuerID     string    `json:"issuer_id"`
+	KeyID        string    `json:"key_id"`
+	KeyAlgorithm string    `json:"key_algorithm"`
+	CreatedAt    time.Time `json:"created_at"`
 }
 
 // DiffResult carries the two compared names and their structural differences.
 type DiffResult struct {
-	Name1 string
-	Name2 string
-	Diffs []pki.FieldDiff
+	Name1 string          `json:"name1"`
+	Name2 string          `json:"name2"`
+	Diffs []pki.FieldDiff `json:"diffs"`
 }
 
 // ExportRequest describes a single-artifact export to render.
 type ExportRequest struct {
-	ID     string
-	Format string
+	ID     string `json:"id"`
+	Format string `json:"format"`
 	// TrustOnly exports only the CA trust chain, excluding the leaf certificate.
-	TrustOnly bool
+	TrustOnly bool `json:"trust_only"`
 }
 
 // ExportBundleRequest describes a certificate + key bundle export to render.
 type ExportBundleRequest struct {
-	ID         string
-	Format     string
-	PassPhrase string
+	ID         string `json:"id"`
+	Format     string `json:"format"`
+	PassPhrase string `json:"pass_phrase"`
 }
 
 // IssueCertificate issues a Root CA, Intermediate CA, or Leaf certificate and
 // persists it.
 func (s *Service) IssueCertificate(ctx context.Context, req IssueRequest) (created sqlc.Certificate, retErr error) {
-	tpl, err := s.loadTemplate(ctx, req.TemplateID)
+	tpl, tplSANs, err := s.loadTemplate(ctx, req.TemplateID)
 	if err != nil {
 		return sqlc.Certificate{}, err
 	}
-	applyIssueTemplate(&req, tpl)
+	if err := applyIssueTemplate(&req, tpl, tplSANs); err != nil {
+		return sqlc.Certificate{}, err
+	}
 	templateID := ""
 	if tpl != nil {
 		templateID = tpl.ID

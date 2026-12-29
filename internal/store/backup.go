@@ -40,10 +40,10 @@ var (
 
 // BackupInfo describes a backup file on disk.
 type BackupInfo struct {
-	Name       string
-	Path       string
-	Size       int64
-	ModifiedAt time.Time
+	Name       string    `json:"name"`
+	Path       string    `json:"path"`
+	Size       int64     `json:"size"`
+	ModifiedAt time.Time `json:"modified_at"`
 }
 
 // SchemaState describes the database schema and location.

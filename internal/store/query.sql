@@ -458,7 +458,13 @@ INSERT INTO certificate_templates (
     extended_key_usage,
     validity_hours,
     path_length,
-    is_ca
+    is_ca,
+    common_name,
+    organization,
+    organizational_unit,
+    locality,
+    province,
+    country
 ) VALUES (
     sqlc.arg('name'),
     sqlc.arg('description'),
@@ -468,7 +474,13 @@ INSERT INTO certificate_templates (
     sqlc.arg('extended_key_usage'),
     sqlc.arg('validity_hours'),
     sqlc.arg('path_length'),
-    sqlc.arg('is_ca')
+    sqlc.arg('is_ca'),
+    sqlc.arg('common_name'),
+    sqlc.arg('organization'),
+    sqlc.arg('organizational_unit'),
+    sqlc.arg('locality'),
+    sqlc.arg('province'),
+    sqlc.arg('country')
 )
 RETURNING *;
 
@@ -483,6 +495,12 @@ SET name = sqlc.arg('name'),
     validity_hours = sqlc.arg('validity_hours'),
     path_length = sqlc.arg('path_length'),
     is_ca = sqlc.arg('is_ca'),
+    common_name = sqlc.arg('common_name'),
+    organization = sqlc.arg('organization'),
+    organizational_unit = sqlc.arg('organizational_unit'),
+    locality = sqlc.arg('locality'),
+    province = sqlc.arg('province'),
+    country = sqlc.arg('country'),
     updated_at = CURRENT_TIMESTAMP
 WHERE id = sqlc.arg('id')
 RETURNING *;
@@ -495,6 +513,18 @@ SELECT * FROM certificate_templates ORDER BY rowid ASC;
 
 -- name: DeleteCertificateTemplateByID :exec
 DELETE FROM certificate_templates WHERE id = sqlc.arg('id');
+
+-- name: CreateCertificateTemplateSAN :exec
+INSERT INTO certificate_template_sans (template_id, kind, value)
+VALUES (sqlc.arg('template_id'), sqlc.arg('kind'), sqlc.arg('value'));
+
+-- name: DeleteCertificateTemplateSANs :exec
+DELETE FROM certificate_template_sans WHERE template_id = sqlc.arg('template_id');
+
+-- name: ListCertificateTemplateSANs :many
+SELECT * FROM certificate_template_sans
+WHERE template_id = sqlc.arg('template_id')
+ORDER BY rowid ASC;
 
 -- name: UpsertSetting :one
 INSERT INTO settings (key, value)

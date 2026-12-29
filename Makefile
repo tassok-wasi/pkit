@@ -1,84 +1,127 @@
-BINARY_NAME=pkit
-BUILD_DIR=bin
-CMD_PKG=./cmd/pkit
-VERSION?=1.0.0
-COMMIT=$(shell git rev-parse --short HEAD 2>/dev/null || echo "unknown")
-BUILD_TIME=$(shell date -u +%Y-%m-%dT%H:%M:%SZ)
+# CLI build and development targets for pkit.
+# The Wails desktop GUI is built separately via Taskfile.yml (wails3/task).
 
-# LDFLAGS injects variables into the binary at build time
-LDFLAGS=-X main.Version=${VERSION} -X main.Commit=${COMMIT} -X main.BuildTime=${BUILD_TIME}
+BINARY_NAME := pkit
+BUILD_DIR := bin
+CMD_PKG := ./cmd/pkit
+GO ?= go
+GO_PACKAGES := ./cmd/... ./internal/... ./testutil/...
+GO_DIRS := ./cmd ./internal ./testutil
 
 .DEFAULT_GOAL := help
 
-## tidy: cleans up and downloads go modules
+## help: Show this help menu
+.PHONY: help
+help:
+	@echo "pkit CLI — make targets"
+	@echo ""
+	@echo "Usage: make [target] [VAR=value]"
+	@echo ""
+	@echo "Targets:"
+	@awk -F': ' '/^## [a-zA-Z0-9_\/-]+: / { name = $$1; sub(/^## /, "", name); printf "  \033[36m%-14s\033[0m %s\n", name, $$2 }' $(MAKEFILE_LIST)
+	@echo ""
+	@echo "Examples:"
+	@echo "  make build                  # build CLI binary at $(BUILD_DIR)/$(BINARY_NAME)"
+	@echo "  make test                   # run all tests with race detector"
+	@echo "  make run ARGS=\"init\"        # build and run the CLI"
+	@echo "  make build/cross            # cross-compile CLI binaries"
+	@echo ""
+	@echo "GUI: use \`task dev\` / \`task build\` (Taskfile.yml, Wails 3)."
+
+## build: Build the CLI binary for the current platform
+.PHONY: build
+build: tidy fmt
+	@echo "Building CLI binary..."
+	@mkdir -p $(BUILD_DIR)
+	$(GO) build -trimpath -ldflags="-s -w" -o $(BUILD_DIR)/$(BINARY_NAME) $(CMD_PKG)
+	@echo "Build complete: $(BUILD_DIR)/$(BINARY_NAME)"
+
+## build/cross: Cross-compile CLI binaries for Linux, macOS, Windows, and FreeBSD
+.PHONY: build/cross
+build/cross: tidy fmt
+	@echo "Cross-compiling CLI binaries..."
+	@mkdir -p $(BUILD_DIR)
+	GOOS=linux GOARCH=amd64 $(GO) build -trimpath -ldflags="-s -w" -o $(BUILD_DIR)/$(BINARY_NAME)-linux-amd64 $(CMD_PKG)
+	GOOS=linux GOARCH=arm64 $(GO) build -trimpath -ldflags="-s -w" -o $(BUILD_DIR)/$(BINARY_NAME)-linux-arm64 $(CMD_PKG)
+	GOOS=darwin GOARCH=amd64 $(GO) build -trimpath -ldflags="-s -w" -o $(BUILD_DIR)/$(BINARY_NAME)-darwin-amd64 $(CMD_PKG)
+	GOOS=darwin GOARCH=arm64 $(GO) build -trimpath -ldflags="-s -w" -o $(BUILD_DIR)/$(BINARY_NAME)-darwin-arm64 $(CMD_PKG)
+	GOOS=windows GOARCH=amd64 $(GO) build -trimpath -ldflags="-s -w" -o $(BUILD_DIR)/$(BINARY_NAME)-windows-amd64.exe $(CMD_PKG)
+	GOOS=freebsd GOARCH=amd64 $(GO) build -trimpath -ldflags="-s -w" -o $(BUILD_DIR)/$(BINARY_NAME)-freebsd-amd64 $(CMD_PKG)
+	@echo "Cross-compilation complete in $(BUILD_DIR)/"
+
+## install: Install the CLI binary into GOBIN (or GOPATH/bin)
+.PHONY: install
+install:
+	@echo "Installing CLI binary..."
+	$(GO) install $(CMD_PKG)
+
+## run: Build and run the CLI binary (pass arguments via ARGS)
+.PHONY: run
+run: build
+	@$(BUILD_DIR)/$(BINARY_NAME) $(ARGS)
+
+## tidy: Clean up and download Go module dependencies
 .PHONY: tidy
 tidy:
-	@echo "Tidying go modules..."
-	@go mod tidy
+	@echo "Tidying Go modules..."
+	$(GO) mod tidy
 
-
-## fmt: Automatically formats go source files
+## fmt: Format Go source files
 .PHONY: fmt
 fmt:
-	@echo "Formatting code..."
-	@go fmt ./...
+	@echo "Formatting Go source files..."
+	$(GO) fmt $(GO_PACKAGES)
 
+## fmt/check: Fail if any Go file is not gofmt-formatted
+.PHONY: fmt/check
+fmt/check:
+	@unformatted=$$(gofmt -l $(GO_DIRS)); \
+	if [ -n "$$unformatted" ]; then \
+		echo "Unformatted Go files:"; echo "$$unformatted"; exit 1; \
+	fi
+	@echo "Go formatting is clean."
 
-## lint: lint runs golangci-lint analysis
+## vet: Run go vet on CLI and internal packages
+.PHONY: vet
+vet:
+	@echo "Running go vet..."
+	$(GO) vet $(GO_PACKAGES)
+
+## lint: Run golangci-lint
 .PHONY: lint
 lint:
 	@echo "Running linter..."
-	@golangci-lint run ./...
+	golangci-lint run $(GO_PACKAGES)
 
-
-## test: Runs all unit tests
+## test: Run all unit tests with the race detector
 .PHONY: test
 test:
 	@echo "Running tests..."
-	@go test -v -race ./...
+	$(GO) test -v -race ./...
 
+## test/short: Run all unit tests without the race detector
+.PHONY: test/short
+test/short:
+	@echo "Running tests..."
+	$(GO) test ./...
 
-## test/cover: Runs tests and outputs a coverage report in HTML
+## test/cover: Run tests and generate an HTML coverage report
 .PHONY: test/cover
 test/cover:
 	@echo "Running tests with coverage..."
-	@go test -coverprofile=coverage.out ./...
-	@go tool cover -html=coverage.out
+	$(GO) test -coverprofile=coverage.out ./...
+	$(GO) tool cover -html=coverage.out
 
+## sqlc: Regenerate sqlc code from internal/store/schema.sql and query.sql
+.PHONY: sqlc
+sqlc:
+	@echo "Generating sqlc code..."
+	cd internal/store && sqlc generate
 
-## build: Compiles the binary for the current system architecture
-.PHONY: build
-build: tidy fmt
-	@echo "Building binary..."
-	@mkdir -p $(BUILD_DIR)
-	@go build -a -ldflags "$(LDFLAGS)" -o $(BUILD_DIR)/$(BINARY_NAME) $(CMD_PKG)
-	@echo "Build complete: $(BUILD_DIR)/$(BINARY_NAME)"
-
-
-## build/cross: Cross-compiles the binary for Linux, Windows, macOS and freebsd
-.PHONY: build/cross
-build/cross: tidy fmt
-	@echo "=> Cross-compiling for multiple platforms..."
-	@mkdir -p $(BUILD_DIR)
-	GOOS=linux GOARCH=amd64 go build -a -ldflags "$(LDFLAGS)" -o $(BUILD_DIR)/$(BINARY_NAME)-linux-amd64 $(CMD_PKG)
-	GOOS=linux GOARCH=arm go build -a -ldflags "$(LDFLAGS)" -o $(BUILD_DIR)/$(BINARY_NAME)-linux-arm $(CMD_PKG)
-	GOOS=windows GOARCH=amd64 go build -a -ldflags "$(LDFLAGS)" -o $(BUILD_DIR)/$(BINARY_NAME)-windows-amd64.exe $(CMD_PKG)
-	GOOS=darwin GOARCH=amd64 go build -a -ldflags "$(LDFLAGS)" -o $(BUILD_DIR)/$(BINARY_NAME)-darwin-amd64 $(CMD_PKG)
-
-
-## clean: Removes the build directory and test artifacts
+## clean: Remove build outputs, coverage files, and Go build cache entries
 .PHONY: clean
 clean:
-	@echo "=> Cleaning build directory..."
+	@echo "Cleaning build artifacts..."
 	@rm -rf $(BUILD_DIR)
 	@rm -f coverage.out
-	@go clean
-
-
-## help: Shows this help menu with target descriptions
-.PHONY: help
-help:
-	@echo "Usage: make [target]"
-	@echo ""
-	@echo "Targets:"
-	@grep -F -h "##" $(MAKEFILE_LIST) | grep -F -v fgrep | sed -e 's/\\$$//' | sed -e 's/## //' | awk -F: '{printf "  \033[36m%-15s\033[0m %s\n", $$1, $$2}'
+	@$(GO) clean

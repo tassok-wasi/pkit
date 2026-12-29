@@ -29,20 +29,20 @@ import (
 
 // VaultInfo describes the open vault database and encryption state.
 type VaultInfo struct {
-	DBPath           string
-	SchemaVersion    int
-	GooseVersion     int64
-	VaultInitialized bool
-	BackupCount      int
-	SizeBytes        int64
-	ModifiedAt       time.Time
+	DBPath           string    `json:"db_path"`
+	SchemaVersion    int       `json:"schema_version"`
+	GooseVersion     int64     `json:"goose_version"`
+	VaultInitialized bool      `json:"vault_initialized"`
+	BackupCount      int       `json:"backup_count"`
+	SizeBytes        int64     `json:"size_bytes"`
+	ModifiedAt       time.Time `json:"modified_at"`
 }
 
 // RestoreResult reports which backup was restored and where the previous
 // database was preserved.
 type RestoreResult struct {
-	RestoredFrom string
-	SafetyBackup string
+	RestoredFrom string `json:"restored_from"`
+	SafetyBackup string `json:"safety_backup"`
 }
 
 func (s *Service) vaultDBPath() (string, error) {

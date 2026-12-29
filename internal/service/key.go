@@ -67,38 +67,38 @@ func ensureKeyUsable(rec sqlc.Key, action string) error {
 
 // GenerateKeyRequest describes a key pair to generate.
 type GenerateKeyRequest struct {
-	KeyType string
-	Name    string
+	KeyType string `json:"key_type"`
+	Name    string `json:"name"`
 }
 
 // ListKeysRequest filters, sorts, and paginates a key listing.
 type ListKeysRequest struct {
-	Limit   int
-	Offset  int
-	Status  string
-	SortBy  string
-	SortDir string
+	Limit   int    `json:"limit"`
+	Offset  int    `json:"offset"`
+	Status  string `json:"status"`
+	SortBy  string `json:"sort_by"`
+	SortDir string `json:"sort_dir"`
 }
 
 // KeySummary is a normalized row for listing key pairs.
 type KeySummary struct {
-	ID                   string
-	Name                 string
-	Algorithm            string
-	KeyType              string
-	KeySize              *int
-	Curve                string
-	PublicKeyFingerprint string
-	Status               string
-	StatusChangedAt      *time.Time
-	CreatedAt            time.Time
+	ID                   string     `json:"id"`
+	Name                 string     `json:"name"`
+	Algorithm            string     `json:"algorithm"`
+	KeyType              string     `json:"key_type"`
+	KeySize              *int       `json:"key_size"`
+	Curve                string     `json:"curve"`
+	PublicKeyFingerprint string     `json:"public_key_fingerprint"`
+	Status               string     `json:"status"`
+	StatusChangedAt      *time.Time `json:"status_changed_at"`
+	CreatedAt            time.Time  `json:"created_at"`
 }
 
 // ExportKeyRequest describes a key pair export to render.
 type ExportKeyRequest struct {
-	ID     string
-	Format string
-	Blob   bool
+	ID     string `json:"id"`
+	Format string `json:"format"`
+	Blob   bool   `json:"blob"`
 }
 
 // createWithIDRetry retries inserts when the generated short ID collides.

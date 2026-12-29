@@ -170,18 +170,25 @@ type CRLDetail struct {
 
 // CertificateTemplateDetail is the GUI-safe certificate template representation.
 type CertificateTemplateDetail struct {
-	ID               string    `json:"id"`
-	Name             string    `json:"name"`
-	Description      string    `json:"description"`
-	CertType         string    `json:"cert_type"`
-	KeyAlgorithm     string    `json:"key_algorithm"`
-	KeyUsage         string    `json:"key_usage"`
-	ExtendedKeyUsage string    `json:"extended_key_usage"`
-	ValidityHours    int64     `json:"validity_hours"`
-	PathLength       *int      `json:"path_length,omitempty"`
-	IsCA             bool      `json:"is_ca"`
-	CreatedAt        time.Time `json:"created_at"`
-	UpdatedAt        time.Time `json:"updated_at"`
+	ID                 string    `json:"id"`
+	Name               string    `json:"name"`
+	Description        string    `json:"description"`
+	CertType           string    `json:"cert_type"`
+	KeyAlgorithm       string    `json:"key_algorithm"`
+	KeyUsage           string    `json:"key_usage"`
+	ExtendedKeyUsage   string    `json:"extended_key_usage"`
+	ValidityHours      int64     `json:"validity_hours"`
+	PathLength         *int      `json:"path_length,omitempty"`
+	IsCA               bool      `json:"is_ca"`
+	CommonName         string    `json:"common_name"`
+	Organization       string    `json:"organization"`
+	OrganizationalUnit string    `json:"organizational_unit"`
+	Locality           string    `json:"locality"`
+	Province           string    `json:"province"`
+	Country            string    `json:"country"`
+	SANs               []SAN     `json:"sans"`
+	CreatedAt          time.Time `json:"created_at"`
+	UpdatedAt          time.Time `json:"updated_at"`
 }
 
 // SettingDetail is the GUI-safe setting representation with typed metadata.
@@ -370,21 +377,36 @@ func crlEntryDTOs(rows []sqlc.CrlEntry) []CRLEntryDetail {
 	return out
 }
 
-func certificateTemplateDetailFromRecord(rec sqlc.CertificateTemplate) CertificateTemplateDetail {
-	return CertificateTemplateDetail{
-		ID:               rec.ID,
-		Name:             rec.Name,
-		Description:      rec.Description.String,
-		CertType:         rec.CertType,
-		KeyAlgorithm:     rec.KeyAlgorithm,
-		KeyUsage:         rec.KeyUsage.String,
-		ExtendedKeyUsage: rec.ExtendedKeyUsage.String,
-		ValidityHours:    rec.ValidityHours,
-		PathLength:       intPtrFromNullInt64(rec.PathLength),
-		IsCA:             rec.IsCa == 1,
-		CreatedAt:        rec.CreatedAt,
-		UpdatedAt:        rec.UpdatedAt,
+func (s *Service) certificateTemplateDetailFromRecord(ctx context.Context, rec sqlc.CertificateTemplate) (CertificateTemplateDetail, error) {
+	sans, err := s.q.ListCertificateTemplateSANs(ctx, rec.ID)
+	if err != nil {
+		return CertificateTemplateDetail{}, dbError("certificate template SANs", err)
 	}
+	sanList := make([]SAN, 0, len(sans))
+	for _, san := range sans {
+		sanList = append(sanList, SAN{Kind: san.Kind, Value: san.Value})
+	}
+	return CertificateTemplateDetail{
+		ID:                 rec.ID,
+		Name:               rec.Name,
+		Description:        rec.Description.String,
+		CertType:           rec.CertType,
+		KeyAlgorithm:       rec.KeyAlgorithm,
+		KeyUsage:           rec.KeyUsage.String,
+		ExtendedKeyUsage:   rec.ExtendedKeyUsage.String,
+		ValidityHours:      rec.ValidityHours,
+		PathLength:         intPtrFromNullInt64(rec.PathLength),
+		IsCA:               rec.IsCa == 1,
+		CommonName:         rec.CommonName.String,
+		Organization:       rec.Organization.String,
+		OrganizationalUnit: rec.OrganizationalUnit.String,
+		Locality:           rec.Locality.String,
+		Province:           rec.Province.String,
+		Country:            rec.Country.String,
+		SANs:               sanList,
+		CreatedAt:          rec.CreatedAt,
+		UpdatedAt:          rec.UpdatedAt,
+	}, nil
 }
 
 func settingDetailFromRecord(rec sqlc.Setting) SettingDetail {
@@ -548,7 +570,7 @@ func (s *Service) CreateCertificateTemplateDetail(ctx context.Context, req Certi
 	if err != nil {
 		return CertificateTemplateDetail{}, err
 	}
-	return certificateTemplateDetailFromRecord(created), nil
+	return s.certificateTemplateDetailFromRecord(ctx, created)
 }
 
 // UpdateCertificateTemplateDetail updates a template and returns a GUI-safe DTO.
@@ -557,7 +579,7 @@ func (s *Service) UpdateCertificateTemplateDetail(ctx context.Context, id string
 	if err != nil {
 		return CertificateTemplateDetail{}, err
 	}
-	return certificateTemplateDetailFromRecord(updated), nil
+	return s.certificateTemplateDetailFromRecord(ctx, updated)
 }
 
 // GetCertificateTemplateDetail returns a GUI-safe template detail DTO.
@@ -566,7 +588,7 @@ func (s *Service) GetCertificateTemplateDetail(ctx context.Context, id string) (
 	if err != nil {
 		return CertificateTemplateDetail{}, err
 	}
-	return certificateTemplateDetailFromRecord(tpl), nil
+	return s.certificateTemplateDetailFromRecord(ctx, tpl)
 }
 
 // ListCertificateTemplateDetails returns GUI-safe template detail DTOs.
@@ -577,7 +599,11 @@ func (s *Service) ListCertificateTemplateDetails(ctx context.Context) ([]Certifi
 	}
 	out := make([]CertificateTemplateDetail, 0, len(templates))
 	for _, tpl := range templates {
-		out = append(out, certificateTemplateDetailFromRecord(tpl))
+		detail, err := s.certificateTemplateDetailFromRecord(ctx, tpl)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, detail)
 	}
 	return out, nil
 }

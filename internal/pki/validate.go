@@ -23,8 +23,8 @@ import (
 
 // ValidationResult holds the outcome of a structural/policy sanity check.
 type ValidationResult struct {
-	Issues   []string
-	Warnings []string
+	Issues   []string `json:"issues"`
+	Warnings []string `json:"warnings"`
 }
 
 // ValidateCertificate performs sanity and policy checks on an X.509 certificate.

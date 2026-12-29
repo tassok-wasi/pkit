@@ -39,52 +39,52 @@ import (
 
 // GenerateCSRRequest describes a certificate signing request to generate.
 type GenerateCSRRequest struct {
-	Subject pkix.Name
-	SANs    pki.SANs
-	KeyType string
-	KeyID   string
+	Subject pkix.Name `json:"subject"`
+	SANs    pki.SANs  `json:"sans"`
+	KeyType string    `json:"key_type"`
+	KeyID   string    `json:"key_id"`
 }
 
 // ListCSRsRequest filters, sorts, and paginates a CSR listing.
 type ListCSRsRequest struct {
-	Limit   int
-	Offset  int
-	Status  string
-	Search  string
-	SortBy  string
-	SortDir string
+	Limit   int    `json:"limit"`
+	Offset  int    `json:"offset"`
+	Status  string `json:"status"`
+	Search  string `json:"search"`
+	SortBy  string `json:"sort_by"`
+	SortDir string `json:"sort_dir"`
 }
 
 // CSRSummary is a normalized row for listing CSRs.
 type CSRSummary struct {
-	ID            string
-	CommonName    string
-	KeyID         string
-	KeyAlgorithm  string
-	Status        string
-	IsExternal    bool
-	CertificateID sql.NullString
-	ReviewedAt    sql.NullTime
-	CreatedAt     time.Time
+	ID            string         `json:"id"`
+	CommonName    string         `json:"common_name"`
+	KeyID         string         `json:"key_id"`
+	KeyAlgorithm  string         `json:"key_algorithm"`
+	Status        string         `json:"status"`
+	IsExternal    bool           `json:"is_external"`
+	CertificateID sql.NullString `json:"certificate_id"`
+	ReviewedAt    sql.NullTime   `json:"reviewed_at"`
+	CreatedAt     time.Time      `json:"created_at"`
 }
 
 // SignCSRRequest describes signing a pending CSR into a certificate.
 type SignCSRRequest struct {
-	ID           string
-	Type         string
-	TTL          string
-	KeyUsages    []string
-	ExtKeyUsages []string
-	PathLen      *int
-	IssuerID     string
-	TemplateID   string
+	ID           string   `json:"id"`
+	Type         string   `json:"type"`
+	TTL          string   `json:"ttl"`
+	KeyUsages    []string `json:"key_usages"`
+	ExtKeyUsages []string `json:"ext_key_usages"`
+	PathLen      *int     `json:"path_len"`
+	IssuerID     string   `json:"issuer_id"`
+	TemplateID   string   `json:"template_id"`
 }
 
 // CSRVerifyResult carries the outcome of a CSR integrity check.
 type CSRVerifyResult struct {
-	CSR       *x509.CertificateRequest
-	KeyDetail string
-	Issues    []string
+	CSR       *x509.CertificateRequest `json:"csr"`
+	KeyDetail string                   `json:"key_detail"`
+	Issues    []string                 `json:"issues"`
 }
 
 // GenerateCSR builds a certificate signing request and persists it.
@@ -434,7 +434,7 @@ func (s *Service) DiffCSRs(ctx context.Context, id1, id2 string) (DiffResult, er
 
 // SignCSR issues a certificate from a pending CSR and marks the CSR as signed.
 func (s *Service) SignCSR(ctx context.Context, req SignCSRRequest) (sqlc.Certificate, error) {
-	tpl, err := s.loadTemplate(ctx, req.TemplateID)
+	tpl, _, err := s.loadTemplate(ctx, req.TemplateID)
 	if err != nil {
 		return sqlc.Certificate{}, err
 	}

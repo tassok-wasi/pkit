@@ -16,28 +16,48 @@ package service
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
+	"net"
+	"net/url"
 	"strings"
 
+	pkgerr "github.com/tassok-wasi/pkit/internal/err"
 	"github.com/tassok-wasi/pkit/internal/pki"
 	"github.com/tassok-wasi/pkit/internal/store/sqlc"
 	"github.com/tassok-wasi/pkit/internal/util"
 )
 
-func (s *Service) loadTemplate(ctx context.Context, id string) (*sqlc.CertificateTemplate, error) {
+func (s *Service) loadTemplate(ctx context.Context, id string) (*sqlc.CertificateTemplate, []sqlc.CertificateTemplateSan, error) {
 	if strings.TrimSpace(id) == "" {
-		return nil, nil
+		return nil, nil, nil
 	}
 	tpl, err := s.q.GetCertificateTemplateByID(ctx, id)
 	if err != nil {
-		return nil, dbError("certificate template", err)
+		return nil, nil, dbError("certificate template", err)
 	}
-	return &tpl, nil
+	sans, err := s.q.ListCertificateTemplateSANs(ctx, tpl.ID)
+	if err != nil {
+		return nil, nil, dbError("certificate template SANs", err)
+	}
+	return &tpl, sans, nil
 }
 
-func applyIssueTemplate(req *IssueRequest, tpl *sqlc.CertificateTemplate) {
+func fillSubjectString(dst *string, tpl sql.NullString) {
+	if strings.TrimSpace(*dst) == "" && tpl.Valid {
+		*dst = tpl.String
+	}
+}
+
+func fillSubjectSlice(dst *[]string, tpl sql.NullString) {
+	if len(*dst) == 0 && tpl.Valid && strings.TrimSpace(tpl.String) != "" {
+		*dst = util.SplitCSV(tpl.String)
+	}
+}
+
+func applyIssueTemplate(req *IssueRequest, tpl *sqlc.CertificateTemplate, tplSANs []sqlc.CertificateTemplateSan) error {
 	if tpl == nil {
-		return
+		return nil
 	}
 	if req.Type == "" {
 		req.Type = pki.CertType(tpl.CertType)
@@ -58,6 +78,54 @@ func applyIssueTemplate(req *IssueRequest, tpl *sqlc.CertificateTemplate) {
 		v := int(tpl.PathLength.Int64)
 		req.PathLen = &v
 	}
+
+	fillSubjectString(&req.Subject.CommonName, tpl.CommonName)
+	fillSubjectSlice(&req.Subject.Organization, tpl.Organization)
+	fillSubjectSlice(&req.Subject.OrganizationalUnit, tpl.OrganizationalUnit)
+	fillSubjectSlice(&req.Subject.Locality, tpl.Locality)
+	fillSubjectSlice(&req.Subject.Province, tpl.Province)
+	fillSubjectSlice(&req.Subject.Country, tpl.Country)
+
+	var dnsNames, emails []string
+	var ips []net.IP
+	var uris []*url.URL
+	for _, san := range tplSANs {
+		value := strings.TrimSpace(san.Value)
+		if value == "" {
+			continue
+		}
+		switch san.Kind {
+		case "DNS":
+			dnsNames = append(dnsNames, value)
+		case "EMAIL":
+			emails = append(emails, value)
+		case "IP":
+			ip := net.ParseIP(value)
+			if ip == nil {
+				return pkgerr.Validation("template contains invalid IP SAN %q", value)
+			}
+			ips = append(ips, ip)
+		case "URI":
+			u, err := url.Parse(value)
+			if err != nil || u.Scheme == "" {
+				return pkgerr.Validation("template contains invalid URI SAN %q", value)
+			}
+			uris = append(uris, u)
+		}
+	}
+	if len(req.SANs.DNSNames) == 0 && len(dnsNames) > 0 {
+		req.SANs.DNSNames = dnsNames
+	}
+	if len(req.SANs.EmailAddresses) == 0 && len(emails) > 0 {
+		req.SANs.EmailAddresses = emails
+	}
+	if len(req.SANs.IPAddresses) == 0 && len(ips) > 0 {
+		req.SANs.IPAddresses = ips
+	}
+	if len(req.SANs.URIs) == 0 && len(uris) > 0 {
+		req.SANs.URIs = uris
+	}
+	return nil
 }
 
 func applySignCSRTemplate(req *SignCSRRequest, tpl *sqlc.CertificateTemplate) {

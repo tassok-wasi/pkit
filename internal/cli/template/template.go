@@ -21,6 +21,7 @@ import (
 	"text/tabwriter"
 
 	"github.com/tassok-wasi/pkit/internal/service"
+	"github.com/tassok-wasi/pkit/internal/util"
 )
 
 type TemplateCmd struct {
@@ -32,28 +33,57 @@ type TemplateCmd struct {
 }
 
 type templateFields struct {
-	Name             string `name:"name" required:"" help:"Template name."`
-	Description      string `name:"description" help:"Template description."`
-	CertType         string `name:"type" required:"" enum:"CA,INTERMEDIATE,LEAF" help:"Certificate type."`
-	KeyAlgorithm     string `name:"key-algorithm" help:"Default key algorithm (default: ed25519)."`
-	KeyUsage         string `name:"ku" help:"Default comma-separated key usages."`
-	ExtendedKeyUsage string `name:"eku" help:"Default comma-separated extended key usages."`
-	ValidityHours    int64  `name:"validity-hours" required:"" help:"Default validity in hours."`
-	PathLength       *int   `name:"path-len" help:"Default path length (omit for unconstrained, 0 for leaf-only)."`
-	IsCA             bool   `name:"is-ca" help:"Whether certificates from this template are CA certificates."`
+	Name               string `name:"name" required:"" help:"Template name."`
+	Description        string `name:"description" help:"Template description."`
+	CertType           string `name:"type" required:"" enum:"CA,INTERMEDIATE,LEAF" help:"Certificate type."`
+	KeyAlgorithm       string `name:"key-algorithm" help:"Default key algorithm (default: ed25519)."`
+	KeyUsage           string `name:"ku" help:"Default comma-separated key usages."`
+	ExtendedKeyUsage   string `name:"eku" help:"Default comma-separated extended key usages."`
+	ValidityHours      int64  `name:"validity-hours" required:"" help:"Default validity in hours."`
+	PathLength         *int   `name:"path-len" help:"Default path length (omit for unconstrained, 0 for leaf-only)."`
+	IsCA               bool   `name:"is-ca" help:"Deprecated: derived from --type (kept for compatibility)."`
+	CommonName         string `name:"common-name" help:"Default subject common name."`
+	Organization       string `name:"organization" help:"Default comma-separated organization(s)."`
+	OrganizationalUnit string `name:"organizational-unit" help:"Default comma-separated organizational unit(s)."`
+	Locality           string `name:"locality" help:"Default comma-separated locality name(s)."`
+	Province           string `name:"province" help:"Default comma-separated province name(s)."`
+	Country            string `name:"country" help:"Default comma-separated country code(s)."`
+	DNS                string `name:"dns" help:"Default comma-separated DNS SANs."`
+	Email              string `name:"email" help:"Default comma-separated email SANs."`
+	IP                 string `name:"ip" help:"Default comma-separated IP SANs."`
+	URI                string `name:"uri" help:"Default comma-separated URI SANs."`
+}
+
+func appendTemplateSANs(out []service.SAN, kind, raw string) []service.SAN {
+	for _, value := range util.SplitCSV(raw) {
+		out = append(out, service.SAN{Kind: kind, Value: value})
+	}
+	return out
 }
 
 func (f templateFields) request() service.CertificateTemplateRequest {
+	var sans []service.SAN
+	sans = appendTemplateSANs(sans, "DNS", f.DNS)
+	sans = appendTemplateSANs(sans, "EMAIL", f.Email)
+	sans = appendTemplateSANs(sans, "IP", f.IP)
+	sans = appendTemplateSANs(sans, "URI", f.URI)
 	return service.CertificateTemplateRequest{
-		Name:             f.Name,
-		Description:      f.Description,
-		CertType:         f.CertType,
-		KeyAlgorithm:     f.KeyAlgorithm,
-		KeyUsage:         f.KeyUsage,
-		ExtendedKeyUsage: f.ExtendedKeyUsage,
-		ValidityHours:    f.ValidityHours,
-		PathLength:       f.PathLength,
-		IsCA:             f.IsCA,
+		Name:               f.Name,
+		Description:        f.Description,
+		CertType:           f.CertType,
+		KeyAlgorithm:       f.KeyAlgorithm,
+		KeyUsage:           f.KeyUsage,
+		ExtendedKeyUsage:   f.ExtendedKeyUsage,
+		ValidityHours:      f.ValidityHours,
+		PathLength:         f.PathLength,
+		IsCA:               f.IsCA,
+		CommonName:         f.CommonName,
+		Organization:       f.Organization,
+		OrganizationalUnit: f.OrganizationalUnit,
+		Locality:           f.Locality,
+		Province:           f.Province,
+		Country:            f.Country,
+		SANs:               sans,
 	}
 }
 
@@ -96,9 +126,13 @@ func (c *GetCmd) Run(ctx context.Context, svc *service.Service) error {
 	if item.PathLength != nil {
 		pathLen = fmt.Sprintf("%d", *item.PathLength)
 	}
-	fmt.Printf("ID:               %s\nName:             %s\nDescription:      %s\nType:             %s\nKey algorithm:    %s\nKey usage:        %s\nExtended usage:   %s\nValidity hours:   %d\nPath length:      %s\nIs CA:            %t\n",
+	fmt.Printf("ID:               %s\nName:             %s\nDescription:      %s\nType:             %s\nKey algorithm:    %s\nKey usage:        %s\nExtended usage:   %s\nValidity hours:   %d\nPath length:      %s\nIs CA:            %t\nCommon name:      %s\nOrganization:     %s\nOrg unit:         %s\nLocality:         %s\nProvince:         %s\nCountry:          %s\n",
 		item.ID, item.Name, item.Description, item.CertType, item.KeyAlgorithm,
-		item.KeyUsage, item.ExtendedKeyUsage, item.ValidityHours, pathLen, item.IsCA)
+		item.KeyUsage, item.ExtendedKeyUsage, item.ValidityHours, pathLen, item.IsCA,
+		item.CommonName, item.Organization, item.OrganizationalUnit, item.Locality, item.Province, item.Country)
+	for _, san := range item.SANs {
+		fmt.Printf("SAN:              %s: %s\n", san.Kind, san.Value)
+	}
 	return nil
 }
 

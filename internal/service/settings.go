@@ -46,10 +46,10 @@ const (
 
 // SettingDefinition describes a known typed setting.
 type SettingDefinition struct {
-	Key         string
-	Type        SettingType
-	Default     string
-	Description string
+	Key         string      `json:"key"`
+	Type        SettingType `json:"type"`
+	Default     string      `json:"default"`
+	Description string      `json:"description"`
 }
 
 var settingDefinitions = map[string]SettingDefinition{

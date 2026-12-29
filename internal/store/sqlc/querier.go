@@ -25,12 +25,14 @@ type Querier interface {
 	CreateCertificate(ctx context.Context, arg CreateCertificateParams) (Certificate, error)
 	CreateCertificateSAN(ctx context.Context, arg CreateCertificateSANParams) error
 	CreateCertificateTemplate(ctx context.Context, arg CreateCertificateTemplateParams) (CertificateTemplate, error)
+	CreateCertificateTemplateSAN(ctx context.Context, arg CreateCertificateTemplateSANParams) error
 	CreateKeyPair(ctx context.Context, arg CreateKeyPairParams) (Key, error)
 	CreateKeyPairWithMetadata(ctx context.Context, arg CreateKeyPairWithMetadataParams) (Key, error)
 	DeleteAuditEventsKeepLatest(ctx context.Context, keep int64) (int64, error)
 	DeleteAuditEventsOlderThan(ctx context.Context, cutoff time.Time) (int64, error)
 	DeleteCertificateByID(ctx context.Context, id string) error
 	DeleteCertificateTemplateByID(ctx context.Context, id string) error
+	DeleteCertificateTemplateSANs(ctx context.Context, templateID string) error
 	DeleteKeyByID(ctx context.Context, id string) error
 	DeleteSetting(ctx context.Context, key string) error
 	GetCRLByID(ctx context.Context, id string) (Crl, error)
@@ -58,6 +60,7 @@ type Querier interface {
 	ListCSRSANs(ctx context.Context, csrID string) ([]CsrSan, error)
 	ListCSRs(ctx context.Context, arg ListCSRsParams) ([]ListCSRsRow, error)
 	ListCertificateSANs(ctx context.Context, certificateID string) ([]CertificateSan, error)
+	ListCertificateTemplateSANs(ctx context.Context, templateID string) ([]CertificateTemplateSan, error)
 	ListCertificateTemplates(ctx context.Context) ([]CertificateTemplate, error)
 	ListCertificates(ctx context.Context, arg ListCertificatesParams) ([]ListCertificatesRow, error)
 	ListEveryCRL(ctx context.Context) ([]Crl, error)
