@@ -1,4 +1,8 @@
-*.ts linguist-detectable=true -linguist-vendored -linguist-generated
-*.tsx linguist-detectable=true -linguist-vendored -linguist-generated
-*.yml linguist-detectable=true
-*.yaml linguist-detectable=true
+*.ts linguist-detectable=true linguist-vendored=false linguist-generated=false
+*.tsx linguist-detectable=true linguist-vendored=false linguist-generated=false
+*.yml linguist-detectable=true linguist-vendored=false linguist-generated=false
+*.yaml linguist-detectable=true linguist-vendored=false linguist-generated=false
+
+# Keep generated Wails bindings and build outputs excluded
+frontend/dist/** linguist-generated=true
+frontend/wailsjs/** linguist-vendored=true
