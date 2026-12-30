@@ -2,7 +2,7 @@
 # The Wails desktop GUI is built separately via Taskfile.yml (wails3/task).
 
 BINARY_NAME := pkit
-BUILD_DIR := bin
+BUILD_DIR := bin/cli
 CMD_PKG := ./cmd/pkit
 GO ?= go
 GO_PACKAGES := ./cmd/... ./internal/... ./testutil/...

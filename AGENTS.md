@@ -18,7 +18,7 @@
 ## Commands
 
 ```bash
-make build                 # tidy, fmt, then build bin/pkit
+make build                 # tidy, fmt, then build bin/cli/pkit
 make test                  # go test -v -race ./...
 go test ./...              # faster, no race
 go test ./internal/service -run TestName -v

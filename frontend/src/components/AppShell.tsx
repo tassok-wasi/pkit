@@ -11,11 +11,11 @@ import {
   Moon,
   ScrollText,
   Settings,
-  ShieldCheck,
   Sun,
   LayoutTemplate,
   X,
 } from "lucide-react";
+import { PkitLogo } from "@/components/PkitLogo";
 import { Button } from "@/components/ui/button";
 import { isDark, toggleTheme } from "@/lib/theme";
 
@@ -83,13 +83,11 @@ export function AppShell({ active, onNavigate, onLock, children }: Props) {
         <div className="flex items-center justify-between gap-2.5 border-b border-sidebar-border px-4 py-4">
           <div className="flex items-center gap-2.5">
             <div className="flex size-8 items-center justify-center border border-sidebar-border bg-sidebar-accent">
-              <ShieldCheck className="size-4" />
+              <PkitLogo className="size-5" />
             </div>
             <div className="leading-tight">
               <div className="text-sm font-semibold">pkit</div>
-              <div className="text-[10px] text-muted-foreground">
-                local PKI
-              </div>
+              <div className="text-[10px] text-muted-foreground">local PKI</div>
             </div>
           </div>
           <Button

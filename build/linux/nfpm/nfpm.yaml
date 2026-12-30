@@ -17,7 +17,7 @@ license: "MIT"
 release: "1"
 
 contents:
-  - src: "./bin/pkit"
+  - src: "./bin/ui/pkit"
     dst: "/usr/local/bin/pkit"
 
   - src: "./build/linux/icons/16x16.png"

@@ -23,6 +23,7 @@ tasks:
         vars:
           ARCH: '{{.ARCH}}'
           DEV: '{{.DEV}}'
+          BUILD_TYPE: '{{.BUILD_TYPE}}'
           EXTRA_TAGS: '{{.EXTRA_TAGS}}'
           OBFUSCATED: '{{.OBFUSCATED}}'
           GARBLE_ARGS: '{{.GARBLE_ARGS}}'
@@ -44,6 +45,9 @@ tasks:
           DEV:
             ref: .DEV
       - task: common:generate:icons
+        vars:
+          BUILD_TYPE: '{{.BUILD_TYPE}}'
+          DEV: '{{.DEV}}'
     preconditions:
       - sh: '{{if eq .OBFUSCATED "true"}}command -v garble >/dev/null 2>&1{{else}}true{{end}}'
         msg: "garble is required for obfuscated builds. Install it with: go install mvdan.cc/garble@v0.16.0 (requires Go 1.24+). See https://github.com/burrowers/garble/releases for version/toolchain compatibility."
@@ -72,6 +76,9 @@ tasks:
           OBFUSCATED:
             ref: .OBFUSCATED
       - task: common:generate:icons
+        vars:
+          BUILD_TYPE: '{{.BUILD_TYPE}}'
+          DEV: '{{.DEV}}'
     preconditions:
       - sh: docker info > /dev/null 2>&1
         msg: "Docker is required for CGO cross-compilation. Please install Docker."

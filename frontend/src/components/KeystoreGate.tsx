@@ -9,6 +9,7 @@ import {
   Sun,
 } from "lucide-react";
 import { toast } from "sonner";
+import { PkitLogo } from "@/components/PkitLogo";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -88,7 +89,7 @@ export function KeystoreGate({ initialized, onUnlocked }: Props) {
       <div className="w-full max-w-md">
         <div className="mb-6 flex items-center gap-3">
           <div className="flex size-10 items-center justify-center border border-border bg-card">
-            <ShieldCheck className="size-5" />
+            <PkitLogo className="size-6" />
           </div>
           <div>
             <h1 className="text-lg font-semibold tracking-tight">pkit</h1>
@@ -161,9 +162,7 @@ export function KeystoreGate({ initialized, onUnlocked }: Props) {
                 </div>
               </div>
               {capsLock && (
-                <p className="text-[11px] text-amber-500">
-                  Caps Lock is on.
-                </p>
+                <p className="text-[11px] text-amber-500">Caps Lock is on.</p>
               )}
               {!initialized && (
                 <div className="grid gap-1.5">

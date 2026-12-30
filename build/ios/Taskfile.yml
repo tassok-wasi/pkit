@@ -43,6 +43,9 @@ tasks:
     deps:
       - task: generate:ios:overlay
       - task: generate:ios:xcode
+        vars:
+          BUILD_TYPE: '{{.BUILD_TYPE}}'
+          DEV: '{{.DEV}}'
       - task: common:go:mod:tidy
       - task: common:build:frontend
         vars:
@@ -278,6 +281,11 @@ tasks:
   generate:ios:xcode:
     internal: true
     summary: Generate iOS Xcode project structure and assets
+    deps:
+      - task: common:prepare:icons
+        vars:
+          BUILD_TYPE: '{{.BUILD_TYPE}}'
+          DEV: '{{.DEV}}'
     sources:
       - build/config.yml
       - build/appicon.png

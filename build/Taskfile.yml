@@ -190,10 +190,41 @@ tasks:
     cmds:
       - wails3 generate bindings -f '{{.BUILD_FLAGS}}' -clean=true{{if eq .OBFUSCATED "true"}} -obfuscated{{end}} -ts -i
 
+  prepare:icons:
+    summary: Copies the build-type icon (dev/nightly/staging/stable) to build/appicon.png
+    internal: true
+    run: once
+    dir: build
+    vars:
+      BUILD_TYPE: '{{.BUILD_TYPE | default (ternary "dev" "stable" (eq .DEV "true"))}}'
+    cmds:
+      - |
+        set -eu
+        type="{{.BUILD_TYPE}}"
+        case "$type" in
+          dev|nightly|staging|stable) ;;
+          *)
+            echo "Invalid BUILD_TYPE '$type' (expected dev, nightly, staging, or stable)" >&2
+            exit 1
+            ;;
+        esac
+        src="icons/pkit-${type}-icon.png"
+        if [ ! -f "$src" ]; then
+          echo "Build icon not found: build/$src" >&2
+          exit 1
+        fi
+        cp "$src" appicon.png
+        echo "Using $type icon: build/$src -> build/appicon.png"
+
   generate:icons:
     summary: Generates Windows `.ico`, Mac `.icns`, and Linux hicolor PNGs from an image; on macOS, `-iconcomposerinput appicon.icon -macassetdir darwin` also produces `Assets.car` from a `.icon` file (skipped on other platforms).
     run: once
     dir: build
+    deps:
+      - task: prepare:icons
+        vars:
+          BUILD_TYPE: '{{.BUILD_TYPE}}'
+          DEV: '{{.DEV}}'
     sources:
       - "appicon.png"
       - "appicon.icon"

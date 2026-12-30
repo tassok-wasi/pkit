@@ -195,7 +195,7 @@ fi
 
 # Build
 APP=${APP_NAME:-$(basename $(pwd))}
-mkdir -p bin
+mkdir -p bin/ui
 
 EXT=""
 LDFLAGS="-s -w"
@@ -215,8 +215,8 @@ if [ "$OBFUSCATED" = "true" ]; then
     TAGS="${TAGS},wails_obfuscated"
 fi
 
-${COMPILER} -tags "$TAGS" -trimpath -buildvcs=false -ldflags="$LDFLAGS" -o bin/${APP}-${GOOS}-${GOARCH}${EXT} .
-echo "Built: bin/${APP}-${GOOS}-${GOARCH}${EXT}"
+${COMPILER} -tags "$TAGS" -trimpath -buildvcs=false -ldflags="$LDFLAGS" -o bin/ui/${APP}-${GOOS}-${GOARCH}${EXT} .
+echo "Built: bin/ui/${APP}-${GOOS}-${GOARCH}${EXT}"
 SCRIPT
 RUN chmod +x /usr/local/bin/build.sh
 
