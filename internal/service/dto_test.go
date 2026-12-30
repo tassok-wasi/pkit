@@ -63,7 +63,8 @@ func TestGUIDTOsAvoidSecretAndHeavyPEM(t *testing.T) {
 	rootDetail, err := svc.IssueCertificateDetail(testCtx, IssueRequest{
 		Type:      pki.TypeRootCA,
 		Subject:   pkix.Name{CommonName: "DTO Root " + suffix},
-		TTL:       "24h",
+		NotBefore: time.Now(),
+		NotAfter:  time.Now().Add(24 * time.Hour),
 		KeyID:     keyDetail.ID,
 		KeyUsages: []string{"cert-sign", "crl-sign"},
 	})
@@ -80,7 +81,8 @@ func TestGUIDTOsAvoidSecretAndHeavyPEM(t *testing.T) {
 		Type:         pki.TypeLeaf,
 		Subject:      pkix.Name{CommonName: leafCN, Organization: []string{"Example"}},
 		SANs:         pki.SANs{DNSNames: []string{leafCN}},
-		TTL:          "12h",
+		NotBefore:    time.Now(),
+		NotAfter:     time.Now().Add(12 * time.Hour),
 		KeyType:      "ed25519",
 		IssuerID:     rootDetail.ID,
 		KeyUsages:    []string{"digital-signature"},
@@ -116,7 +118,8 @@ func TestGUIDTOsAvoidSecretAndHeavyPEM(t *testing.T) {
 	signedDetail, err := svc.SignCSRDetail(testCtx, SignCSRRequest{
 		ID:           csrDetail.ID,
 		Type:         "LEAF",
-		TTL:          "12h",
+		NotBefore:    time.Now(),
+		NotAfter:     time.Now().Add(12 * time.Hour),
 		KeyUsages:    []string{"digital-signature"},
 		ExtKeyUsages: []string{"server-auth"},
 		IssuerID:     rootDetail.ID,

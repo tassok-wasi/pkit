@@ -345,14 +345,8 @@ export function KeysPage() {
           );
           return [privateArtifact, publicArtifact];
         }}
-        onDownload={(artifact) => {
-          if (!exportId) return;
-          void gui.RecordExport(
-            Svc.AuditEntityType.AuditEntityKey,
-            exportId,
-            artifact.format || "pem",
-          );
-        }}
+        entityType={Svc.AuditEntityType.AuditEntityKey}
+        entityId={exportId ?? undefined}
       />
     </div>
   );
@@ -634,10 +628,10 @@ function KeyDetailDialog({
         </DialogHeader>
 
         {!detail ? (
-          <div className="text-xs text-muted-foreground">Loading...</div>
+          <div className="text-sm text-muted-foreground">Loading...</div>
         ) : (
           <div className="grid gap-4">
-            <div className="grid grid-cols-1 gap-x-6 gap-y-2 text-xs sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
               <Info label="ID" value={detail.id} mono />
               <Info label="Algorithm" value={detail.algorithm} />
               <Info label="Key type" value={detail.key_type || "—"} />
@@ -664,10 +658,10 @@ function KeyDetailDialog({
             </div>
 
             <div className="border border-border p-3">
-              <div className="mb-1.5 text-xs font-medium text-muted-foreground">
+              <div className="mb-1.5 text-sm font-medium text-muted-foreground">
                 Public key PEM
               </div>
-              <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-all text-[10px]">
+              <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-all text-sm">
                 {detail.public_key_pem}
               </pre>
             </div>

@@ -48,7 +48,8 @@ func TestNameConstraintsInheritedAcrossChain(t *testing.T) {
 	constrained, err := svc.IssueCertificateDetail(ctx, IssueRequest{
 		Type:                pki.TypeRootCA,
 		Subject:             pkix.Name{CommonName: "Constrained Root " + suffix},
-		TTL:                 "168h",
+		NotBefore:           time.Now(),
+		NotAfter:            time.Now().Add(168 * time.Hour),
 		KeyType:             "ed25519",
 		KeyUsages:           []string{"cert-sign", "crl-sign"},
 		PermittedDNSDomains: []string{"example.com"},
@@ -60,7 +61,8 @@ func TestNameConstraintsInheritedAcrossChain(t *testing.T) {
 	if _, err := svc.IssueCertificate(ctx, IssueRequest{
 		Type:                pki.TypeIntermediate,
 		Subject:             pkix.Name{CommonName: "Bad ICA " + suffix},
-		TTL:                 "72h",
+		NotBefore:           time.Now(),
+		NotAfter:            time.Now().Add(72 * time.Hour),
 		KeyType:             "ed25519",
 		IssuerID:            constrained.ID,
 		PermittedDNSDomains: []string{"evil.com"},
@@ -69,22 +71,24 @@ func TestNameConstraintsInheritedAcrossChain(t *testing.T) {
 	}
 
 	ica, err := svc.IssueCertificateDetail(ctx, IssueRequest{
-		Type:     pki.TypeIntermediate,
-		Subject:  pkix.Name{CommonName: "Unconstrained ICA " + suffix},
-		TTL:      "72h",
-		KeyType:  "ed25519",
-		IssuerID: constrained.ID,
+		Type:      pki.TypeIntermediate,
+		Subject:   pkix.Name{CommonName: "Unconstrained ICA " + suffix},
+		NotBefore: time.Now(),
+		NotAfter:  time.Now().Add(72 * time.Hour),
+		KeyType:   "ed25519",
+		IssuerID:  constrained.ID,
 	})
 	if err != nil {
 		t.Fatalf("IssueCertificateDetail intermediate: %v", err)
 	}
 	if _, err := svc.IssueCertificate(ctx, IssueRequest{
-		Type:     pki.TypeLeaf,
-		Subject:  pkix.Name{CommonName: "outside.test"},
-		TTL:      "24h",
-		KeyType:  "ed25519",
-		IssuerID: ica.ID,
-		SANs:     pki.SANs{DNSNames: []string{"outside.test"}},
+		Type:      pki.TypeLeaf,
+		Subject:   pkix.Name{CommonName: "outside.test"},
+		NotBefore: time.Now(),
+		NotAfter:  time.Now().Add(24 * time.Hour),
+		KeyType:   "ed25519",
+		IssuerID:  ica.ID,
+		SANs:      pki.SANs{DNSNames: []string{"outside.test"}},
 	}); !pkgerr.IsKind(err, pkgerr.KindValidation) {
 		t.Fatalf("leaf violating ancestor constraints err = %v, want validation", err)
 	}

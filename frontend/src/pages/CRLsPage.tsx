@@ -334,14 +334,8 @@ export function CRLsPage() {
           );
           return artifact;
         }}
-        onDownload={(artifact) => {
-          if (!exportId) return;
-          void gui.RecordExport(
-            Svc.AuditEntityType.AuditEntityCRL,
-            exportId,
-            artifact.format || "pem",
-          );
-        }}
+        entityType={Svc.AuditEntityType.AuditEntityCRL}
+        entityId={exportId ?? undefined}
       />
     </div>
   );
@@ -640,10 +634,10 @@ function CRLDetailDialog({
         </DialogHeader>
 
         {!detail ? (
-          <div className="text-xs text-muted-foreground">Loading...</div>
+          <div className="text-sm text-muted-foreground">Loading...</div>
         ) : (
           <div className="grid max-h-[65vh] gap-4 overflow-y-auto pr-1">
-            <div className="grid grid-cols-1 gap-x-6 gap-y-3 text-xs sm:grid-cols-2 lg:grid-cols-3">
+            <div className="grid grid-cols-1 gap-x-6 gap-y-3 text-sm sm:grid-cols-2 lg:grid-cols-3">
               <Info label="ID" value={detail.id} mono />
               <Info label="CRL number" value={String(detail.crl_number)} />
               <Info label="Issuer ID" value={detail.issuer_id} mono />
@@ -708,7 +702,7 @@ function CRLDetailDialog({
             </div>
 
             {validation && (
-              <div className="grid gap-1 border border-border p-3 text-xs">
+              <div className="grid gap-1 border border-border p-3 text-sm">
                 <div className="font-medium">Validation</div>
                 {validation.issues.length === 0 &&
                   validation.warnings.length === 0 && (
@@ -730,11 +724,11 @@ function CRLDetailDialog({
             )}
 
             <div className="grid gap-2">
-              <div className="text-xs font-medium text-muted-foreground">
+              <div className="text-sm font-medium text-muted-foreground">
                 Revoked entries
               </div>
               {(detail.entries ?? []).length === 0 ? (
-                <div className="text-xs text-muted-foreground">
+                <div className="text-sm text-muted-foreground">
                   No revoked certificates.
                 </div>
               ) : (
@@ -752,10 +746,10 @@ function CRLDetailDialog({
                       <TableRow
                         key={`${entry.certificate_id}-${entry.serial_number}`}
                       >
-                        <TableCell className="font-mono text-[10px]">
+                        <TableCell className="font-mono text-sm">
                           {entry.certificate_id || "—"}
                         </TableCell>
-                        <TableCell className="font-mono text-[10px]">
+                        <TableCell className="font-mono text-sm">
                           {entry.serial_number}
                         </TableCell>
                         <TableCell>

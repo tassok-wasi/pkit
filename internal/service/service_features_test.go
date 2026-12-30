@@ -53,7 +53,8 @@ func TestServiceTypedErrors(t *testing.T) {
 	rootCert, err := svc.IssueCertificate(testCtx, IssueRequest{
 		Type:      pki.TypeRootCA,
 		Subject:   pkix.Name{CommonName: "Error Kind Root " + t.Name()},
-		TTL:       "24h",
+		NotBefore: time.Now(),
+		NotAfter:  time.Now().Add(24 * time.Hour),
 		KeyID:     key.ID,
 		KeyUsages: []string{"cert-sign", "crl-sign"},
 	})
@@ -74,7 +75,8 @@ func TestExternalCSRImportRejectAndSign(t *testing.T) {
 	rootCert, err := svc.IssueCertificate(testCtx, IssueRequest{
 		Type:      pki.TypeRootCA,
 		Subject:   pkix.Name{CommonName: "External CSR Root " + suffix},
-		TTL:       "24h",
+		NotBefore: time.Now(),
+		NotAfter:  time.Now().Add(24 * time.Hour),
 		KeyType:   "ed25519",
 		KeyUsages: []string{"cert-sign", "crl-sign"},
 	})
@@ -124,7 +126,8 @@ func TestExternalCSRImportRejectAndSign(t *testing.T) {
 	cert, err := svc.SignCSR(testCtx, SignCSRRequest{
 		ID:           imported.ID,
 		Type:         "LEAF",
-		TTL:          "12h",
+		NotBefore:    time.Now(),
+		NotAfter:     time.Now().Add(12 * time.Hour),
 		KeyUsages:    []string{"digital-signature"},
 		ExtKeyUsages: []string{"server-auth"},
 		IssuerID:     rootCert.ID,
@@ -153,7 +156,8 @@ func TestCertificateSearchAndBundleDefaultFormat(t *testing.T) {
 	rootCert, err := svc.IssueCertificate(testCtx, IssueRequest{
 		Type:      pki.TypeRootCA,
 		Subject:   pkix.Name{CommonName: "Feature Root " + suffix},
-		TTL:       "24h",
+		NotBefore: time.Now(),
+		NotAfter:  time.Now().Add(24 * time.Hour),
 		KeyType:   "ed25519",
 		KeyUsages: []string{"cert-sign", "crl-sign"},
 	})
@@ -165,7 +169,8 @@ func TestCertificateSearchAndBundleDefaultFormat(t *testing.T) {
 		Type:         pki.TypeLeaf,
 		Subject:      pkix.Name{CommonName: leafCN},
 		SANs:         pki.SANs{DNSNames: []string{leafCN}},
-		TTL:          "12h",
+		NotBefore:    time.Now(),
+		NotAfter:     time.Now().Add(12 * time.Hour),
 		KeyType:      "ed25519",
 		IssuerID:     rootCert.ID,
 		KeyUsages:    []string{"digital-signature"},

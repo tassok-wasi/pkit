@@ -17,6 +17,7 @@ package gen
 import (
 	"context"
 	"crypto/x509/pkix"
+	"time"
 
 	"github.com/tassok-wasi/pkit/internal/cli/ui"
 	"github.com/tassok-wasi/pkit/internal/pki"
@@ -61,6 +62,14 @@ func (ic *ICACmd) Run(ctx context.Context, svc *service.Service) error {
 	if ttl == "" && ic.TemplateID == "" {
 		ttl = "17280h"
 	}
+	var notBefore, notAfter time.Time
+	if ttl != "" {
+		var err error
+		notBefore, notAfter, err = service.ValidityFromTTL(ttl)
+		if err != nil {
+			return err
+		}
+	}
 	detail, err := svc.IssueCertificateDetail(ctx, service.IssueRequest{
 		Type: pki.TypeIntermediate,
 		Subject: pkix.Name{
@@ -73,7 +82,8 @@ func (ic *ICACmd) Run(ctx context.Context, svc *service.Service) error {
 			PostalCode:         ic.PostalCode,
 			CommonName:         ic.CommonName,
 		},
-		TTL:                     ttl,
+		NotBefore:               notBefore,
+		NotAfter:                notAfter,
 		KeyID:                   ic.KeyID,
 		KeyType:                 ic.KeyType,
 		IssuerID:                ic.IssuerID,

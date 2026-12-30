@@ -7,6 +7,7 @@ import {
   Trash2,
   Search,
 } from "lucide-react";
+import { Dialogs } from "@wailsio/runtime";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -39,7 +40,6 @@ import { Pagination } from "@/components/Pagination";
 import { ErrorBanner, PageTitle } from "@/components/Page";
 import {
   copyText,
-  downloadArtifact,
   errorMessage,
   Svc,
   gui,
@@ -110,14 +110,18 @@ export function AuditPage() {
   const exportAudit = async (format: string) => {
     setBusy(true);
     try {
-      const artifact = await gui.ExportAuditEvents(filter(0, 0), format);
-      await gui.RecordExport(
-        Svc.AuditEntityType.AuditEntityAudit,
-        "",
-        format,
-      );
-      downloadArtifact(artifact);
-      toast.success(`Audit events exported as ${format.toUpperCase()}`);
+      const uppercase = format.toUpperCase();
+      const path = await Dialogs.SaveFile({
+        Title: `Export audit events (${uppercase})`,
+        Filename: `audit-events.${format}`,
+        Filters: [
+          { DisplayName: `${uppercase} files`, Pattern: `*.${format}` },
+        ],
+        CanCreateDirectories: true,
+      });
+      if (!path) return;
+      await gui.ExportAuditEventsToFile(filter(0, 0), format, path);
+      toast.success(`Audit events exported to ${path}`);
     } catch (err) {
       toast.error(errorMessage(err));
     } finally {
@@ -385,7 +389,7 @@ export function AuditPage() {
             </DialogDescription>
           </DialogHeader>
           {selected && (
-            <div className="grid gap-2 text-xs">
+            <div className="grid gap-2 text-sm">
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 <div>
                   <span className="text-muted-foreground">Event ID: </span>
@@ -404,7 +408,7 @@ export function AuditPage() {
                   {selected.source || "—"}
                 </div>
               </div>
-              <div className="grid gap-1 text-[11px]">
+              <div className="grid gap-1 text-sm">
                 <div className="break-all">
                   <span className="text-muted-foreground">Event hash: </span>
                   <span className="font-mono">
@@ -425,7 +429,7 @@ export function AuditPage() {
                 return (
                   <div className="grid gap-1.5">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[10px] uppercase tracking-wide text-muted-foreground">
+                      <span className="text-sm uppercase tracking-wide text-muted-foreground">
                         Details
                       </span>
                       <Button
@@ -446,7 +450,7 @@ export function AuditPage() {
                         Copy
                       </Button>
                     </div>
-                    <pre className="max-h-72 overflow-auto border border-border p-3 font-mono text-[11px]">
+                    <pre className="max-h-72 overflow-auto border border-border p-3 font-mono text-sm">
                       {detailsText}
                     </pre>
                   </div>

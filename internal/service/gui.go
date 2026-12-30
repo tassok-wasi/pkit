@@ -452,8 +452,32 @@ func (g *GUIService) ExportAuditEvents(ctx context.Context, filter AuditEventFil
 	return g.svc.ExportAuditEvents(ctx, filter, format)
 }
 
+// ExportAuditEventsToFile renders audit events and writes the artifact to path,
+// recording the export only after the file has been written successfully.
+func (g *GUIService) ExportAuditEventsToFile(ctx context.Context, filter AuditEventFilter, format, path string) error {
+	artifact, err := g.svc.ExportAuditEvents(ctx, filter, format)
+	if err != nil {
+		return err
+	}
+	if err := export.Write(path, artifact); err != nil {
+		return err
+	}
+	g.svc.RecordExport(ctx, AuditEntityAudit, "", artifact.Format)
+	return nil
+}
+
 func (g *GUIService) RecordExport(ctx context.Context, entityType AuditEntityType, entityID, format string) {
 	g.svc.RecordExport(ctx, entityType, entityID, format)
+}
+
+// WriteExportArtifact writes a rendered export artifact to a user-chosen path
+// and records the export only after the write succeeds.
+func (g *GUIService) WriteExportArtifact(ctx context.Context, entityType AuditEntityType, entityID, path string, artifact export.Artifact) error {
+	if err := export.Write(path, artifact); err != nil {
+		return err
+	}
+	g.svc.RecordExport(ctx, entityType, entityID, artifact.Format)
+	return nil
 }
 
 func (g *GUIService) ListExpiringCertificates(ctx context.Context, within time.Duration) ([]CertificateSummary, error) {

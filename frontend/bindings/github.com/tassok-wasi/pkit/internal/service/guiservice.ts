@@ -135,6 +135,14 @@ export function ExportAuditEvents(filter: $models.AuditEventFilter, format: stri
     return $Call.ByID(1013513199, filter, format);
 }
 
+/**
+ * ExportAuditEventsToFile renders audit events and writes the artifact to path,
+ * recording the export only after the file has been written successfully.
+ */
+export function ExportAuditEventsToFile(filter: $models.AuditEventFilter, format: string, path: string): $CancellablePromise<void> {
+    return $Call.ByID(3347907628, filter, format, path);
+}
+
 export function GenerateCRLDetail(req: $models.GenerateCRLRequest): $CancellablePromise<$models.CRLDetail> {
     return $Call.ByID(2648539324, req);
 }
@@ -439,4 +447,12 @@ export function VerifyCertificateChain(id: string): $CancellablePromise<(x509$0.
 
 export function VerifyKey(id: string): $CancellablePromise<void> {
     return $Call.ByID(3971625875, id);
+}
+
+/**
+ * WriteExportArtifact writes a rendered export artifact to a user-chosen path
+ * and records the export only after the write succeeds.
+ */
+export function WriteExportArtifact(entityType: $models.AuditEntityType, entityID: string, path: string, artifact: export$0.Artifact): $CancellablePromise<void> {
+    return $Call.ByID(1797177600, entityType, entityID, path, artifact);
 }

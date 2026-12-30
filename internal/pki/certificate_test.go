@@ -257,3 +257,26 @@ func TestIssueCertificateInvariants(t *testing.T) {
 		t.Fatal("expected mismatched issuer private key to be rejected")
 	}
 }
+
+func TestIssueCertificateExplicitValidity(t *testing.T) {
+	kp := mustGenerateKeyPair(t, ECDSA_P256)
+	nb := time.Now().UTC().Add(-2 * time.Hour).Truncate(time.Second)
+	na := nb.Add(72 * time.Hour)
+	cert, err := IssueCertificate(CertOptions{
+		Type:       TypeRootCA,
+		Subject:    pkix.Name{CommonName: "explicit-validity"},
+		TTLInHours: 1, // ignored when NotAfter is set
+		NotBefore:  &nb,
+		NotAfter:   &na,
+		KeyPair:    kp,
+	})
+	if err != nil {
+		t.Fatalf("IssueCertificate: %v", err)
+	}
+	if !cert.NotBefore.Equal(nb) {
+		t.Fatalf("NotBefore = %v, want %v", cert.NotBefore, nb)
+	}
+	if !cert.NotAfter.Equal(na) {
+		t.Fatalf("NotAfter = %v, want %v", cert.NotAfter, na)
+	}
+}

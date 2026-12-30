@@ -21,6 +21,7 @@ import (
 	"net"
 	"net/url"
 	"os"
+	"time"
 
 	"github.com/tassok-wasi/pkit/internal/cli/ui"
 	"github.com/tassok-wasi/pkit/internal/crypto"
@@ -131,10 +132,18 @@ func (c *SignCmd) Run(ctx context.Context, svc *service.Service) error {
 			ttl = "8760h"
 		}
 	}
+	var notBefore, notAfter time.Time
+	if ttl != "" {
+		notBefore, notAfter, err = service.ValidityFromTTL(ttl)
+		if err != nil {
+			return err
+		}
+	}
 	detail, err := svc.SignCSRDetail(ctx, service.SignCSRRequest{
 		ID:                    imported.ID,
 		Type:                  certType,
-		TTL:                   ttl,
+		NotBefore:             notBefore,
+		NotAfter:              notAfter,
 		KeyUsages:             c.KeyUsages,
 		ExtKeyUsages:          c.ExtKeyUsages,
 		PathLen:               c.PathLen,

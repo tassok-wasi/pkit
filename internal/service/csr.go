@@ -70,17 +70,18 @@ type CSRSummary struct {
 
 // SignCSRRequest describes signing a pending CSR into a certificate.
 type SignCSRRequest struct {
-	ID                    string   `json:"id"`
-	Type                  string   `json:"type"`
-	TTL                   string   `json:"ttl"`
-	KeyUsages             []string `json:"key_usages"`
-	ExtKeyUsages          []string `json:"ext_key_usages"`
-	PathLen               *int     `json:"path_len"`
-	IssuerID              string   `json:"issuer_id"`
-	TemplateID            string   `json:"template_id"`
-	CRLDistributionPoints []string `json:"crl_distribution_points"`
-	OCSPURLs              []string `json:"ocsp_urls"`
-	CAIssuerURLs          []string `json:"ca_issuer_urls"`
+	ID                    string    `json:"id"`
+	Type                  string    `json:"type"`
+	NotBefore             time.Time `json:"not_before,omitempty"`
+	NotAfter              time.Time `json:"not_after,omitempty"`
+	KeyUsages             []string  `json:"key_usages"`
+	ExtKeyUsages          []string  `json:"ext_key_usages"`
+	PathLen               *int      `json:"path_len"`
+	IssuerID              string    `json:"issuer_id"`
+	TemplateID            string    `json:"template_id"`
+	CRLDistributionPoints []string  `json:"crl_distribution_points"`
+	OCSPURLs              []string  `json:"ocsp_urls"`
+	CAIssuerURLs          []string  `json:"ca_issuer_urls"`
 
 	PermittedDNSDomains     []string `json:"permitted_dns_domains"`
 	ExcludedDNSDomains      []string `json:"excluded_dns_domains"`
@@ -458,9 +459,9 @@ func (s *Service) SignCSR(ctx context.Context, req SignCSRRequest) (sqlc.Certifi
 		templateID = tpl.ID
 	}
 
-	hours, err := util.ParseTTLToHours(req.TTL)
+	hours, notBefore, notAfter, err := resolveValidity(req.NotBefore, req.NotAfter)
 	if err != nil {
-		return sqlc.Certificate{}, pkgerr.Validation("invalid TTL value: %v", err)
+		return sqlc.Certificate{}, err
 	}
 
 	dbCsr, err := s.q.GetCSRByID(ctx, req.ID)
@@ -535,6 +536,8 @@ func (s *Service) SignCSR(ctx context.Context, req SignCSRRequest) (sqlc.Certifi
 		Subject:    csr.Subject,
 		SANs:       signSANs,
 		TTLInHours: hours,
+		NotBefore:  notBefore,
+		NotAfter:   notAfter,
 		KeyPair: &pki.KeyPair{
 			PublicKey: csr.PublicKey,
 		},

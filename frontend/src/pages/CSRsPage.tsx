@@ -51,6 +51,7 @@ import {
   KEY_USAGE_OPTIONS,
   splitList,
   statusTone,
+  toDateTimeLocal,
 } from "@/lib/format";
 
 const PAGE_SIZE = 25;
@@ -366,14 +367,8 @@ export function CSRsPage() {
           );
           return artifact;
         }}
-        onDownload={(artifact) => {
-          if (!exportId) return;
-          void gui.RecordExport(
-            Svc.AuditEntityType.AuditEntityCSR,
-            exportId,
-            artifact.format || "pem",
-          );
-        }}
+        entityType={Svc.AuditEntityType.AuditEntityCSR}
+        entityId={exportId ?? undefined}
       />
     </div>
   );
@@ -552,7 +547,8 @@ function CSRDetailDialog({
     warnings: string[];
   } | null>(null);
   const [signType, setSignType] = useState("LEAF");
-  const [signTtl, setSignTtl] = useState("8760h");
+  const [signNotBefore, setSignNotBefore] = useState("");
+  const [signNotAfter, setSignNotAfter] = useState("");
   const [signPathLen, setSignPathLen] = useState("");
   const [signCdp, setSignCdp] = useState("");
   const [signOcsp, setSignOcsp] = useState("");
@@ -572,7 +568,13 @@ function CSRDetailDialog({
       setVerifyInfo(null);
       setValidation(null);
       setSignType("LEAF");
-      setSignTtl("8760h");
+      {
+        const now = new Date();
+        setSignNotBefore(toDateTimeLocal(now));
+        setSignNotAfter(
+          toDateTimeLocal(new Date(now.getTime() + 8760 * 3600 * 1000)),
+        );
+      }
       setSignPathLen("");
       setSignCdp("");
       setSignOcsp("");
@@ -625,7 +627,13 @@ function CSRDetailDialog({
       value === "NONE" ? null : templates.find((item) => item.id === value);
     if (!tpl) {
       setSignType("LEAF");
-      setSignTtl("8760h");
+      {
+        const now = new Date();
+        setSignNotBefore(toDateTimeLocal(now));
+        setSignNotAfter(
+          toDateTimeLocal(new Date(now.getTime() + 8760 * 3600 * 1000)),
+        );
+      }
       setSignPathLen("");
       setSignCdp("");
       setSignOcsp("");
@@ -635,7 +643,15 @@ function CSRDetailDialog({
       return;
     }
     setSignType(tpl.cert_type === "INTERMEDIATE" ? "INTERMEDIATE" : "LEAF");
-    setSignTtl(`${tpl.validity_hours}h`);
+    {
+      const now = new Date();
+      setSignNotBefore(toDateTimeLocal(now));
+      setSignNotAfter(
+        toDateTimeLocal(
+          new Date(now.getTime() + tpl.validity_hours * 3600 * 1000),
+        ),
+      );
+    }
     setSignPathLen(tpl.path_length == null ? "" : String(tpl.path_length));
     setSignCdp(tpl.crl_distribution_points ?? "");
     setSignOcsp(tpl.ocsp_urls ?? "");
@@ -663,7 +679,10 @@ function CSRDetailDialog({
         request<Svc.SignCSRRequest>({
           id: detail.id,
           type: signType,
-          ttl: signTtl,
+          not_before: signNotBefore
+            ? new Date(signNotBefore).toISOString()
+            : "",
+          not_after: signNotAfter ? new Date(signNotAfter).toISOString() : "",
           key_usages: signKeyUsages,
           ext_key_usages: signExtKeyUsages,
           path_len: Number.isNaN(signPathLenValue) ? null : signPathLenValue,
@@ -700,10 +719,10 @@ function CSRDetailDialog({
         </DialogHeader>
 
         {!detail ? (
-          <div className="text-xs text-muted-foreground">Loading...</div>
+          <div className="text-sm text-muted-foreground">Loading...</div>
         ) : (
           <div className="grid max-h-[65vh] gap-4 overflow-y-auto pr-1">
-            <div className="grid grid-cols-1 gap-x-6 gap-y-3 text-xs sm:grid-cols-2 lg:grid-cols-3">
+            <div className="grid grid-cols-1 gap-x-6 gap-y-3 text-sm sm:grid-cols-2 lg:grid-cols-3">
               <Info label="ID" value={detail.id} mono />
               <Info label="Status" value={detail.status} />
               <Info label="Key algorithm" value={detail.key_algorithm || "—"} />
@@ -722,8 +741,8 @@ function CSRDetailDialog({
               />
             </div>
 
-            <div className="grid gap-1 text-xs">
-              <div className="text-[10px] uppercase tracking-wide text-muted-foreground">
+            <div className="grid gap-1 text-sm">
+              <div className="text-sm uppercase tracking-wide text-muted-foreground">
                 Subject
               </div>
               <div>
@@ -739,8 +758,8 @@ function CSRDetailDialog({
               </div>
             </div>
 
-            <div className="grid gap-1 text-xs">
-              <div className="text-[10px] uppercase tracking-wide text-muted-foreground">
+            <div className="grid gap-1 text-sm">
+              <div className="text-sm uppercase tracking-wide text-muted-foreground">
                 SANs
               </div>
               {(detail.sans ?? []).length === 0 ? (
@@ -757,14 +776,14 @@ function CSRDetailDialog({
             </div>
 
             {detail.review_reason && (
-              <div className="text-xs">
+              <div className="text-sm">
                 <span className="text-muted-foreground">Review reason: </span>
                 {detail.review_reason}
               </div>
             )}
 
             {verifyInfo && (
-              <div className="grid gap-1 border border-border p-3 text-xs">
+              <div className="grid gap-1 border border-border p-3 text-sm">
                 <div className="font-medium">Verification</div>
                 <div>
                   {verifyInfo.keyDetail ||
@@ -779,7 +798,7 @@ function CSRDetailDialog({
             )}
 
             {validation && (
-              <div className="grid gap-1 border border-border p-3 text-xs">
+              <div className="grid gap-1 border border-border p-3 text-sm">
                 <div className="font-medium">Validation</div>
                 {validation.issues.length === 0 &&
                   validation.warnings.length === 0 && (
@@ -853,7 +872,7 @@ function CSRDetailDialog({
 
             {detail.status === "PENDING" && (
               <div className="grid gap-3 border border-border p-3">
-                <div className="text-xs font-medium">Sign or reject</div>
+                <div className="text-sm font-medium">Sign or reject</div>
                 <div className="grid gap-1.5">
                   <Label>Template</Label>
                   <Select
@@ -882,7 +901,7 @@ function CSRDetailDialog({
                     </SelectContent>
                   </Select>
                   {selectedTemplate && (
-                    <p className="text-[10px] text-muted-foreground">
+                    <p className="text-sm text-muted-foreground">
                       {selectedTemplate.description
                         ? `${selectedTemplate.description} — `
                         : ""}
@@ -891,7 +910,7 @@ function CSRDetailDialog({
                     </p>
                   )}
                 </div>
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div className="grid gap-1.5">
                     <Label>Certificate type</Label>
                     <Select
@@ -914,14 +933,6 @@ function CSRDetailDialog({
                     </Select>
                   </div>
                   <div className="grid gap-1.5">
-                    <Label htmlFor="csr-sign-ttl">TTL</Label>
-                    <Input
-                      id="csr-sign-ttl"
-                      value={signTtl}
-                      onChange={(event) => setSignTtl(event.target.value)}
-                    />
-                  </div>
-                  <div className="grid gap-1.5">
                     <Label htmlFor="csr-sign-pathlen">Path length</Label>
                     <Input
                       id="csr-sign-pathlen"
@@ -933,6 +944,31 @@ function CSRDetailDialog({
                     />
                   </div>
                 </div>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div className="grid gap-1.5">
+                    <Label htmlFor="csr-sign-not-before">Not before</Label>
+                    <Input
+                      id="csr-sign-not-before"
+                      type="datetime-local"
+                      value={signNotBefore}
+                      onChange={(event) =>
+                        setSignNotBefore(event.target.value)
+                      }
+                    />
+                  </div>
+                  <div className="grid gap-1.5">
+                    <Label htmlFor="csr-sign-not-after">Not after</Label>
+                    <Input
+                      id="csr-sign-not-after"
+                      type="datetime-local"
+                      value={signNotAfter}
+                      onChange={(event) => setSignNotAfter(event.target.value)}
+                    />
+                  </div>
+                </div>
+                <p className="text-sm text-muted-foreground">
+                  Certificates are valid between Not before and Not after.
+                </p>
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                   <div className="grid gap-1.5">
                     <Label htmlFor="csr-sign-cdp">CRL distribution points</Label>

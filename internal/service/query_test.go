@@ -67,7 +67,8 @@ func TestQueryListsFiltersSortingAndPagination(t *testing.T) {
 	root, err := svc.IssueCertificate(ctx, IssueRequest{
 		Type:      pki.TypeRootCA,
 		Subject:   pkix.Name{CommonName: "Query Root " + suffix},
-		TTL:       "168h",
+		NotBefore: time.Now(),
+		NotAfter:  time.Now().Add(168 * time.Hour),
 		KeyID:     rootKey.ID,
 		KeyUsages: []string{"cert-sign", "crl-sign"},
 	})
@@ -82,10 +83,15 @@ func TestQueryListsFiltersSortingAndPagination(t *testing.T) {
 		{"b-" + suffix + ".example.test", "ed25519", "2h"},
 		{"a-" + suffix + ".example.test", "ecdsa-256", "48h"},
 	} {
+		notBefore, notAfter, err := ValidityFromTTL(tc.ttl)
+		if err != nil {
+			t.Fatalf("ValidityFromTTL %s: %v", tc.ttl, err)
+		}
 		if _, err := svc.IssueCertificate(ctx, IssueRequest{
 			Type:         pki.TypeLeaf,
 			Subject:      pkix.Name{CommonName: tc.cn},
-			TTL:          tc.ttl,
+			NotBefore:    notBefore,
+			NotAfter:     notAfter,
 			KeyType:      tc.alg,
 			IssuerID:     root.ID,
 			KeyUsages:    []string{"digital-signature"},

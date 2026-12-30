@@ -72,7 +72,8 @@ func TestKeyLifecycleMetadataAndStatusTransitions(t *testing.T) {
 	if _, err := svc.IssueCertificate(ctx, IssueRequest{
 		Type:      pki.TypeRootCA,
 		Subject:   pkix.Name{CommonName: "blocked root " + suffix},
-		TTL:       "24h",
+		NotBefore: time.Now(),
+		NotAfter:  time.Now().Add(24 * time.Hour),
 		KeyID:     detail.ID,
 		KeyUsages: []string{"cert-sign", "crl-sign"},
 	}); !pkgerr.IsKind(err, pkgerr.KindValidation) {
@@ -113,7 +114,8 @@ func TestCompromisedIssuerKeyBlocksCertificateSigning(t *testing.T) {
 	root, err := svc.IssueCertificateDetail(ctx, IssueRequest{
 		Type:      pki.TypeRootCA,
 		Subject:   pkix.Name{CommonName: "Compromised Issuer Root " + suffix},
-		TTL:       "168h",
+		NotBefore: time.Now(),
+		NotAfter:  time.Now().Add(168 * time.Hour),
 		KeyID:     rootKey.ID,
 		KeyUsages: []string{"cert-sign", "crl-sign"},
 	})
@@ -126,7 +128,8 @@ func TestCompromisedIssuerKeyBlocksCertificateSigning(t *testing.T) {
 	if _, err := svc.IssueCertificate(ctx, IssueRequest{
 		Type:      pki.TypeLeaf,
 		Subject:   pkix.Name{CommonName: "blocked-leaf-" + suffix},
-		TTL:       "1h",
+		NotBefore: time.Now(),
+		NotAfter:  time.Now().Add(1 * time.Hour),
 		KeyType:   "ed25519",
 		IssuerID:  root.ID,
 		KeyUsages: []string{"digital-signature"},

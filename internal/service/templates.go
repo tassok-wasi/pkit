@@ -25,6 +25,7 @@ import (
 	"net"
 	"net/url"
 	"strings"
+	"time"
 
 	pkgerr "github.com/tassok-wasi/pkit/internal/err"
 	"github.com/tassok-wasi/pkit/internal/pki"
@@ -66,8 +67,12 @@ func applyIssueTemplate(req *IssueRequest, tpl *sqlc.CertificateTemplate, tplSAN
 	if req.Type == "" {
 		req.Type = pki.CertType(tpl.CertType)
 	}
-	if strings.TrimSpace(req.TTL) == "" {
-		req.TTL = fmt.Sprintf("%dh", tpl.ValidityHours)
+	if req.NotAfter.IsZero() && tpl.ValidityHours > 0 {
+		now := time.Now().UTC()
+		if req.NotBefore.IsZero() {
+			req.NotBefore = now
+		}
+		req.NotAfter = req.NotBefore.Add(time.Duration(tpl.ValidityHours) * time.Hour)
 	}
 	if strings.TrimSpace(req.KeyType) == "" {
 		req.KeyType = tpl.KeyAlgorithm
@@ -179,8 +184,12 @@ func applySignCSRTemplate(req *SignCSRRequest, tpl *sqlc.CertificateTemplate) {
 	if req.Type == "" {
 		req.Type = tpl.CertType
 	}
-	if strings.TrimSpace(req.TTL) == "" {
-		req.TTL = fmt.Sprintf("%dh", tpl.ValidityHours)
+	if req.NotAfter.IsZero() && tpl.ValidityHours > 0 {
+		now := time.Now().UTC()
+		if req.NotBefore.IsZero() {
+			req.NotBefore = now
+		}
+		req.NotAfter = req.NotBefore.Add(time.Duration(tpl.ValidityHours) * time.Hour)
 	}
 	if len(req.KeyUsages) == 0 && strings.TrimSpace(tpl.KeyUsage.String) != "" {
 		req.KeyUsages = util.SplitCSV(tpl.KeyUsage.String)

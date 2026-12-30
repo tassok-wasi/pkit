@@ -27,10 +27,15 @@ import (
 
 func issueTestLeaf(t *testing.T, svc *Service, ctx context.Context, rootID, cn, ttl string) CertificateDetail {
 	t.Helper()
+	notBefore, notAfter, err := ValidityFromTTL(ttl)
+	if err != nil {
+		t.Fatalf("ValidityFromTTL: %v", err)
+	}
 	cert, err := svc.IssueCertificateDetail(ctx, IssueRequest{
 		Type:         pki.TypeLeaf,
 		Subject:      pkix.Name{CommonName: cn},
-		TTL:          ttl,
+		NotBefore:    notBefore,
+		NotAfter:     notAfter,
 		KeyType:      "ed25519",
 		IssuerID:     rootID,
 		KeyUsages:    []string{"digital-signature"},

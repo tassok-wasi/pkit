@@ -48,6 +48,11 @@ type CertOptions struct {
 	Subject    pkix.Name
 	SANs       SANs
 	TTLInHours int
+	// NotBefore and NotAfter optionally override the time window. When
+	// NotAfter is set, TTLInHours is ignored. When only NotBefore is set,
+	// NotAfter is derived from TTLInHours.
+	NotBefore  *time.Time
+	NotAfter   *time.Time
 	KeyPair    *KeyPair          // Target cert key pair
 	ParentCert *x509.Certificate // Issuer cert (nil if self-signed Root CA)
 	ParentKey  any               // Issuer private key (nil if self-signed Root CA)
@@ -627,7 +632,8 @@ func IssueCertificate(opts CertOptions) (*x509.Certificate, error) {
 	if opts.KeyPair == nil || opts.KeyPair.PublicKey == nil {
 		return nil, errors.New("target keypair with public key is required")
 	}
-	if opts.TTLInHours <= 0 {
+	hasNotAfter := opts.NotAfter != nil && !opts.NotAfter.IsZero()
+	if !hasNotAfter && opts.TTLInHours <= 0 {
 		return nil, errors.New("certificate TTL must be greater than zero")
 	}
 	switch opts.Type {
@@ -646,9 +652,23 @@ func IssueCertificate(opts CertOptions) (*x509.Certificate, error) {
 
 	isCA := opts.Type == TypeRootCA || opts.Type == TypeIntermediate
 	notBefore := time.Now().UTC()
-	template := GetBaseTemplate(opts.Subject, serialNumber, opts.TTLInHours, isCA)
+	if opts.NotBefore != nil && !opts.NotBefore.IsZero() {
+		notBefore = opts.NotBefore.UTC()
+	}
+	notAfter := notBefore.Add(time.Duration(opts.TTLInHours) * time.Hour)
+	if hasNotAfter {
+		notAfter = opts.NotAfter.UTC()
+	}
+	if !notAfter.After(notBefore) {
+		return nil, errors.New("certificate not_after must be after not_before")
+	}
+	validityHours := int(notAfter.Sub(notBefore).Hours())
+	if validityHours < 1 {
+		validityHours = opts.TTLInHours
+	}
+	template := GetBaseTemplate(opts.Subject, serialNumber, validityHours, isCA)
 	template.NotBefore = notBefore
-	template.NotAfter = notBefore.Add(time.Duration(opts.TTLInHours) * time.Hour)
+	template.NotAfter = notAfter
 
 	if opts.Type != TypeRootCA {
 		template.DNSNames = opts.SANs.DNSNames

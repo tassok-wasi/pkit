@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
+import { Dialogs } from "@wailsio/runtime";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Download, Copy } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -21,10 +21,9 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import {
-  copyArtifact,
-  downloadArtifact,
   errorMessage,
-  isTextArtifact,
+  gui,
+  Svc,
   type ArtifactLike,
 } from "@/lib/api";
 
@@ -40,13 +39,12 @@ type Props = {
   showTrustOnly?: boolean;
   showPassphrase?: boolean;
   showEncryptOption?: boolean;
+  entityType: Svc.AuditEntityType;
+  entityId?: string;
   onExport: (
     format: string,
     options: { trustOnly: boolean; passphrase: string; encrypt: boolean },
   ) => Promise<ExportResult>;
-  // Called only after the user actually triggers a file download so audit
-  // records reflect real exports rather than preview renders.
-  onDownload?: (artifact: ArtifactLike) => void | Promise<void>;
 };
 
 export function ExportDialog({
@@ -59,15 +57,15 @@ export function ExportDialog({
   showTrustOnly = false,
   showPassphrase = false,
   showEncryptOption = false,
+  entityType,
+  entityId,
   onExport,
-  onDownload,
 }: Props) {
   const [format, setFormat] = useState(defaultFormat ?? formats[0]);
   const [trustOnly, setTrustOnly] = useState(false);
   const [passphrase, setPassphrase] = useState("");
   const [encrypt, setEncrypt] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [result, setResult] = useState<ArtifactLike[]>([]);
 
   useEffect(() => {
     if (open) {
@@ -75,40 +73,60 @@ export function ExportDialog({
       setTrustOnly(false);
       setPassphrase("");
       setEncrypt(false);
-      setResult([]);
     }
     // Reset only when the dialog opens (or its initial format changes), not on
     // every parent render caused by inline formats arrays.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, defaultFormat]);
 
-  // Drop rendered artifacts whenever the parameters that produced them change,
-  // so a stale PEM artifact is never presented as if it matched a new format.
-  useEffect(() => {
-    setResult([]);
-  }, [format, trustOnly, passphrase, encrypt]);
-
   const handleExport = async () => {
     setBusy(true);
-    setResult([]);
     try {
       const output = await onExport(format, { trustOnly, passphrase, encrypt });
       const artifacts = Array.isArray(output) ? output : [output];
-      setResult(artifacts);
-      toast.success("Export rendered");
+      let saved = 0;
+      let directory = "";
+      for (const artifact of artifacts) {
+        const ext = artifact.filename.includes(".")
+          ? artifact.filename.split(".").pop()
+          : "";
+        const path = await Dialogs.SaveFile({
+          Title: `Save ${artifact.filename}`,
+          Filename: artifact.filename,
+          Directory: directory || undefined,
+          Filters: ext
+            ? [
+                {
+                  DisplayName: `${ext.toUpperCase()} files`,
+                  Pattern: `*.${ext}`,
+                },
+              ]
+            : undefined,
+          CanCreateDirectories: true,
+        });
+        if (!path) break;
+        const separator = path.includes("\\") ? "\\" : "/";
+        directory = path.slice(0, path.lastIndexOf(separator));
+        await gui.WriteExportArtifact(
+          entityType,
+          entityId ?? "",
+          path,
+          artifact as Parameters<typeof gui.WriteExportArtifact>[3],
+        );
+        saved++;
+      }
+      if (saved > 0) {
+        toast.success(
+          saved === 1
+            ? "Export saved"
+            : `${saved} export files saved`,
+        );
+        onOpenChange(false);
+      }
     } catch (error) {
       toast.error(errorMessage(error));
     } finally {
       setBusy(false);
-    }
-  };
-
-  const handleDownload = async (artifact: ArtifactLike) => {
-    try {
-      downloadArtifact(artifact);
-      await onDownload?.(artifact);
-    } catch (error) {
-      toast.error(errorMessage(error));
     }
   };
 
@@ -131,7 +149,6 @@ export function ExportDialog({
               value={format}
               onValueChange={(value) => {
                 setFormat(value ?? formats[0]);
-                setResult([]);
               }}
             >
               <SelectTrigger className="w-full">
@@ -199,61 +216,17 @@ export function ExportDialog({
             </div>
           )}
 
-          {result.length > 0 && (
-            <div className="grid gap-2 border border-border p-3">
-              <div className="text-xs font-medium text-muted-foreground">
-                Rendered artifacts
-              </div>
-              {result.map((artifact) => (
-                <div
-                  key={artifact.filename}
-                  className="flex flex-wrap items-center justify-between gap-2 text-xs"
-                >
-                  <span className="min-w-0 break-all">{artifact.filename}</span>
-                  <div className="flex gap-1">
-                    <Button
-                      size="xs"
-                      variant="outline"
-                      onClick={() => void handleDownload(artifact)}
-                      title="Download"
-                    >
-                      <Download />
-                      Download
-                    </Button>
-                    {isTextArtifact(artifact) && artifact.content && (
-                      <Button
-                        size="xs"
-                        variant="outline"
-                        onClick={async () => {
-                          try {
-                            await copyArtifact(artifact);
-                            toast.success("Copied to clipboard");
-                          } catch (error) {
-                            toast.error(errorMessage(error));
-                          }
-                        }}
-                        title="Copy text content"
-                      >
-                        <Copy />
-                        Copy
-                      </Button>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
         </div>
 
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>
-            Close
+            Cancel
           </Button>
           <Button
             onClick={handleExport}
             disabled={busy || (encrypt && !passphrase)}
           >
-            {busy ? "Rendering..." : "Render export"}
+            {busy ? "Exporting..." : "Export"}
           </Button>
         </DialogFooter>
       </DialogContent>

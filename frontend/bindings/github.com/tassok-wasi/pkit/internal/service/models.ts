@@ -578,7 +578,8 @@ export interface IssueRequest {
     "type": pki$0.CertType;
     "subject": pkix$0.Name;
     "sans": pki$0.SANs;
-    "ttl": string;
+    "not_before"?: string;
+    "not_after"?: string;
     "key_id": string;
     "key_type": string;
     "issuer_id": string;
@@ -825,7 +826,8 @@ export enum SettingType {
 export interface SignCSRRequest {
     "id": string;
     "type": string;
-    "ttl": string;
+    "not_before"?: string;
+    "not_after"?: string;
     "key_usages": string[] | null;
     "ext_key_usages": string[] | null;
     "path_len": number | null;

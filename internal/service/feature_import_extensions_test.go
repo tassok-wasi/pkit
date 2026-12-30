@@ -202,7 +202,8 @@ func TestCDPAndAIAExtensionsIssuanceAndTemplates(t *testing.T) {
 	leaf, err := svc.IssueCertificateDetail(ctx, IssueRequest{
 		Type:                  pki.TypeLeaf,
 		Subject:               pkix.Name{CommonName: "ext-leaf-" + suffix + ".example.test"},
-		TTL:                   "24h",
+		NotBefore:             time.Now(),
+		NotAfter:              time.Now().Add(24 * time.Hour),
 		KeyType:               "ed25519",
 		IssuerID:              root.ID,
 		KeyUsages:             []string{"digital-signature"},
@@ -219,7 +220,8 @@ func TestCDPAndAIAExtensionsIssuanceAndTemplates(t *testing.T) {
 	if _, err := svc.IssueCertificateDetail(ctx, IssueRequest{
 		Type:                  pki.TypeLeaf,
 		Subject:               pkix.Name{CommonName: "bad-ext-" + suffix + ".example.test"},
-		TTL:                   "24h",
+		NotBefore:             time.Now(),
+		NotAfter:              time.Now().Add(24 * time.Hour),
 		KeyType:               "ed25519",
 		IssuerID:              root.ID,
 		KeyUsages:             []string{"digital-signature"},

@@ -32,7 +32,8 @@ func TestNameConstraintsPolicyAndCRLInvalidityDate(t *testing.T) {
 	root, err := svc.IssueCertificateDetail(ctx, IssueRequest{
 		Type:                pki.TypeRootCA,
 		Subject:             pkix.Name{CommonName: "Constrained Root " + suffix},
-		TTL:                 "168h",
+		NotBefore:           time.Now(),
+		NotAfter:            time.Now().Add(168 * time.Hour),
 		KeyType:             "ed25519",
 		KeyUsages:           []string{"cert-sign", "crl-sign"},
 		PermittedDNSDomains: []string{"example.com"},
@@ -58,7 +59,8 @@ func TestNameConstraintsPolicyAndCRLInvalidityDate(t *testing.T) {
 	leaf, err := svc.IssueCertificateDetail(ctx, IssueRequest{
 		Type:       pki.TypeLeaf,
 		Subject:    pkix.Name{CommonName: "ok.example.com"},
-		TTL:        "24h",
+		NotBefore:  time.Now(),
+		NotAfter:   time.Now().Add(24 * time.Hour),
 		KeyType:    "ed25519",
 		IssuerID:   root.ID,
 		PolicyOIDs: []string{"1.2.3.4.5"},
@@ -68,22 +70,24 @@ func TestNameConstraintsPolicyAndCRLInvalidityDate(t *testing.T) {
 		t.Fatalf("issue permitted leaf: %v", err)
 	}
 	if _, err := svc.IssueCertificate(ctx, IssueRequest{
-		Type:     pki.TypeLeaf,
-		Subject:  pkix.Name{CommonName: "forbidden.example.com"},
-		TTL:      "24h",
-		KeyType:  "ed25519",
-		IssuerID: root.ID,
-		SANs:     pki.SANs{DNSNames: []string{"forbidden.example.com"}},
+		Type:      pki.TypeLeaf,
+		Subject:   pkix.Name{CommonName: "forbidden.example.com"},
+		NotBefore: time.Now(),
+		NotAfter:  time.Now().Add(24 * time.Hour),
+		KeyType:   "ed25519",
+		IssuerID:  root.ID,
+		SANs:      pki.SANs{DNSNames: []string{"forbidden.example.com"}},
 	}); !pkgerr.IsKind(err, pkgerr.KindValidation) {
 		t.Fatalf("excluded DNS issuance err = %v, want validation", err)
 	}
 	if _, err := svc.IssueCertificate(ctx, IssueRequest{
-		Type:     pki.TypeLeaf,
-		Subject:  pkix.Name{CommonName: "outside.test"},
-		TTL:      "24h",
-		KeyType:  "ed25519",
-		IssuerID: root.ID,
-		SANs:     pki.SANs{DNSNames: []string{"outside.test"}},
+		Type:      pki.TypeLeaf,
+		Subject:   pkix.Name{CommonName: "outside.test"},
+		NotBefore: time.Now(),
+		NotAfter:  time.Now().Add(24 * time.Hour),
+		KeyType:   "ed25519",
+		IssuerID:  root.ID,
+		SANs:      pki.SANs{DNSNames: []string{"outside.test"}},
 	}); !pkgerr.IsKind(err, pkgerr.KindValidation) {
 		t.Fatalf("unpermitted DNS issuance err = %v, want validation", err)
 	}
@@ -188,7 +192,7 @@ func TestTemplateConstraintValidationAndCSRPolicyEnforcement(t *testing.T) {
 		},
 		{
 			name: "TTL exceeds template cap",
-			req:  SignCSRRequest{Type: "LEAF", TTL: "48h", IssuerID: root.ID, TemplateID: sanTpl.ID},
+			req:  SignCSRRequest{Type: "LEAF", NotBefore: time.Now(), NotAfter: time.Now().Add(48 * time.Hour), IssuerID: root.ID, TemplateID: sanTpl.ID},
 			gen:  GenerateCSRRequest{Subject: pkix.Name{CommonName: "bad-ttl-" + suffix}, SANs: pki.SANs{DNSNames: []string{"app.example.com"}}, KeyType: "ed25519"},
 		},
 		{
@@ -331,7 +335,8 @@ func TestRenewalKeyStrategyAndTemplateDrivenRenewal(t *testing.T) {
 	leaf, err := svc.IssueCertificateDetail(ctx, IssueRequest{
 		Type:       pki.TypeLeaf,
 		Subject:    pkix.Name{CommonName: "renew-" + suffix + ".example.com"},
-		TTL:        "2h",
+		NotBefore:  time.Now(),
+		NotAfter:   time.Now().Add(2 * time.Hour),
 		IssuerID:   root.ID,
 		TemplateID: tpl.ID,
 	})

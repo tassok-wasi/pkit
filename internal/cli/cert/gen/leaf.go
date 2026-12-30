@@ -17,6 +17,7 @@ package gen
 import (
 	"context"
 	"crypto/x509/pkix"
+	"time"
 
 	"github.com/tassok-wasi/pkit/internal/cli/ui"
 	"github.com/tassok-wasi/pkit/internal/crypto"
@@ -65,6 +66,13 @@ func (lc *LeafCmd) Run(ctx context.Context, svc *service.Service) error {
 	if ttl == "" && lc.TemplateID == "" {
 		ttl = "8760h"
 	}
+	var notBefore, notAfter time.Time
+	if ttl != "" {
+		notBefore, notAfter, err = service.ValidityFromTTL(ttl)
+		if err != nil {
+			return err
+		}
+	}
 	detail, err := svc.IssueCertificateDetail(ctx, service.IssueRequest{
 		Type: pki.TypeLeaf,
 		Subject: pkix.Name{
@@ -83,7 +91,8 @@ func (lc *LeafCmd) Run(ctx context.Context, svc *service.Service) error {
 			IPAddresses:    netIps,
 			URIs:           urls,
 		},
-		TTL:                   ttl,
+		NotBefore:             notBefore,
+		NotAfter:              notAfter,
 		KeyID:                 lc.KeyID,
 		KeyType:               lc.KeyType,
 		IssuerID:              lc.IssuerID,

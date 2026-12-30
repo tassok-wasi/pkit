@@ -53,8 +53,8 @@ func TestServiceErrorKindMapping(t *testing.T) {
 	// validation
 	_, err = svc.GenerateKey(testCtx, GenerateKeyRequest{Name: " "})
 	assertKind("GenerateKey empty name", err, pkgerr.KindValidation)
-	_, err = svc.IssueCertificate(testCtx, IssueRequest{TTL: "not-a-ttl"})
-	assertKind("IssueCertificate bad TTL", err, pkgerr.KindValidation)
+	_, err = svc.IssueCertificate(testCtx, IssueRequest{NotBefore: time.Now(), NotAfter: time.Now().Add(-time.Hour)})
+	assertKind("IssueCertificate bad validity", err, pkgerr.KindValidation)
 	assertKind("UnlockKeystore empty password", svc.UnlockKeystore(testCtx, ""), pkgerr.KindValidation)
 	_, err = svc.SetSetting(testCtx, WrappedDEKSettingKey, "tampered")
 	assertKind("SetSetting reserved", err, pkgerr.KindValidation)
@@ -72,7 +72,8 @@ func TestServiceErrorKindMapping(t *testing.T) {
 	cert, err := svc.IssueCertificate(testCtx, IssueRequest{
 		Type:      pki.TypeRootCA,
 		Subject:   pkix.Name{CommonName: "Error Kind Root " + suffix},
-		TTL:       "24h",
+		NotBefore: time.Now(),
+		NotAfter:  time.Now().Add(24 * time.Hour),
 		KeyID:     key.ID,
 		KeyUsages: []string{"cert-sign", "crl-sign"},
 	})

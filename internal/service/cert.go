@@ -42,7 +42,8 @@ type IssueRequest struct {
 	Type                  pki.CertType `json:"type"`
 	Subject               pkix.Name    `json:"subject"`
 	SANs                  pki.SANs     `json:"sans"`
-	TTL                   string       `json:"ttl"`
+	NotBefore             time.Time    `json:"not_before,omitempty"`
+	NotAfter              time.Time    `json:"not_after,omitempty"`
 	KeyID                 string       `json:"key_id"`
 	KeyType               string       `json:"key_type"`
 	IssuerID              string       `json:"issuer_id"`
@@ -131,6 +132,41 @@ type ExportBundleRequest struct {
 	PassPhrase string `json:"pass_phrase"`
 }
 
+// ValidityFromTTL converts a human TTL such as "24h" into an explicit
+// NotBefore/NotAfter window. CLI commands use this to translate their TTL flag.
+func ValidityFromTTL(ttl string) (time.Time, time.Time, error) {
+	hours, err := util.ParseTTLToHours(ttl)
+	if err != nil {
+		return time.Time{}, time.Time{}, pkgerr.Validation("invalid TTL value: %v", err)
+	}
+	now := time.Now().UTC()
+	return now, now.Add(time.Duration(hours) * time.Hour), nil
+}
+
+// resolveValidity validates an explicit certificate validity window.
+func resolveValidity(notBefore, notAfter time.Time) (int, *time.Time, *time.Time, error) {
+	if notAfter.IsZero() {
+		return 0, nil, nil, pkgerr.Validation("not_after is required")
+	}
+	start := time.Now().UTC()
+	var nb *time.Time
+	if !notBefore.IsZero() {
+		t := notBefore.UTC()
+		nb = &t
+		start = t
+	}
+	na := notAfter.UTC()
+	if !na.After(start) {
+		return 0, nil, nil, pkgerr.Validation("not_after must be after not_before")
+	}
+	duration := na.Sub(start)
+	hours := int(duration / time.Hour)
+	if duration%time.Hour != 0 {
+		hours++
+	}
+	return hours, nb, &na, nil
+}
+
 // IssueCertificate issues a Root CA, Intermediate CA, or Leaf certificate and
 // persists it.
 func (s *Service) IssueCertificate(ctx context.Context, req IssueRequest) (created sqlc.Certificate, retErr error) {
@@ -146,9 +182,9 @@ func (s *Service) IssueCertificate(ctx context.Context, req IssueRequest) (creat
 		templateID = tpl.ID
 	}
 
-	hours, err := util.ParseTTLToHours(req.TTL)
+	hours, notBefore, notAfter, err := resolveValidity(req.NotBefore, req.NotAfter)
 	if err != nil {
-		return sqlc.Certificate{}, pkgerr.Validation("invalid TTL value: %v", err)
+		return sqlc.Certificate{}, err
 	}
 
 	dbKey, autoKey, err := s.resolveKey(ctx, req.KeyID, req.Subject.CommonName, req.Type, req.KeyType)
@@ -197,6 +233,8 @@ func (s *Service) IssueCertificate(ctx context.Context, req IssueRequest) (creat
 		Subject:    req.Subject,
 		SANs:       req.SANs,
 		TTLInHours: hours,
+		NotBefore:  notBefore,
+		NotAfter:   notAfter,
 		KeyPair: &pki.KeyPair{
 			PrivateKey: privateKey,
 			PublicKey:  publicKey,

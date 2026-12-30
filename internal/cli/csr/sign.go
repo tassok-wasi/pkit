@@ -16,6 +16,7 @@ package csr
 
 import (
 	"context"
+	"time"
 
 	"github.com/tassok-wasi/pkit/internal/cli/ui"
 	"github.com/tassok-wasi/pkit/internal/service"
@@ -57,10 +58,19 @@ func (sc *SignCmd) Run(ctx context.Context, svc *service.Service) error {
 			ttl = "8760h"
 		}
 	}
+	var notBefore, notAfter time.Time
+	if ttl != "" {
+		var err error
+		notBefore, notAfter, err = service.ValidityFromTTL(ttl)
+		if err != nil {
+			return err
+		}
+	}
 	detail, err := svc.SignCSRDetail(ctx, service.SignCSRRequest{
 		ID:                      sc.ID,
 		Type:                    certType,
-		TTL:                     ttl,
+		NotBefore:               notBefore,
+		NotAfter:                notAfter,
 		KeyUsages:               sc.KeyUsages,
 		ExtKeyUsages:            sc.ExtKeyUsages,
 		PathLen:                 sc.PathLen,

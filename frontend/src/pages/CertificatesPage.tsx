@@ -60,6 +60,7 @@ import {
   REVOCATION_REASONS,
   splitList,
   statusTone,
+  toDateTimeLocal,
 } from "@/lib/format";
 
 const PAGE_SIZE = 25;
@@ -562,14 +563,8 @@ export function CertificatesPage() {
           );
           return artifact;
         }}
-        onDownload={(artifact) => {
-          if (!exportTarget) return;
-          void gui.RecordExport(
-            Svc.AuditEntityType.AuditEntityCertificate,
-            exportTarget.id,
-            artifact.format || "pem",
-          );
-        }}
+        entityType={Svc.AuditEntityType.AuditEntityCertificate}
+        entityId={exportTarget?.id}
       />
     </div>
   );
@@ -588,7 +583,8 @@ function IssueCertificateDialog({
 }) {
   const [type, setType] = useState("LEAF");
   const [subject, setSubject] = useState<SubjectForm>({ ...emptySubjectForm });
-  const [ttl, setTtl] = useState("8760h");
+  const [notBefore, setNotBefore] = useState("");
+  const [notAfter, setNotAfter] = useState("");
   const [keyType, setKeyType] = useState("ecdsa-256");
   const [issuerId, setIssuerId] = useState("");
   const [templateId, setTemplateId] = useState("NONE");
@@ -608,7 +604,13 @@ function IssueCertificateDialog({
     if (!open) return;
     setType("LEAF");
     setSubject({ ...emptySubjectForm });
-    setTtl("8760h");
+    {
+      const now = new Date();
+      setNotBefore(toDateTimeLocal(now));
+      setNotAfter(
+        toDateTimeLocal(new Date(now.getTime() + 8760 * 3600 * 1000)),
+      );
+    }
     setKeyType("ecdsa-256");
     setIssuerId("");
     setTemplateId("NONE");
@@ -653,7 +655,13 @@ function IssueCertificateDialog({
     if (!tpl) {
       setType("LEAF");
       setKeyType("ecdsa-256");
-      setTtl("8760h");
+      {
+        const now = new Date();
+        setNotBefore(toDateTimeLocal(now));
+        setNotAfter(
+          toDateTimeLocal(new Date(now.getTime() + 8760 * 3600 * 1000)),
+        );
+      }
       setPathLen("");
       setCrlDistributionPoints("");
       setOcspURLs("");
@@ -665,7 +673,15 @@ function IssueCertificateDialog({
     }
     setType(tpl.cert_type || "LEAF");
     setKeyType(tpl.key_algorithm || "ecdsa-256");
-    setTtl(`${tpl.validity_hours}h`);
+    {
+      const now = new Date();
+      setNotBefore(toDateTimeLocal(now));
+      setNotAfter(
+        toDateTimeLocal(
+          new Date(now.getTime() + tpl.validity_hours * 3600 * 1000),
+        ),
+      );
+    }
     setPathLen(tpl.path_length == null ? "" : String(tpl.path_length));
     setCrlDistributionPoints(tpl.crl_distribution_points ?? "");
     setOcspURLs(tpl.ocsp_urls ?? "");
@@ -713,7 +729,8 @@ function IssueCertificateDialog({
         type: type as any,
         subject: buildSubject(subject) as any,
         sans: buildSANs(subject) as any,
-        ttl,
+        not_before: notBefore ? new Date(notBefore).toISOString() : "",
+        not_after: notAfter ? new Date(notAfter).toISOString() : "",
         key_id: "",
         key_type: keyType,
         issuer_id: type === "CA" ? "" : issuerId,
@@ -785,7 +802,7 @@ function IssueCertificateDialog({
             )}
           </div>
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="grid gap-1.5">
               <Label>Certificate type</Label>
               <Select
@@ -826,16 +843,31 @@ function IssueCertificateDialog({
                 </SelectContent>
               </Select>
             </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="grid gap-1.5">
-              <Label htmlFor="cert-ttl">TTL *</Label>
+              <Label htmlFor="cert-not-before">Not before</Label>
               <Input
-                id="cert-ttl"
-                value={ttl}
-                onChange={(event) => setTtl(event.target.value)}
-                placeholder="8760h"
+                id="cert-not-before"
+                type="datetime-local"
+                value={notBefore}
+                onChange={(event) => setNotBefore(event.target.value)}
+              />
+            </div>
+            <div className="grid gap-1.5">
+              <Label htmlFor="cert-not-after">Not after</Label>
+              <Input
+                id="cert-not-after"
+                type="datetime-local"
+                value={notAfter}
+                onChange={(event) => setNotAfter(event.target.value)}
               />
             </div>
           </div>
+          <p className="text-[10px] text-muted-foreground">
+            Certificates are valid between Not before and Not after.
+          </p>
 
           {type !== "CA" && (
             <div className="grid gap-1.5">
@@ -1106,10 +1138,10 @@ function CertificateDetailDialog({
         </DialogHeader>
 
         {!detail ? (
-          <div className="text-xs text-muted-foreground">Loading...</div>
+          <div className="text-sm text-muted-foreground">Loading...</div>
         ) : (
           <div className="grid max-h-[65vh] gap-4 overflow-y-auto pr-1">
-            <div className="grid grid-cols-1 gap-x-6 gap-y-3 text-xs sm:grid-cols-2 lg:grid-cols-3">
+            <div className="grid grid-cols-1 gap-x-6 gap-y-3 text-sm sm:grid-cols-2 lg:grid-cols-3">
               <Info label="ID" value={detail.id} mono />
               <Info label="Serial" value={detail.serial_number} mono />
               <Info label="Status" value={detail.status} />
@@ -1159,8 +1191,8 @@ function CertificateDetailDialog({
               )}
             </div>
 
-            <div className="grid gap-1 text-xs">
-              <div className="text-[10px] uppercase tracking-wide text-muted-foreground">
+            <div className="grid gap-1 text-sm">
+              <div className="text-sm uppercase tracking-wide text-muted-foreground">
                 Subject
               </div>
               <div>
@@ -1179,8 +1211,8 @@ function CertificateDetailDialog({
             {((detail.crl_distribution_points ?? []).length > 0 ||
               (detail.ocsp_urls ?? []).length > 0 ||
               (detail.ca_issuer_urls ?? []).length > 0) && (
-              <div className="grid gap-1 text-xs">
-                <div className="text-[10px] uppercase tracking-wide text-muted-foreground">
+              <div className="grid gap-1 text-sm">
+                <div className="text-sm uppercase tracking-wide text-muted-foreground">
                   Revocation and issuer endpoints
                 </div>
                 <div className="grid gap-1">
@@ -1206,8 +1238,8 @@ function CertificateDetailDialog({
               </div>
             )}
 
-            <div className="grid gap-1 text-xs">
-              <div className="text-[10px] uppercase tracking-wide text-muted-foreground">
+            <div className="grid gap-1 text-sm">
+              <div className="text-sm uppercase tracking-wide text-muted-foreground">
                 Subject Alternative Names
               </div>
               {(detail.sans ?? []).length === 0 ? (
@@ -1224,7 +1256,7 @@ function CertificateDetailDialog({
             </div>
 
             {validation && (
-              <div className="grid gap-1 border border-border p-3 text-xs">
+              <div className="grid gap-1 border border-border p-3 text-sm">
                 <div className="font-medium">Validation</div>
                 {validation.issues.length === 0 &&
                   validation.warnings.length === 0 && (
@@ -1326,7 +1358,7 @@ function CertificateDetailDialog({
               <div className="grid gap-1.5">
                 <Label>Renew certificate</Label>
                 <div className="flex flex-wrap items-center gap-2">
-                  <label className="flex items-center gap-2 text-xs">
+                  <label className="flex items-center gap-2 text-sm">
                     <Checkbox
                       checked={keepKey}
                       onCheckedChange={(checked) => setKeepKey(checked)}

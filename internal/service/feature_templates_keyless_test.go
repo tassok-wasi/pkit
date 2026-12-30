@@ -47,7 +47,8 @@ func issueTestRoot(t *testing.T, svc *Service, ctx context.Context, suffix strin
 	root, err := svc.IssueCertificateDetail(ctx, IssueRequest{
 		Type:      pki.TypeRootCA,
 		Subject:   pkix.Name{CommonName: "Feature Root " + suffix},
-		TTL:       "168h",
+		NotBefore: time.Now(),
+		NotAfter:  time.Now().Add(168 * time.Hour),
 		KeyType:   "ed25519",
 		KeyUsages: []string{"cert-sign", "crl-sign"},
 	})
@@ -101,7 +102,8 @@ func TestTemplateApplicationDuringIssuanceAndSigning(t *testing.T) {
 	override, err := svc.IssueCertificateDetail(ctx, IssueRequest{
 		Type:       pki.TypeLeaf,
 		Subject:    pkix.Name{CommonName: "override-" + suffix + ".example.test"},
-		TTL:        "1h",
+		NotBefore:  time.Now(),
+		NotAfter:   time.Now().Add(1 * time.Hour),
 		KeyType:    "ed25519",
 		IssuerID:   root.ID,
 		TemplateID: tpl.ID,
@@ -191,7 +193,8 @@ func TestKeylessExternalCSRFlows(t *testing.T) {
 		cert, err := svc.SignCSRDetail(ctx, SignCSRRequest{
 			ID:           imported.ID,
 			Type:         "LEAF",
-			TTL:          "12h",
+			NotBefore:    time.Now(),
+			NotAfter:     time.Now().Add(12 * time.Hour),
 			KeyUsages:    []string{"digital-signature"},
 			ExtKeyUsages: []string{"server-auth"},
 			IssuerID:     root.ID,

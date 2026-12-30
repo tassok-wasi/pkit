@@ -1,9 +1,16 @@
-import { useCallback, useEffect, useState } from "react";
-import { KeyRound, RefreshCw, RotateCcw, Settings2 } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { KeyRound, RefreshCw, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
   DialogContent,
@@ -15,31 +22,108 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { useConfirm } from "@/components/ConfirmProvider";
 import { ErrorBanner, PageTitle } from "@/components/Page";
 import { errorMessage, Svc, gui } from "@/lib/api";
-import { formatDate } from "@/lib/format";
+
+const GROUPS: Array<{
+  prefix: string;
+  title: string;
+  description: string;
+}> = [
+  {
+    prefix: "certificate.",
+    title: "Certificates",
+    description: "Renewal window and key handling defaults.",
+  },
+  {
+    prefix: "crl.",
+    title: "Certificate revocation lists",
+    description: "CRL validity and automatic generation.",
+  },
+  {
+    prefix: "notifications.",
+    title: "Notifications",
+    description: "Expiry and pending request alerts.",
+  },
+  {
+    prefix: "security.",
+    title: "Security",
+    description: "Keystore auto-lock behavior.",
+  },
+  {
+    prefix: "background.",
+    title: "Background maintenance",
+    description: "Scheduled refresh, backup, and health-check intervals.",
+  },
+];
+
+const LABELS: Record<string, string> = {
+  "crl.default_validity_hours": "Default CRL validity",
+  "crl.auto_generate_on_revoke": "Auto-generate CRL on revoke",
+  "certificate.renewal_window_days": "Renewal window",
+  "certificate.renewal_key_strategy": "Renewal key strategy",
+  "notifications.expiry_warning_days": "Expiry warning threshold",
+  "notifications.pending_csr_age_days": "Pending CSR age alert",
+  "security.auto_lock_minutes": "Auto-lock inactivity timeout",
+  "background.tick_interval_seconds": "Maintenance loop tick interval",
+  "background.crl_refresh_interval_minutes": "CRL refresh interval",
+  "background.renewal_interval_minutes": "Auto-renewal check interval",
+  "background.notifications_interval_minutes": "Notification scan interval",
+  "background.backup_interval_minutes": "Auto-backup interval",
+  "background.health_check_interval_minutes": "Health check interval",
+  "background.auto_backup_keep_count": "Backups to keep",
+};
+
+const UNITS: Array<[string, string]> = [
+  ["_hours", "hours"],
+  ["_days", "days"],
+  ["_minutes", "minutes"],
+  ["_seconds", "seconds"],
+];
+
+function labelFor(key: string): string {
+  if (LABELS[key]) return LABELS[key];
+  const suffix = key.includes(".") ? key.slice(key.lastIndexOf(".") + 1) : key;
+  const words = suffix.replace(/_/g, " ");
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+function unitFor(key: string): string | null {
+  for (const [suffix, unit] of UNITS) {
+    if (key.endsWith(suffix)) return unit;
+  }
+  return null;
+}
+
+function enumLabel(value: string): string {
+  return value.charAt(0).toUpperCase() + value.slice(1);
+}
 
 export function SettingsPage() {
   const confirm = useConfirm();
   const [items, setItems] = useState<Svc.SettingDetail[]>([]);
+  const [defs, setDefs] = useState<Svc.SettingDefinition[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  const [editing, setEditing] = useState<Svc.SettingDetail | null>(null);
   const [passwordOpen, setPasswordOpen] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
     setError("");
     try {
-      setItems((await gui.ListSettingDetails()) ?? []);
+      const [details, definitions] = await Promise.all([
+        gui.ListSettingDetails(),
+        gui.SettingDefinitions(),
+      ]);
+      setItems(details ?? []);
+      setDefs(definitions ?? []);
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -50,6 +134,66 @@ export function SettingsPage() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  const defByKey = useMemo(() => {
+    const map = new Map<string, Svc.SettingDefinition>();
+    for (const def of defs) map.set(def.key, def);
+    return map;
+  }, [defs]);
+
+  const grouped = useMemo(() => {
+    const groups = GROUPS.map((group) => ({
+      ...group,
+      items: [] as Svc.SettingDetail[],
+    }));
+    const other: Svc.SettingDetail[] = [];
+    for (const item of items) {
+      const match = groups.find((group) => item.key.startsWith(group.prefix));
+      if (match) match.items.push(item);
+      else other.push(item);
+    }
+    const result = groups.filter((group) => group.items.length > 0);
+    if (other.length > 0) {
+      result.push({
+        prefix: "",
+        title: "Other",
+        description: "Additional keystore settings.",
+        items: other,
+      });
+    }
+    return result;
+  }, [items]);
+
+  const save = useCallback(
+    async (key: string, value: string) => {
+      await gui.SetSettingDetail(key, value.trim());
+      toast.success("Setting saved");
+      await load();
+    },
+    [load],
+  );
+
+  const reset = useCallback(
+    async (item: Svc.SettingDetail) => {
+      if (
+        !(await confirm({
+          title: "Reset setting",
+          description: `Reset "${labelFor(item.key)}" to its default value?`,
+          confirmLabel: "Reset",
+          destructive: true,
+        }))
+      )
+        return;
+      try {
+        await gui.DeleteSetting(item.key);
+        toast.success("Setting reset");
+        await load();
+      } catch (error) {
+        toast.error(errorMessage(error));
+      }
+    },
+    [confirm, load],
+  );
 
   return (
     <div className="grid gap-4">
@@ -81,109 +225,37 @@ export function SettingsPage() {
 
       <ErrorBanner message={error} />
 
-      <Card>
-        <CardContent className="p-0">
-          <Table className="min-w-[760px]">
-            <TableHeader>
-              <TableRow>
-                <TableHead className="w-48">Key</TableHead>
-                <TableHead className="w-36">Value</TableHead>
-                <TableHead className="w-16">Type</TableHead>
-                <TableHead>Description</TableHead>
-                <TableHead className="w-44 whitespace-nowrap">
-                  Updated
-                </TableHead>
-                <TableHead className="w-28 text-right">Actions</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {items.length === 0 ? (
-                <TableRow>
-                  <TableCell
-                    colSpan={6}
-                    className="py-8 text-center text-muted-foreground"
-                  >
-                    {loading ? "Loading settings..." : "No settings found."}
-                  </TableCell>
-                </TableRow>
-              ) : (
-                items.map((item) => (
-                  <TableRow key={item.key}>
-                    <TableCell className="align-top font-mono text-[11px] break-all">
-                      {item.key}
-                    </TableCell>
-                    <TableCell className="align-top">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-medium wrap-break-word">
-                          {item.value}
-                        </span>
-                        {item.is_default && (
-                          <Badge variant="outline">default</Badge>
-                        )}
-                      </div>
-                    </TableCell>
-                    <TableCell className="align-top whitespace-nowrap">
-                      {item.type || "string"}
-                    </TableCell>
-                    <TableCell className="max-w-80 align-top text-muted-foreground whitespace-normal wrap-break-word">
-                      {item.description || "—"}
-                    </TableCell>
-                    <TableCell className="align-top whitespace-nowrap">
-                      {formatDate(item.updated_at)}
-                    </TableCell>
-                    <TableCell className="align-top text-right">
-                      <div className="flex justify-end gap-1">
-                        <Button
-                          size="xs"
-                          variant="outline"
-                          onClick={() => setEditing(item)}
-                        >
-                          <Settings2 />
-                          Edit
-                        </Button>
-                        <Button
-                          size="xs"
-                          variant="ghost"
-                          disabled={item.is_default}
-                          title="Reset to default"
-                          onClick={() => {
-                            void (async () => {
-                              if (
-                                !(await confirm({
-                                  title: "Reset setting",
-                                  description: `Reset "${item.key}" to its default value?`,
-                                  confirmLabel: "Reset",
-                                  destructive: true,
-                                }))
-                              )
-                                return;
-                              try {
-                                await gui.DeleteSetting(item.key);
-                                toast.success("Setting reset");
-                                await load();
-                              } catch (error) {
-                                toast.error(errorMessage(error));
-                              }
-                            })();
-                          }}
-                        >
-                          <RotateCcw />
-                        </Button>
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                ))
-              )}
-            </TableBody>
-          </Table>
-        </CardContent>
-      </Card>
-
-      <EditSettingDialog
-        setting={editing}
-        onOpenChange={(open) => !open && setEditing(null)}
-        onSaved={() => void load()}
-      />
+      {items.length === 0 ? (
+        <Card>
+          <CardContent className="py-8 text-center text-muted-foreground">
+            {loading ? "Loading settings..." : "No settings found."}
+          </CardContent>
+        </Card>
+      ) : (
+        <div className="grid gap-4">
+          {grouped.map((group) => (
+            <Card key={group.title}>
+              <CardHeader>
+                <CardTitle>{group.title}</CardTitle>
+                <CardDescription>{group.description}</CardDescription>
+              </CardHeader>
+              <CardContent className="p-0">
+                <div className="divide-y divide-border border-t">
+                  {group.items.map((item) => (
+                    <SettingRow
+                      key={item.key}
+                      item={item}
+                      def={defByKey.get(item.key)}
+                      onSave={save}
+                      onReset={reset}
+                    />
+                  ))}
+                </div>
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      )}
 
       <ChangePasswordDialog
         open={passwordOpen}
@@ -193,66 +265,134 @@ export function SettingsPage() {
   );
 }
 
-function EditSettingDialog({
-  setting,
-  onOpenChange,
-  onSaved,
+function SettingRow({
+  item,
+  def,
+  onSave,
+  onReset,
 }: {
-  setting: Svc.SettingDetail | null;
-  onOpenChange: (open: boolean) => void;
-  onSaved: () => void;
+  item: Svc.SettingDetail;
+  def?: Svc.SettingDefinition;
+  onSave: (key: string, value: string) => Promise<void>;
+  onReset: (item: Svc.SettingDetail) => Promise<void>;
 }) {
-  const [value, setValue] = useState("");
+  const [draft, setDraft] = useState(item.value);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    if (setting) setValue(setting.value);
-  }, [setting]);
+    setDraft(item.value);
+  }, [item.value]);
 
-  const submit = async () => {
-    if (!setting) return;
+  const type = (item.type || "string") as string;
+  const unit = type === "int" ? unitFor(item.key) : null;
+  const dirty = draft !== item.value;
+
+  const persist = async (value: string) => {
+    if (value === item.value) return;
     setBusy(true);
     try {
-      await gui.SetSettingDetail(setting.key, value.trim());
-      toast.success("Setting saved");
-      onOpenChange(false);
-      onSaved();
+      await onSave(item.key, value);
     } catch (error) {
       toast.error(errorMessage(error));
+      setDraft(item.value);
     } finally {
       setBusy(false);
     }
   };
 
+  const label = labelFor(item.key);
+
   return (
-    <Dialog open={setting !== null} onOpenChange={onOpenChange}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>Edit setting</DialogTitle>
-          <DialogDescription>
-            <span className="font-mono">{setting?.key}</span>
-            {setting?.description ? ` — ${setting.description}` : ""}
-          </DialogDescription>
-        </DialogHeader>
-        <div className="grid gap-1.5">
-          <Label htmlFor="setting-value">Value</Label>
-          <Input
-            id="setting-value"
-            value={value}
-            onChange={(event) => setValue(event.target.value)}
-            autoFocus
-          />
+    <div className="flex flex-col gap-2 px-(--card-spacing) py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+      <div className="min-w-0">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-sm font-medium">{label}</span>
+          {!item.is_default && <Badge variant="outline">modified</Badge>}
         </div>
-        <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)}>
-            Cancel
-          </Button>
-          <Button onClick={submit} disabled={busy}>
-            {busy ? "Saving..." : "Save"}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+        {item.description && (
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            {item.description}
+          </p>
+        )}
+      </div>
+
+      <div className="flex shrink-0 items-center gap-2">
+        {type === "bool" ? (
+          <label className="flex cursor-pointer items-center gap-2 text-xs">
+            <Checkbox
+              checked={item.value === "true"}
+              disabled={busy}
+              onCheckedChange={(checked) => {
+                void persist(checked ? "true" : "false");
+              }}
+            />
+            {item.value === "true" ? "Enabled" : "Disabled"}
+          </label>
+        ) : type === "enum" && def?.allowed && def.allowed.length > 0 ? (
+          <Select
+            items={def.allowed.map((value) => ({
+              value,
+              label: enumLabel(value),
+            }))}
+            value={item.value}
+            onValueChange={(value) => {
+              if (value) void persist(value);
+            }}
+            disabled={busy}
+          >
+            <SelectTrigger className="w-36">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {def.allowed.map((value) => (
+                <SelectItem key={value} value={value}>
+                  {enumLabel(value)}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        ) : (
+          <div className={unit ? "relative w-44" : "relative w-56"}>
+            <Input
+              className={unit ? "pr-24 text-right tabular-nums" : undefined}
+              type={type === "int" ? "number" : "text"}
+              min={type === "int" ? 0 : undefined}
+              value={draft}
+              disabled={busy}
+              onChange={(event) => setDraft(event.target.value)}
+              onStep={(value) => {
+                setDraft(value);
+                void persist(value);
+              }}
+              onBlur={() => {
+                if (dirty) void persist(draft);
+              }}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && dirty) {
+                  event.currentTarget.blur();
+                }
+              }}
+            />
+            {unit && (
+              <span className="pointer-events-none absolute inset-y-0 right-8 flex items-center text-[10px] text-muted-foreground">
+                {unit}
+              </span>
+            )}
+          </div>
+        )}
+
+        <Button
+          size="xs"
+          variant="ghost"
+          className={item.is_default ? "invisible" : undefined}
+          disabled={item.is_default || busy}
+          title="Reset to default"
+          onClick={() => void onReset(item)}
+        >
+          <RotateCcw />
+        </Button>
+      </div>
+    </div>
   );
 }
 
