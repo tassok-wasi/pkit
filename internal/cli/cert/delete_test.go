@@ -136,7 +136,8 @@ func TestDeleteCmd_Run(t *testing.T) {
 		{
 			name: "delete unreferenced certificate successfully",
 			cmd: DeleteCmd{
-				ID: dbFreeCert.ID,
+				ID:  dbFreeCert.ID,
+				Yes: true,
 			},
 			wantErr:    false,
 			verifyGone: true,
@@ -144,14 +145,16 @@ func TestDeleteCmd_Run(t *testing.T) {
 		{
 			name: "delete certificate used as CRL issuer returns error",
 			cmd: DeleteCmd{
-				ID: dbRefCert.ID,
+				ID:  dbRefCert.ID,
+				Yes: true,
 			},
 			wantErr: true,
 		},
 		{
 			name: "delete certificate referenced as issuer by another cert is rejected",
 			cmd: DeleteCmd{
-				ID: dbIssuerCert.ID,
+				ID:  dbIssuerCert.ID,
+				Yes: true,
 			},
 			wantErr:    true,
 			verifyGone: false,
@@ -159,7 +162,8 @@ func TestDeleteCmd_Run(t *testing.T) {
 		{
 			name: "delete non-existent certificate returns error",
 			cmd: DeleteCmd{
-				ID: "999999",
+				ID:  "999999",
+				Yes: true,
 			},
 			wantErr: true,
 		},

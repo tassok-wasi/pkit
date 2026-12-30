@@ -4,6 +4,8 @@ go 1.26.5
 
 require (
 	github.com/alecthomas/kong v1.16.0
+	github.com/chzyer/readline v1.5.1
+	github.com/mattn/go-shellwords v1.0.18
 	github.com/mattn/go-sqlite3 v1.14.48
 	github.com/pressly/goose/v3 v3.27.3
 	github.com/wailsapp/wails/v3 v3.2.0

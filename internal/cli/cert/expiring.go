@@ -17,19 +17,20 @@ package cert
 import (
 	"context"
 	"fmt"
-	"os"
-	"text/tabwriter"
 	"time"
 
+	"github.com/tassok-wasi/pkit/internal/cli/ui"
 	"github.com/tassok-wasi/pkit/internal/service"
 	"github.com/tassok-wasi/pkit/internal/util"
 )
 
 type ExpiringCmd struct {
 	Within string `name:"within" default:"720h" help:"Expiry window duration (e.g., 24h, 720h, 30d)."`
+	JSON   bool   `name:"json" short:"j" help:"Output expiring certificates in JSON format."`
 }
 
 func (c *ExpiringCmd) Run(ctx context.Context, svc *service.Service) error {
+	p := ui.FromContext(ctx)
 	hours, err := util.ParseTTLToHours(c.Within)
 	if err != nil {
 		return fmt.Errorf("invalid expiry window: %w", err)
@@ -38,17 +39,32 @@ func (c *ExpiringCmd) Run(ctx context.Context, svc *service.Service) error {
 	if err != nil {
 		return err
 	}
+	if c.JSON {
+		return p.JSON(items)
+	}
 	if len(items) == 0 {
-		fmt.Println("No certificates are expiring within the requested window.")
+		p.Hint("No certificates are expiring within the requested window.")
 		return nil
 	}
-	w := tabwriter.NewWriter(os.Stdout, 0, 0, 4, ' ', 0)
-	fmt.Fprintln(w, "ID\tCOMMON NAME\tTYPE\tSTATUS\tNOT AFTER")
-	fmt.Fprintln(w, "--\t-----------\t----\t------\t---------")
+	rows := make([][]ui.Cell, 0, len(items))
 	for _, item := range items {
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n",
-			item.ID, item.CommonName, item.Type, item.Status,
-			item.NotAfter.Format("2006-01-02 15:04:05"))
+		rows = append(rows, []ui.Cell{
+			ui.Plain(item.ID),
+			ui.Plain(item.CommonName),
+			ui.Styled(item.Type, ui.CertTypeStyle(item.Type)),
+			ui.Styled(item.Status, ui.StatusStyle(item.Status)),
+			ui.Styled(ui.FormatExpiry(item.NotAfter), ui.ExpiryStyle(item.NotAfter)),
+		})
 	}
-	return w.Flush()
+	p.Table(ui.Table{
+		Columns: []ui.Column{
+			{Header: "ID"},
+			{Header: "Common Name", MaxWidth: 36},
+			{Header: "Type"},
+			{Header: "Status"},
+			{Header: "Not After"},
+		},
+		Rows: rows,
+	})
+	return nil
 }

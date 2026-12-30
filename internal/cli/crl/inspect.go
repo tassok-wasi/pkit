@@ -17,17 +17,26 @@ package crl
 import (
 	"context"
 	"fmt"
-	"os"
-	"text/tabwriter"
 
+	"github.com/tassok-wasi/pkit/internal/cli/ui"
 	"github.com/tassok-wasi/pkit/internal/service"
 )
 
 type InspectCmd struct {
-	ID string `arg:"" help:"ID of the CRL to inspect."`
+	ID   string `arg:"" help:"ID of the CRL to inspect."`
+	JSON bool   `name:"json" short:"j" help:"Output CRL details in JSON format."`
 }
 
 func (ic *InspectCmd) Run(ctx context.Context, svc *service.Service) error {
+	p := ui.FromContext(ctx)
+	if ic.JSON {
+		detail, err := svc.GetCRLDetail(ctx, ic.ID)
+		if err != nil {
+			return err
+		}
+		return p.JSON(detail)
+	}
+
 	crlRecord, err := svc.GetCRL(ctx, ic.ID)
 	if err != nil {
 		return err
@@ -38,41 +47,44 @@ func (ic *InspectCmd) Run(ctx context.Context, svc *service.Service) error {
 		return err
 	}
 
-	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
+	p.Title("CRL Document Inspection")
+	p.Println()
+	p.KVBlock([]ui.KV{
+		{Key: "DB Record Name", Value: crlRecord.Name},
+		{Key: "CRL Number", Value: parsedCRL.Number.String()},
+		{Key: "Signature Algo", Value: parsedCRL.SignatureAlgorithm.String()},
+		{Key: "This Update", Value: ui.FormatTime(parsedCRL.ThisUpdate)},
+		{Key: "Next Update", Value: ui.FormatTime(parsedCRL.NextUpdate), ValueStyle: ui.ExpiryStyle(parsedCRL.NextUpdate)},
+		{Key: "Revoked Count", Value: fmt.Sprintf("%d", len(parsedCRL.RevokedCertificateEntries))},
+	}, "")
+	p.Println()
 
-	fmt.Fprintln(w, "CRL DOCUMENT INSPECTION")
-	fmt.Fprintln(w, "=======================")
-	fmt.Fprintf(w, "DB Record Name:\t%s\n", crlRecord.Name)
-	fmt.Fprintf(w, "CRL Number:\t%s\n", parsedCRL.Number.String())
-	fmt.Fprintf(w, "Signature Algo:\t%s\n", parsedCRL.SignatureAlgorithm.String())
-	fmt.Fprintf(w, "This Update:\t%s\n", parsedCRL.ThisUpdate.Format("2006-01-02 15:04:05"))
-	fmt.Fprintf(w, "Next Update:\t%s\n", parsedCRL.NextUpdate.Format("2006-01-02 15:04:05"))
-	fmt.Fprintf(w, "Revoked Count:\t%d\n", len(parsedCRL.RevokedCertificateEntries))
-	fmt.Fprintln(w)
-
-	fmt.Fprintln(w, "REVOKED CERTIFICATES LIST")
-	fmt.Fprintln(w, "--------------------------------------------------------")
-	fmt.Fprintln(w, "SERIAL NUMBER (HEX)\tREVOCATION TIME\tREASON CODE")
-	fmt.Fprintln(w, "-------------------\t---------------\t-----------")
-
+	p.Section("Revoked Certificates List")
 	if len(parsedCRL.RevokedCertificateEntries) == 0 {
-		fmt.Fprintln(w, "(No entries found inside this CRL document)")
-	} else {
-		for _, rc := range parsedCRL.RevokedCertificateEntries {
-			reasonCodeStr := "Unspecified"
-			for _, ext := range rc.Extensions {
-				if ext.Id.Equal([]int{2, 5, 29, 21}) && len(ext.Value) == 3 {
-					reasonCodeStr = fmt.Sprintf("%d", ext.Value[2])
-				}
-			}
-
-			fmt.Fprintf(w, "%X\t%s\t%s\n",
-				rc.SerialNumber,
-				rc.RevocationTime.Format("2006-01-02 15:04:05"),
-				reasonCodeStr,
-			)
-		}
+		p.Hint("  (No entries found inside this CRL document)")
+		return nil
 	}
-
-	return w.Flush()
+	rows := make([][]ui.Cell, 0, len(parsedCRL.RevokedCertificateEntries))
+	for _, rc := range parsedCRL.RevokedCertificateEntries {
+		reasonCodeStr := "Unspecified"
+		for _, ext := range rc.Extensions {
+			if ext.Id.Equal([]int{2, 5, 29, 21}) && len(ext.Value) == 3 {
+				reasonCodeStr = fmt.Sprintf("%d", ext.Value[2])
+			}
+		}
+		rows = append(rows, []ui.Cell{
+			ui.Plain(fmt.Sprintf("%X", rc.SerialNumber)),
+			ui.Plain(ui.FormatTime(rc.RevocationTime)),
+			ui.Plain(reasonCodeStr),
+		})
+	}
+	p.Table(ui.Table{
+		Columns: []ui.Column{
+			{Header: "Serial Number (Hex)"},
+			{Header: "Revocation Time"},
+			{Header: "Reason Code"},
+		},
+		Rows: rows,
+	})
+	return nil
 }

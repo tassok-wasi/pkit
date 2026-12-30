@@ -17,17 +17,29 @@ package csr
 import (
 	"context"
 	"fmt"
-	"os"
-	"text/tabwriter"
 
+	"github.com/tassok-wasi/pkit/internal/cli/ui"
 	"github.com/tassok-wasi/pkit/internal/service"
 )
 
 type VerifyCmd struct {
-	ID string `arg:"" help:"ID of the CSR to verify."`
+	ID   string `arg:"" help:"ID of the CSR to verify."`
+	JSON bool   `name:"json" short:"j" help:"Output verification result in JSON format."`
+}
+
+type verifyOutput struct {
+	ID          string   `json:"id"`
+	Valid       bool     `json:"valid"`
+	CommonName  string   `json:"common_name"`
+	DNSNames    []string `json:"dns_names"`
+	IPAddresses []string `json:"ip_addresses"`
+	KeyType     string   `json:"key_type"`
+	Status      string   `json:"status"`
+	Issues      []string `json:"issues"`
 }
 
 func (vc *VerifyCmd) Run(ctx context.Context, svc *service.Service) error {
+	p := ui.FromContext(ctx)
 	csrRecord, err := svc.GetCSR(ctx, vc.ID)
 	if err != nil {
 		return err
@@ -38,27 +50,57 @@ func (vc *VerifyCmd) Run(ctx context.Context, svc *service.Service) error {
 		return err
 	}
 
-	// --- PRINT DIAGNOSTIC REPORT ---
-	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
-	fmt.Fprintf(w, "PROPERTY\tVALUE\n")
-	fmt.Fprintf(w, "--------\t-----\n")
-	fmt.Fprintf(w, "CSR ID\t%s\n", csrRecord.ID)
-	fmt.Fprintf(w, "Common Name\t%s\n", result.CSR.Subject.CommonName)
-	fmt.Fprintf(w, "DNS Names (SANs)\t%v\n", result.CSR.DNSNames)
-	fmt.Fprintf(w, "IP Addresses\t%v\n", result.CSR.IPAddresses)
-	fmt.Fprintf(w, "Key Type\t%s\n", result.KeyDetail)
-	fmt.Fprintf(w, "Status\t%s\n", csrRecord.Status)
-	w.Flush()
+	if vc.JSON {
+		ips := make([]string, 0, len(result.CSR.IPAddresses))
+		for _, ip := range result.CSR.IPAddresses {
+			ips = append(ips, ip.String())
+		}
+		dns := result.CSR.DNSNames
+		if dns == nil {
+			dns = []string{}
+		}
+		issues := result.Issues
+		if issues == nil {
+			issues = []string{}
+		}
+		if err := p.JSON(verifyOutput{
+			ID:          csrRecord.ID,
+			Valid:       len(result.Issues) == 0,
+			CommonName:  result.CSR.Subject.CommonName,
+			DNSNames:    dns,
+			IPAddresses: ips,
+			KeyType:     result.KeyDetail,
+			Status:      csrRecord.Status,
+			Issues:      issues,
+		}); err != nil {
+			return err
+		}
+		if len(result.Issues) > 0 {
+			return fmt.Errorf("CSR verification failed")
+		}
+		return nil
+	}
 
-	fmt.Println()
+	p.Section("CSR Verification")
+	p.KVBlock([]ui.KV{
+		{Key: "CSR ID", Value: csrRecord.ID},
+		{Key: "Common Name", Value: result.CSR.Subject.CommonName},
+		{Key: "DNS Names (SANs)", Value: fmt.Sprintf("%v", result.CSR.DNSNames)},
+		{Key: "IP Addresses", Value: fmt.Sprintf("%v", result.CSR.IPAddresses)},
+		{Key: "Key Type", Value: result.KeyDetail},
+		{Key: "Status", Value: csrRecord.Status, ValueStyle: ui.StatusStyle(csrRecord.Status)},
+	}, "  ")
+
 	if len(result.Issues) > 0 {
-		fmt.Println(" Verification Failed with the following issues:")
+		p.Println()
+		p.Error("Verification Failed with the following issues:")
 		for _, issue := range result.Issues {
-			fmt.Printf("  - %s\n", issue)
+			p.Printf("  %s\n", p.StyleText("- "+issue, ui.Error))
 		}
 		return fmt.Errorf("CSR verification failed")
 	}
 
-	fmt.Println(" CSR passed all integrity and policy checks!")
+	p.Println()
+	p.Success("CSR passed all integrity and policy checks!")
 	return nil
 }

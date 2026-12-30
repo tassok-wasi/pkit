@@ -17,9 +17,8 @@ package crl
 import (
 	"context"
 	"fmt"
-	"os"
-	"text/tabwriter"
 
+	"github.com/tassok-wasi/pkit/internal/cli/ui"
 	"github.com/tassok-wasi/pkit/internal/service"
 )
 
@@ -28,26 +27,25 @@ type ReadCmd struct {
 }
 
 func (rc *ReadCmd) Run(ctx context.Context, svc *service.Service) error {
+	p := ui.FromContext(ctx)
 	crl, err := svc.GetCRL(ctx, rc.ID)
 	if err != nil {
 		return err
 	}
 
-	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
+	p.Section("Database Record Metadata")
+	p.KVBlock([]ui.KV{
+		{Key: "ID", Value: crl.ID},
+		{Key: "Name", Value: crl.Name},
+		{Key: "CRL Number", Value: fmt.Sprintf("%d", crl.CrlNumber)},
+		{Key: "Issuer ID", Value: crl.IssuerID},
+		{Key: "This Update", Value: ui.FormatTime(crl.ThisUpdate)},
+		{Key: "Next Update", Value: ui.FormatTime(crl.NextUpdate), ValueStyle: ui.ExpiryStyle(crl.NextUpdate)},
+		{Key: "Created At", Value: ui.FormatTime(crl.CreatedAt)},
+	}, "  ")
 
-	fmt.Fprintln(w, "DATABASE RECORD METADATA")
-	fmt.Fprintln(w, "------------------------")
-	fmt.Fprintf(w, "ID:\t%s\n", crl.ID)
-	fmt.Fprintf(w, "Name:\t%s\n", crl.Name)
-	fmt.Fprintf(w, "CRL Number:\t%d\n", crl.CrlNumber)
-	fmt.Fprintf(w, "Issuer ID:\t%s\n", crl.IssuerID)
-	fmt.Fprintf(w, "This Update:\t%s\n", crl.ThisUpdate.Format("2006-01-02 15:04:05"))
-	fmt.Fprintf(w, "Next Update:\t%s\n", crl.NextUpdate.Format("2006-01-02 15:04:05"))
-	fmt.Fprintf(w, "Created At:\t%s\n", crl.CreatedAt.Format("2006-01-02 15:04:05"))
-
-	fmt.Fprintln(w, "\nRAW PEM DATA")
-	fmt.Fprintln(w, "------------")
-	fmt.Fprintln(w, crl.CrlPem)
-
-	return w.Flush()
+	p.Println()
+	p.Section("Raw PEM Data")
+	p.Println(crl.CrlPem)
+	return nil
 }

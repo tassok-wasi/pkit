@@ -18,26 +18,40 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/tassok-wasi/pkit/internal/cli/ui"
 	"github.com/tassok-wasi/pkit/internal/service"
 )
 
 type BulkRejectCmd struct {
 	IDs    []string `arg:"" help:"IDs of the CSRs to reject."`
 	Reason string   `name:"reason" short:"r" required:"" help:"Rejection reason."`
+	Yes    bool     `name:"yes" short:"y" help:"Skip confirmation prompt."`
 }
 
 func (c *BulkRejectCmd) Run(ctx context.Context, svc *service.Service) error {
+	p := ui.FromContext(ctx)
+	confirmed, err := ui.Confirm(ctx, fmt.Sprintf("Reject %d CSR(s)?", len(c.IDs)), c.Yes)
+	if err != nil {
+		return err
+	}
+	if !confirmed {
+		return nil
+	}
 	result, err := svc.BulkRejectCSRs(ctx, service.BulkRequest{IDs: c.IDs, Reason: c.Reason})
 	if err != nil {
 		return err
 	}
 	for _, item := range result.Items {
 		if item.Status == service.BulkStatusSucceeded {
-			fmt.Printf("reject %s (%s)\n", item.ID, item.Name)
+			p.Success("reject %s (%s)", item.ID, item.Name)
 		} else {
-			fmt.Printf("reject %s (%s) failed: %s\n", item.ID, item.Name, item.Message)
+			p.Error("reject %s (%s) failed: %s", item.ID, item.Name, item.Message)
 		}
 	}
-	fmt.Printf("Bulk complete: %d succeeded, %d failed.\n", result.Succeeded, result.Failed)
+	if result.Failed > 0 {
+		p.Warn("Bulk complete: %d succeeded, %d failed.", result.Succeeded, result.Failed)
+	} else {
+		p.Success("Bulk complete: %d succeeded, %d failed.", result.Succeeded, result.Failed)
+	}
 	return nil
 }

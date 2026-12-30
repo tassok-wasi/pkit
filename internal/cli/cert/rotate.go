@@ -15,8 +15,8 @@ package cert
 
 import (
 	"context"
-	"fmt"
 
+	"github.com/tassok-wasi/pkit/internal/cli/ui"
 	"github.com/tassok-wasi/pkit/internal/service"
 )
 
@@ -43,7 +43,7 @@ func (rc *RotateCmd) Run(ctx context.Context, svc *service.Service) error {
 		return err
 	}
 
-	fmt.Printf("Certificate rotated: %s (old serial %s, new serial %s, type %s)\n",
+	ui.FromContext(ctx).Success("Certificate rotated: %s (old serial %s, new serial %s, type %s)",
 		detail.ID, oldCert.SerialNumber, detail.SerialNumber, detail.Type)
 	return nil
 }

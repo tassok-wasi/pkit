@@ -16,8 +16,8 @@ package csr
 
 import (
 	"context"
-	"fmt"
 
+	"github.com/tassok-wasi/pkit/internal/cli/ui"
 	"github.com/tassok-wasi/pkit/internal/service"
 )
 
@@ -64,7 +64,7 @@ func (sc *SignCmd) Run(ctx context.Context, svc *service.Service) error {
 		return err
 	}
 
-	fmt.Printf("Certificate created: %s (CSR %s, serial %s, type %s)\n",
+	ui.FromContext(ctx).Success("Certificate created: %s (CSR %s, serial %s, type %s)",
 		detail.ID, sc.ID, detail.SerialNumber, detail.Type)
 	return nil
 }

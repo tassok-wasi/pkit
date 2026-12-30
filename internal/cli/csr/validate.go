@@ -18,14 +18,24 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/tassok-wasi/pkit/internal/cli/ui"
 	"github.com/tassok-wasi/pkit/internal/service"
 )
 
 type ValidateCmd struct {
-	ID string `arg:"" help:"ID of the CSR to validate."`
+	ID   string `arg:"" help:"ID of the CSR to validate."`
+	JSON bool   `name:"json" short:"j" help:"Output validation result in JSON format."`
+}
+
+type validateOutput struct {
+	ID       string   `json:"id"`
+	Valid    bool     `json:"valid"`
+	Warnings []string `json:"warnings"`
+	Issues   []string `json:"issues"`
 }
 
 func (vc *ValidateCmd) Run(ctx context.Context, svc *service.Service) error {
+	p := ui.FromContext(ctx)
 	csr, err := svc.GetParsedCSR(ctx, vc.ID)
 	if err != nil {
 		return err
@@ -36,25 +46,40 @@ func (vc *ValidateCmd) Run(ctx context.Context, svc *service.Service) error {
 		return err
 	}
 
-	fmt.Printf("Validating CSR ID %s [%s]...\n\n", vc.ID, csr.Subject.CommonName)
+	if vc.JSON {
+		warnings := result.Warnings
+		if warnings == nil {
+			warnings = []string{}
+		}
+		issues := result.Issues
+		if issues == nil {
+			issues = []string{}
+		}
+		if err := p.JSON(validateOutput{ID: vc.ID, Valid: len(result.Issues) == 0, Warnings: warnings, Issues: issues}); err != nil {
+			return err
+		}
+		if len(result.Issues) > 0 {
+			return fmt.Errorf("csr validation failed with %d error(s)", len(result.Issues))
+		}
+		return nil
+	}
 
-	// Output Warnings
+	p.Title("Validating CSR ID %s [%s]...", vc.ID, csr.Subject.CommonName)
 	if len(result.Warnings) > 0 {
-		fmt.Println(" Warnings:")
+		p.Warn("Warnings:")
 		for _, w := range result.Warnings {
-			fmt.Printf("  - %s\n", w)
+			p.Printf("  %s\n", p.StyleText("- "+w, ui.Warning))
 		}
 	}
 
-	// Output Issues & Exit Status
 	if len(result.Issues) > 0 {
-		fmt.Println("\n Validation Failed:")
+		p.Error("Validation Failed:")
 		for _, issue := range result.Issues {
-			fmt.Printf("  - %s\n", issue)
+			p.Printf("  %s\n", p.StyleText("- "+issue, ui.Error))
 		}
 		return fmt.Errorf("csr validation failed with %d error(s)", len(result.Issues))
 	}
 
-	fmt.Println(" All CSR sanity checks passed!")
+	p.Success("All CSR sanity checks passed!")
 	return nil
 }

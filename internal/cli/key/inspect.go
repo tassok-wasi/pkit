@@ -21,10 +21,8 @@ import (
 	"crypto/rsa"
 	"encoding/hex"
 	"fmt"
-	"os"
-	"strings"
-	"text/tabwriter"
 
+	"github.com/tassok-wasi/pkit/internal/cli/ui"
 	"github.com/tassok-wasi/pkit/internal/service"
 	"github.com/tassok-wasi/pkit/internal/util"
 )
@@ -32,12 +30,41 @@ import (
 type InspectCmd struct {
 	ID       string `arg:"" help:"ID of the key pair to inspect."`
 	Validate bool   `name:"validate" short:"v" help:"Verify the mathematical integrity and validity of the private key."`
+	JSON     bool   `name:"json" short:"j" help:"Output key details in JSON format."`
+}
+
+type keyValidation struct {
+	Valid   bool   `json:"valid"`
+	Message string `json:"message"`
+}
+
+type inspectJSONOutput struct {
+	service.KeyDetail
+	Validation *keyValidation `json:"validation,omitempty"`
 }
 
 func (ic *InspectCmd) Run(ctx context.Context, svc *service.Service) error {
+	p := ui.FromContext(ctx)
 	key, err := svc.GetKey(ctx, ic.ID)
 	if err != nil {
 		return err
+	}
+
+	if ic.JSON {
+		detail, err := svc.GetKeyDetail(ctx, ic.ID)
+		if err != nil {
+			return err
+		}
+		out := inspectJSONOutput{KeyDetail: detail}
+		if ic.Validate {
+			privateKey, publicKey, err := svc.GetParsedKey(ctx, ic.ID)
+			if err != nil {
+				return err
+			}
+			validation := validateKeyMaterial(privateKey, publicKey)
+			out.Validation = &validation
+		}
+		return p.JSON(out)
 	}
 
 	privateKey, publicKey, err := svc.GetParsedKey(ctx, ic.ID)
@@ -45,94 +72,133 @@ func (ic *InspectCmd) Run(ctx context.Context, svc *service.Service) error {
 		return err
 	}
 
-	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
+	p.Title("Key Inspection Report — %s", key.Name)
+	p.Println()
+	p.KVBlock([]ui.KV{{Key: "Status", Value: key.Status, ValueStyle: ui.StatusStyle(key.Status)}}, "")
+	p.Rule()
 
-	fmt.Fprintf(w, "Key Inspection Report — %s\n", key.Name)
-	fmt.Fprintln(w, strings.Repeat("─", 60))
+	p.Section("Private Key")
+	p.KVBlock(inspectPrivateKeyPairs(privateKey, ic.Validate), "  ")
+	p.Rule()
 
-	ic.inspectPrivateKey(w, privateKey, ic.Validate)
+	p.Section("Public Key")
+	p.KVBlock(inspectPublicKeyPairs(publicKey, ic.Validate), "  ")
+	p.Rule()
 
-	fmt.Fprintln(w, strings.Repeat("─", 60))
-
-	ic.inspectPublicKey(w, publicKey, ic.Validate)
-
-	fmt.Fprintln(w, strings.Repeat("─", 60))
-
-	return w.Flush()
+	return nil
 }
 
-func (ic *InspectCmd) inspectPrivateKey(w *tabwriter.Writer, key any, validate bool) {
-	fmt.Fprintln(w, "[ PRIVATE KEY ]")
+func validateKeyMaterial(privateKey, publicKey any) keyValidation {
+	switch k := privateKey.(type) {
+	case *rsa.PrivateKey:
+		if err := k.Validate(); err != nil {
+			return keyValidation{Valid: false, Message: err.Error()}
+		}
+		return keyValidation{Valid: true, Message: "Mathematically sound"}
+	case *ecdsa.PrivateKey:
+		if _, err := k.ECDH(); err != nil {
+			return keyValidation{Valid: false, Message: err.Error()}
+		}
+	case ed25519.PrivateKey:
+		// Ed25519 private keys are validated by construction.
+	default:
+		return keyValidation{Valid: false, Message: fmt.Sprintf("unknown private key type %T", k)}
+	}
+	switch k := publicKey.(type) {
+	case *ecdsa.PublicKey:
+		if _, err := k.ECDH(); err != nil {
+			return keyValidation{Valid: false, Message: err.Error()}
+		}
+	}
+	return keyValidation{Valid: true, Message: "Key material is valid"}
+}
+
+func inspectPrivateKeyPairs(key any, validate bool) []ui.KV {
 	switch k := key.(type) {
 	case *rsa.PrivateKey:
-		fmt.Fprintln(w, "  Algorithm:\tRSA")
-		fmt.Fprintf(w, "  Modulus Size:\t%d-bit\n", k.Size()*8)
-		fmt.Fprintf(w, "  Public Exponent (e):\t%d (0x%x)\n", k.E, k.E)
-		fmt.Fprintf(w, "  Modulus Fingerprint:\t%s...\n", util.TruncateHex(k.N.Bytes()))
-		fmt.Fprintf(w, "  Prime P Size:\t%d bits\n", len(k.Primes[0].Bytes())*8)
-		fmt.Fprintf(w, "  Prime Q Size:\t%d bits\n", len(k.Primes[1].Bytes())*8)
+		pairs := []ui.KV{
+			{Key: "Algorithm", Value: "RSA"},
+			{Key: "Modulus Size", Value: fmt.Sprintf("%d-bit", k.Size()*8)},
+			{Key: "Public Exponent (e)", Value: fmt.Sprintf("%d (0x%x)", k.E, k.E)},
+			{Key: "Modulus Fingerprint", Value: util.TruncateHex(k.N.Bytes()) + "..."},
+			{Key: "Prime P Size", Value: fmt.Sprintf("%d bits", len(k.Primes[0].Bytes())*8)},
+			{Key: "Prime Q Size", Value: fmt.Sprintf("%d bits", len(k.Primes[1].Bytes())*8)},
+		}
 		if validate {
 			if err := k.Validate(); err != nil {
-				fmt.Fprintf(w, "  Validation Failed:\t%s\n", err)
+				pairs = append(pairs, ui.KV{Key: "Validation Failed", Value: err.Error(), ValueStyle: ui.Error})
 			} else {
-				fmt.Fprintln(w, "  Validation Status:\tMathematically sound")
+				pairs = append(pairs, ui.KV{Key: "Validation Status", Value: "Mathematically sound", ValueStyle: ui.Success})
 			}
 		}
+		return pairs
 
 	case *ecdsa.PrivateKey:
-		fmt.Fprintln(w, "  Algorithm:\tECDSA")
-		fmt.Fprintf(w, "  Curve:\t%s\n", k.Params().Name)
-		fmt.Fprintf(w, "  Order (N):\t%s...\n", util.TruncateHex(k.Params().N.Bytes()))
-		fmt.Fprintln(w, "  Private Scalar (D):\t[hidden]")
+		pairs := []ui.KV{
+			{Key: "Algorithm", Value: "ECDSA"},
+			{Key: "Curve", Value: k.Params().Name},
+			{Key: "Order (N)", Value: util.TruncateHex(k.Params().N.Bytes()) + "..."},
+			{Key: "Private Scalar (D)", Value: "[hidden]"},
+		}
 		if validate {
 			if _, err := k.ECDH(); err == nil {
-				fmt.Fprintln(w, "  Validation Status:\tCurve point valid")
+				pairs = append(pairs, ui.KV{Key: "Validation Status", Value: "Curve point valid", ValueStyle: ui.Success})
 			} else {
-				fmt.Fprintf(w, "  Validation Failed:\t%s\n", err)
+				pairs = append(pairs, ui.KV{Key: "Validation Failed", Value: err.Error(), ValueStyle: ui.Error})
 			}
 		}
+		return pairs
 
 	case ed25519.PrivateKey:
-		fmt.Fprintln(w, "  Algorithm:\tEd25519")
-		fmt.Fprintf(w, "  Seed:\t%s...\n", util.TruncateHex(k.Seed()))
-		fmt.Fprintf(w, "  Public Key (derived):\t%s\n", hex.EncodeToString(k.Public().(ed25519.PublicKey)))
+		return []ui.KV{
+			{Key: "Algorithm", Value: "Ed25519"},
+			{Key: "Seed", Value: util.TruncateHex(k.Seed()) + "..."},
+			{Key: "Public Key (derived)", Value: hex.EncodeToString(k.Public().(ed25519.PublicKey))},
+		}
 
 	default:
-		fmt.Fprintf(w, "  Unknown type:\t%T\n", k)
+		return []ui.KV{{Key: "Unknown type", Value: fmt.Sprintf("%T", k)}}
 	}
 }
 
-func (ic *InspectCmd) inspectPublicKey(w *tabwriter.Writer, key any, validate bool) {
-	fmt.Fprintln(w, "[ PUBLIC KEY ]")
+func inspectPublicKeyPairs(key any, validate bool) []ui.KV {
 	switch k := key.(type) {
 	case *rsa.PublicKey:
-		fmt.Fprintln(w, "  Algorithm:\tRSA")
-		fmt.Fprintf(w, "  Modulus Size:\t%d-bit\n", k.Size()*8)
-		fmt.Fprintf(w, "  Public Exponent (e):\t%d (0x%x)\n", k.E, k.E)
-		fmt.Fprintf(w, "  Modulus Fingerprint:\t%s...\n", util.TruncateHex(k.N.Bytes()))
+		return []ui.KV{
+			{Key: "Algorithm", Value: "RSA"},
+			{Key: "Modulus Size", Value: fmt.Sprintf("%d-bit", k.Size()*8)},
+			{Key: "Public Exponent (e)", Value: fmt.Sprintf("%d (0x%x)", k.E, k.E)},
+			{Key: "Modulus Fingerprint", Value: util.TruncateHex(k.N.Bytes()) + "..."},
+		}
 
 	case *ecdsa.PublicKey:
-		fmt.Fprintln(w, "  Algorithm:\tECDSA")
-		fmt.Fprintf(w, "  Curve:\t%s\n", k.Params().Name)
+		pairs := []ui.KV{
+			{Key: "Algorithm", Value: "ECDSA"},
+			{Key: "Curve", Value: k.Params().Name},
+		}
 		if pubBytes, err := k.Bytes(); err == nil {
-			fmt.Fprintf(w, "  Uncompressed Point:\t%s...\n", util.TruncateHex(pubBytes))
+			pairs = append(pairs, ui.KV{Key: "Uncompressed Point", Value: util.TruncateHex(pubBytes) + "..."})
 		}
 		if validate {
 			if _, err := k.ECDH(); err == nil {
-				fmt.Fprintln(w, "  Validation Status:\tCurve point valid")
+				pairs = append(pairs, ui.KV{Key: "Validation Status", Value: "Curve point valid", ValueStyle: ui.Success})
 			} else {
-				fmt.Fprintf(w, "  Validation Failed:\t%s\n", err)
+				pairs = append(pairs, ui.KV{Key: "Validation Failed", Value: err.Error(), ValueStyle: ui.Error})
 			}
 		}
+		return pairs
 
 	case ed25519.PublicKey:
-		fmt.Fprintln(w, "  Algorithm:\tEd25519")
-		fmt.Fprintf(w, "  Public Point:\t%s\n", hex.EncodeToString(k))
-		if validate {
-			fmt.Fprintln(w, "  Validation Status:\tEd25519 public keys are always valid by construction")
+		pairs := []ui.KV{
+			{Key: "Algorithm", Value: "Ed25519"},
+			{Key: "Public Point", Value: hex.EncodeToString(k)},
 		}
+		if validate {
+			pairs = append(pairs, ui.KV{Key: "Validation Status", Value: "Ed25519 public keys are always valid by construction", ValueStyle: ui.Success})
+		}
+		return pairs
 
 	default:
-		fmt.Fprintf(w, "  Unknown type:\t%T\n", k)
+		return []ui.KV{{Key: "Unknown type", Value: fmt.Sprintf("%T", k)}}
 	}
 }

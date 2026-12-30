@@ -16,21 +16,28 @@ package key
 
 import (
 	"context"
-	"fmt"
 
+	"github.com/tassok-wasi/pkit/internal/cli/ui"
 	"github.com/tassok-wasi/pkit/internal/service"
 )
 
 type VerifyCmd struct {
-	ID string `arg:"" help:"ID of the key pair to verify."`
+	ID   string `arg:"" help:"ID of the key pair to verify."`
+	JSON bool   `name:"json" short:"j" help:"Output verification result in JSON format."`
 }
 
 func (vc *VerifyCmd) Run(ctx context.Context, svc *service.Service) error {
+	p := ui.FromContext(ctx)
 	if err := svc.VerifyKey(ctx, vc.ID); err != nil {
 		return err
 	}
 
-	fmt.Println("Success: The stored private key matches the stored public key.")
-
+	if vc.JSON {
+		return p.JSON(struct {
+			ID    string `json:"id"`
+			Valid bool   `json:"valid"`
+		}{ID: vc.ID, Valid: true})
+	}
+	p.Success("The stored private key matches the stored public key.")
 	return nil
 }

@@ -87,6 +87,7 @@ func TestRevokeCmd_Run(t *testing.T) {
 			cmd: RevokeCmd{
 				ID:     dbCert.ID,
 				Reason: "key-compromise",
+				Yes:    true,
 			},
 			wantErr: false,
 		},
@@ -95,6 +96,7 @@ func TestRevokeCmd_Run(t *testing.T) {
 			cmd: RevokeCmd{
 				ID:     dbCert.ID,
 				Reason: "unspecified",
+				Yes:    true,
 			},
 			wantErr: true,
 		},
@@ -103,6 +105,7 @@ func TestRevokeCmd_Run(t *testing.T) {
 			cmd: RevokeCmd{
 				ID:     "999999",
 				Reason: "key-compromise",
+				Yes:    true,
 			},
 			wantErr: true,
 		},

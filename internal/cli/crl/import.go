@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/tassok-wasi/pkit/internal/cli/ui"
 	"github.com/tassok-wasi/pkit/internal/service"
 )
 
@@ -39,6 +40,6 @@ func (ic *ImportCmd) Run(ctx context.Context, svc *service.Service) error {
 	if err != nil {
 		return err
 	}
-	fmt.Printf("CRL imported: %s (%s, number %d, entries %d)\n", detail.ID, detail.Name, detail.CRLNumber, len(detail.Entries))
+	ui.FromContext(ctx).Success("CRL imported: %s (%s, number %d, entries %d)", detail.ID, detail.Name, detail.CRLNumber, len(detail.Entries))
 	return nil
 }

@@ -16,8 +16,8 @@ package key
 
 import (
 	"context"
-	"fmt"
 
+	"github.com/tassok-wasi/pkit/internal/cli/ui"
 	"github.com/tassok-wasi/pkit/internal/service"
 )
 
@@ -26,21 +26,23 @@ type ReadCmd struct {
 }
 
 func (rc *ReadCmd) Run(ctx context.Context, svc *service.Service) error {
+	p := ui.FromContext(ctx)
 	key, err := svc.GetKey(ctx, rc.ID)
 	if err != nil {
 		return err
 	}
-
-	fmt.Printf("\u2022 Name: %s\n", key.Name)
-	fmt.Printf("\u2022 Algorithm: %s\n", key.Algorithm)
 
 	privateKeyPem, publicKeyPem, err := svc.ReadKey(ctx, rc.ID)
 	if err != nil {
 		return err
 	}
 
-	fmt.Printf("\n%s\n", privateKeyPem)
-	fmt.Printf("\n%s\n", publicKeyPem)
+	p.KVBlock([]ui.KV{
+		{Key: "Name", Value: key.Name},
+		{Key: "Algorithm", Value: key.Algorithm},
+	}, "")
+	p.Printf("\n%s\n", privateKeyPem)
+	p.Printf("\n%s\n", publicKeyPem)
 
 	return nil
 }

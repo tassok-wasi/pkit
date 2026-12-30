@@ -17,39 +17,52 @@ package csr
 import (
 	"context"
 	"fmt"
-	"os"
-	"text/tabwriter"
 
+	"github.com/tassok-wasi/pkit/internal/cli/ui"
 	"github.com/tassok-wasi/pkit/internal/service"
 )
 
 type DiffCmd struct {
-	ID1 string `arg:"" help:"ID of the first CSR to compare."`
-	ID2 string `arg:"" help:"ID of the second CSR to compare."`
+	ID1  string `arg:"" help:"ID of the first CSR to compare."`
+	ID2  string `arg:"" help:"ID of the second CSR to compare."`
+	JSON bool   `name:"json" short:"j" help:"Output diff in JSON format."`
 }
 
 func (dc *DiffCmd) Run(ctx context.Context, svc *service.Service) error {
+	p := ui.FromContext(ctx)
 	result, err := svc.DiffCSRs(ctx, dc.ID1, dc.ID2)
 	if err != nil {
 		return err
 	}
+	if dc.JSON {
+		return p.JSON(result)
+	}
 
-	fmt.Printf("Comparing CSR #%s [%s] vs CSR #%s [%s]\n\n",
+	p.Title("Comparing CSR #%s [%s] vs CSR #%s [%s]",
 		dc.ID1, result.Name1,
 		dc.ID2, result.Name2)
+	p.Println()
 
 	if len(result.Diffs) == 0 {
-		fmt.Println("CSRs are functionally identical across all X.509 fields.")
+		p.Success("CSRs are functionally identical across all X.509 fields.")
 		return nil
 	}
 
-	w := tabwriter.NewWriter(os.Stdout, 0, 0, 3, ' ', 0)
-	fmt.Fprintf(w, "FIELD\tCSR #%s\tCSR #%s\n", dc.ID1, dc.ID2)
-	fmt.Fprintln(w, "-----\t------\t------")
-
+	rows := make([][]ui.Cell, 0, len(result.Diffs))
 	for _, diff := range result.Diffs {
-		fmt.Fprintf(w, "%s\t%s\t%s\n", diff.Field, diff.Val1, diff.Val2)
+		rows = append(rows, []ui.Cell{
+			ui.Styled(diff.Field, ui.Accent),
+			ui.Styled(diff.Val1, ui.Warning),
+			ui.Styled(diff.Val2, ui.Info),
+		})
 	}
-
-	return w.Flush()
+	p.Table(ui.Table{
+		Columns: []ui.Column{
+			{Header: "Field"},
+			{Header: fmt.Sprintf("CSR #%s", dc.ID1)},
+			{Header: fmt.Sprintf("CSR #%s", dc.ID2)},
+		},
+		Rows: rows,
+	})
+	return nil
 }

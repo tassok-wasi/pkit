@@ -17,10 +17,9 @@ package crl
 import (
 	"context"
 	"fmt"
-	"os"
-	"text/tabwriter"
 	"time"
 
+	"github.com/tassok-wasi/pkit/internal/cli/ui"
 	"github.com/tassok-wasi/pkit/internal/service"
 )
 
@@ -32,6 +31,7 @@ type ListCmd struct {
 	ExpiresAfter  string `name:"expires-after" help:"Only CRLs expiring after this time (YYYY-MM-DD or RFC3339)."`
 	SortBy        string `name:"sort-by" help:"Sort field (id, crl_number, issuer_id, this_update, next_update, created_at)."`
 	SortDir       string `name:"sort-dir" help:"Sort direction (asc or desc)."`
+	JSON          bool   `name:"json" short:"j" help:"Output CRLs in JSON format."`
 }
 
 func parseTime(value string) (time.Time, error) {
@@ -48,6 +48,7 @@ func parseTime(value string) (time.Time, error) {
 }
 
 func (lc *ListCmd) Run(ctx context.Context, svc *service.Service) error {
+	p := ui.FromContext(ctx)
 	expiresBefore, err := parseTime(lc.ExpiresBefore)
 	if err != nil {
 		return err
@@ -68,23 +69,38 @@ func (lc *ListCmd) Run(ctx context.Context, svc *service.Service) error {
 	if err != nil {
 		return err
 	}
+	if lc.JSON {
+		return p.JSON(page)
+	}
 	if len(page.Items) == 0 {
-		fmt.Printf("No CRLs found (total: %d).\n", page.Total)
+		p.Hint("No CRLs found (total: %d).", page.Total)
 		return nil
 	}
 
-	w := tabwriter.NewWriter(os.Stdout, 0, 0, 4, ' ', 0)
-	fmt.Fprintln(w, "ID\tNAME\tCRL NUMBER\tISSUER ID\tENTRIES\tTHIS UPDATE\tNEXT UPDATE")
-	fmt.Fprintln(w, "--\t----\t----------\t---------\t-------\t-----------\t-----------")
+	rows := make([][]ui.Cell, 0, len(page.Items))
 	for _, item := range page.Items {
-		fmt.Fprintf(w, "%s\t%s\t%d\t%s\t%d\t%s\t%s\n",
-			item.ID, item.Name, item.CRLNumber, item.IssuerID, item.EntryCount,
-			item.ThisUpdate.Format("2006-01-02 15:04:05"),
-			item.NextUpdate.Format("2006-01-02 15:04:05"))
+		rows = append(rows, []ui.Cell{
+			ui.Plain(item.ID),
+			ui.Plain(item.Name),
+			ui.Plain(fmt.Sprintf("%d", item.CRLNumber)),
+			ui.Plain(item.IssuerID),
+			ui.Plain(fmt.Sprintf("%d", item.EntryCount)),
+			ui.Plain(ui.FormatTime(item.ThisUpdate)),
+			ui.Styled(ui.FormatExpiry(item.NextUpdate), ui.ExpiryStyle(item.NextUpdate)),
+		})
 	}
-	if err := w.Flush(); err != nil {
-		return err
-	}
-	fmt.Printf("\nShowing %d of %d CRL(s).\n", len(page.Items), page.Total)
+	p.Table(ui.Table{
+		Columns: []ui.Column{
+			{Header: "ID"},
+			{Header: "Name", MaxWidth: 30},
+			{Header: "CRL Number", Align: ui.AlignRight},
+			{Header: "Issuer ID"},
+			{Header: "Entries", Align: ui.AlignRight},
+			{Header: "This Update"},
+			{Header: "Next Update"},
+		},
+		Rows: rows,
+	})
+	p.Pagination(len(page.Items), page.Total, lc.Offset, "CRL")
 	return nil
 }

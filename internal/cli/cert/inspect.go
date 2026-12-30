@@ -19,12 +19,10 @@ import (
 	"crypto/sha1"
 	"crypto/sha256"
 	"crypto/x509"
-	"encoding/json"
 	"fmt"
-	"os"
 	"strings"
-	"text/tabwriter"
 
+	"github.com/tassok-wasi/pkit/internal/cli/ui"
 	"github.com/tassok-wasi/pkit/internal/crypto"
 	"github.com/tassok-wasi/pkit/internal/service"
 	"github.com/tassok-wasi/pkit/internal/util"
@@ -39,6 +37,9 @@ type InspectCmd struct {
 }
 
 type JSONOutput struct {
+	ID           string   `json:"id"`
+	Status       string   `json:"status"`
+	Type         string   `json:"type"`
 	Subject      string   `json:"subject"`
 	Issuer       string   `json:"issuer"`
 	SerialNumber string   `json:"serial_number"`
@@ -57,6 +58,10 @@ type JSONOutput struct {
 }
 
 func (ic *InspectCmd) Run(ctx context.Context, svc *service.Service) error {
+	detail, err := svc.GetCertificateDetail(ctx, ic.ID)
+	if err != nil {
+		return err
+	}
 	cert, err := svc.GetParsedCertificate(ctx, ic.ID)
 	if err != nil {
 		return err
@@ -65,22 +70,26 @@ func (ic *InspectCmd) Run(ctx context.Context, svc *service.Service) error {
 	keyAlgo, keySize := crypto.GetKeyDetails(cert.PublicKey)
 
 	if ic.JSON {
-		return ic.outputJSON(cert, keyAlgo, keySize)
+		return ic.outputJSON(ctx, detail, cert, keyAlgo, keySize)
 	}
 
-	return ic.outputPretty(cert, keyAlgo, keySize)
+	return ic.outputPretty(ctx, detail, cert, keyAlgo, keySize)
 }
 
-func (ic *InspectCmd) outputJSON(cert *x509.Certificate, keyAlgo, keySize string) error {
+func (ic *InspectCmd) outputJSON(ctx context.Context, detail service.CertificateDetail, cert *x509.Certificate, keyAlgo, keySize string) error {
+	p := ui.FromContext(ctx)
 	out := JSONOutput{
+		ID:           detail.ID,
+		Status:       detail.Status,
+		Type:         detail.Type,
 		Subject:      cert.Subject.String(),
 		Issuer:       cert.Issuer.String(),
 		SerialNumber: fmt.Sprintf("%x", cert.SerialNumber),
 		SignatureAlg: cert.SignatureAlgorithm.String(),
 		KeyAlgo:      keyAlgo,
 		KeySize:      keySize,
-		NotBefore:    cert.NotBefore.Format("2006-01-02 15:04:05 UTC"),
-		NotAfter:     cert.NotAfter.Format("2006-01-02 15:04:05 UTC"),
+		NotBefore:    ui.FormatTime(cert.NotBefore),
+		NotAfter:     ui.FormatTime(cert.NotAfter),
 		DNSNames:     cert.DNSNames,
 		IsCA:         cert.IsCA,
 	}
@@ -104,112 +113,116 @@ func (ic *InspectCmd) outputJSON(cert *x509.Certificate, keyAlgo, keySize string
 		out.SHA256 = util.FormatFingerprint(sum256[:])
 	}
 
-	jsonBytes, err := json.MarshalIndent(out, "", "  ")
-	if err != nil {
-		return fmt.Errorf("failed to marshal JSON: %w", err)
-	}
-	fmt.Println(string(jsonBytes))
-	return nil
+	return p.JSON(out)
 }
 
-func (ic *InspectCmd) outputPretty(cert *x509.Certificate, keyAlgo, keySize string) error {
-	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
+func (ic *InspectCmd) outputPretty(ctx context.Context, detail service.CertificateDetail, cert *x509.Certificate, keyAlgo, keySize string) error {
+	p := ui.FromContext(ctx)
+	p.Title("Certificate Inspection Report")
+	p.Println()
+	p.KVBlock([]ui.KV{
+		{Key: "Certificate ID", Value: detail.ID},
+		{Key: "Type", Value: detail.Type, ValueStyle: ui.CertTypeStyle(detail.Type)},
+		{Key: "Status", Value: detail.Status, ValueStyle: ui.StatusStyle(detail.Status)},
+	}, "")
+	p.Rule()
 
-	fmt.Fprintln(w, "Certificate Inspection Report")
-	fmt.Fprintln(w, strings.Repeat("─", 60))
-
-	// Subject Identity
-	fmt.Fprintln(w, "[ Subject Identity ]")
-	fmt.Fprintf(w, "  Full DN:\t%s\n", cert.Subject.String())
+	subject := []ui.KV{
+		{Key: "Full DN", Value: cert.Subject.String()},
+	}
 	if cert.Subject.CommonName != "" {
-		fmt.Fprintf(w, "  Common Name (CN):\t%s\n", cert.Subject.CommonName)
+		subject = append(subject, ui.KV{Key: "Common Name (CN)", Value: cert.Subject.CommonName})
 	}
 	if len(cert.Subject.Organization) > 0 {
-		fmt.Fprintf(w, "  Organization (O):\t%s\n", strings.Join(cert.Subject.Organization, ", "))
+		subject = append(subject, ui.KV{Key: "Organization (O)", Value: strings.Join(cert.Subject.Organization, ", ")})
 	}
 	if len(cert.Subject.Country) > 0 {
-		fmt.Fprintf(w, "  Country (C):\t%s\n", strings.Join(cert.Subject.Country, ", "))
+		subject = append(subject, ui.KV{Key: "Country (C)", Value: strings.Join(cert.Subject.Country, ", ")})
 	}
+	p.Section("Subject Identity")
+	p.KVBlock(subject, "  ")
+	p.Rule()
 
-	fmt.Fprintln(w, strings.Repeat("─", 60))
+	p.Section("Issuer / Signer Identity")
+	p.KVBlock([]ui.KV{
+		{Key: "Full DN", Value: cert.Issuer.String()},
+	}, "  ")
+	p.Rule()
 
-	// Issuer Identity
-	fmt.Fprintln(w, "[ Issuer / Signer Identity ]")
-	fmt.Fprintf(w, "  Full DN:\t%s\n", cert.Issuer.String())
+	p.Section("Cryptographic Metadata")
+	p.KVBlock([]ui.KV{
+		{Key: "Serial Number", Value: fmt.Sprintf("%x", cert.SerialNumber)},
+		{Key: "Signature Alg", Value: cert.SignatureAlgorithm.String()},
+		{Key: "Public Key", Value: fmt.Sprintf("%s (%s)", keyAlgo, keySize)},
+	}, "  ")
+	p.Rule()
 
-	fmt.Fprintln(w, strings.Repeat("─", 60))
+	p.Section("Validity Lifecycle")
+	p.KVBlock([]ui.KV{
+		{Key: "Active From", Value: ui.FormatTime(cert.NotBefore)},
+		{Key: "Expires On", Value: ui.FormatTime(cert.NotAfter)},
+		{Key: "Remaining", Value: ui.RelativeExpiry(cert.NotAfter), ValueStyle: ui.ExpiryStyle(cert.NotAfter)},
+	}, "  ")
+	p.Rule()
 
-	// Cryptographic Metadata
-	fmt.Fprintln(w, "[ Cryptographic Metadata ]")
-	fmt.Fprintf(w, "  Serial Number:\t%x\n", cert.SerialNumber)
-	fmt.Fprintf(w, "  Signature Alg:\t%s\n", cert.SignatureAlgorithm)
-	fmt.Fprintf(w, "  Public Key:\t%s (%s)\n", keyAlgo, keySize)
-
-	fmt.Fprintln(w, strings.Repeat("─", 60))
-
-	// Validity Lifecycle
-	fmt.Fprintln(w, "[ Validity Lifecycle ]")
-	fmt.Fprintf(w, "  Active From:\t%s\n", cert.NotBefore.Format("2006-01-02 15:04:05 UTC"))
-	fmt.Fprintf(w, "  Expires On:\t%s\n", cert.NotAfter.Format("2006-01-02 15:04:05 UTC"))
-
-	fmt.Fprintln(w, strings.Repeat("─", 60))
-
-	// Subject Alternative Names (SAN)
-	if len(cert.DNSNames) > 0 || len(cert.IPAddresses) > 0 {
-		fmt.Fprintln(w, "[ Subject Alternative Names (SAN) ]")
+	if len(cert.DNSNames) > 0 || len(cert.IPAddresses) > 0 || len(cert.EmailAddresses) > 0 {
+		san := []ui.KV{}
 		if len(cert.DNSNames) > 0 {
-			fmt.Fprintf(w, "  DNS Domains:\t%s\n", strings.Join(cert.DNSNames, ", "))
+			san = append(san, ui.KV{Key: "DNS Domains", Value: strings.Join(cert.DNSNames, ", ")})
 		}
 		if len(cert.IPAddresses) > 0 {
 			ips := make([]string, len(cert.IPAddresses))
 			for i, ip := range cert.IPAddresses {
 				ips[i] = ip.String()
 			}
-			fmt.Fprintf(w, "  IP Addresses:\t%s\n", strings.Join(ips, ", "))
+			san = append(san, ui.KV{Key: "IP Addresses", Value: strings.Join(ips, ", ")})
 		}
-		fmt.Fprintln(w, strings.Repeat("─", 60))
+		if len(cert.EmailAddresses) > 0 {
+			san = append(san, ui.KV{Key: "Email Addresses", Value: strings.Join(cert.EmailAddresses, ", ")})
+		}
+		p.Section("Subject Alternative Names (SAN)")
+		p.KVBlock(san, "  ")
+		p.Rule()
 	}
 
-	// Handle --fingerprint flag
 	if ic.Fingerprint {
-		fmt.Fprintln(w, "[ Certificate Fingerprints ]")
 		sum1 := sha1.Sum(cert.Raw)
 		sum256 := sha256.Sum256(cert.Raw)
-		fmt.Fprintf(w, "  SHA-1:\t%s\n", util.FormatFingerprint(sum1[:]))
-		fmt.Fprintf(w, "  SHA-256:\t%s\n", util.FormatFingerprint(sum256[:]))
-		fmt.Fprintln(w, strings.Repeat("─", 60))
+		p.Section("Certificate Fingerprints")
+		p.KVBlock([]ui.KV{
+			{Key: "SHA-1", Value: util.FormatFingerprint(sum1[:])},
+			{Key: "SHA-256", Value: util.FormatFingerprint(sum256[:])},
+		}, "  ")
+		p.Rule()
 	}
 
-	// Handle --usage flag
 	if ic.Usage {
-		fmt.Fprintln(w, "[ Key Usage ]")
 		usages := crypto.MarshalKeyUsage(cert.KeyUsage)
+		value := "None Specified"
 		if len(usages) > 0 {
-			fmt.Fprintf(w, "  Intended Key Usages:\t%s\n", strings.Join(usages, ", "))
-		} else {
-			fmt.Fprintln(w, "  Intended Key Usages:\tNone Specified")
+			value = strings.Join(usages, ", ")
 		}
-		fmt.Fprintln(w, strings.Repeat("─", 60))
+		p.Section("Key Usage")
+		p.KVBlock([]ui.KV{{Key: "Intended Key Usages", Value: value}}, "  ")
+		p.Rule()
 	}
 
-	// Handle --extensions flag
 	if ic.Extensions {
-		fmt.Fprintln(w, "[ Extended Key Usage ]")
 		usages := crypto.MarshalExtKeyUsages(cert.ExtKeyUsage)
+		value := "None Specified"
 		if len(usages) > 0 {
-			fmt.Fprintf(w, "  Extended Key Usages:\t%s\n", strings.Join(usages, ", "))
-		} else {
-			fmt.Fprintln(w, "  Extended Key Usages:\tNone Specified")
+			value = strings.Join(usages, ", ")
 		}
-		fmt.Fprintln(w, strings.Repeat("─", 60))
+		p.Section("Extended Key Usage")
+		p.KVBlock([]ui.KV{{Key: "Extended Key Usages", Value: value}}, "  ")
+		p.Rule()
 	}
 
-	// CA Flag Fallback
 	if !ic.Usage && !ic.Extensions {
-		fmt.Fprintln(w, "[ Basic Constraints ]")
-		fmt.Fprintf(w, "  Is CA Certificate:\t%t\n", cert.IsCA)
-		fmt.Fprintln(w, strings.Repeat("─", 60))
+		p.Section("Basic Constraints")
+		p.KVBlock([]ui.KV{{Key: "Is CA Certificate", Value: fmt.Sprintf("%t", cert.IsCA)}}, "  ")
+		p.Rule()
 	}
 
-	return w.Flush()
+	return nil
 }

@@ -16,9 +16,9 @@ package key
 
 import (
 	"context"
-	"fmt"
 	"strings"
 
+	"github.com/tassok-wasi/pkit/internal/cli/ui"
 	"github.com/tassok-wasi/pkit/internal/service"
 )
 
@@ -32,6 +32,6 @@ func (rc *RenameCmd) Run(ctx context.Context, svc *service.Service) error {
 		return err
 	}
 
-	fmt.Printf("Successfully renamed key %s to: %s\n", rc.ID, strings.TrimSpace(rc.Name))
+	ui.FromContext(ctx).Success("Renamed key %s to: %s", rc.ID, strings.TrimSpace(rc.Name))
 	return nil
 }

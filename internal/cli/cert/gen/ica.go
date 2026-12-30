@@ -17,8 +17,8 @@ package gen
 import (
 	"context"
 	"crypto/x509/pkix"
-	"fmt"
 
+	"github.com/tassok-wasi/pkit/internal/cli/ui"
 	"github.com/tassok-wasi/pkit/internal/pki"
 	"github.com/tassok-wasi/pkit/internal/service"
 )
@@ -78,6 +78,6 @@ func (ic *ICACmd) Run(ctx context.Context, svc *service.Service) error {
 	if err != nil {
 		return err
 	}
-	fmt.Printf("Certificate created: %s (serial %s, type %s)\n", detail.ID, detail.SerialNumber, detail.Type)
+	ui.FromContext(ctx).Success("Certificate created: %s (serial %s, type %s)", detail.ID, detail.SerialNumber, detail.Type)
 	return nil
 }

@@ -23,11 +23,15 @@ import (
 	"github.com/tassok-wasi/pkit/internal/cli/keystore"
 	"github.com/tassok-wasi/pkit/internal/cli/settings"
 	"github.com/tassok-wasi/pkit/internal/cli/template"
+	"github.com/tassok-wasi/pkit/internal/cli/ui"
 )
 
 // CLI is the root command grammar shared by one-shot invocations and the
 // interactive session mode.
 type CLI struct {
+	Color   string `name:"color" enum:"auto,always,never" default:"auto" help:"Color output mode (auto, always, never)."`
+	NoColor bool   `name:"no-color" help:"Disable colored output."`
+
 	Init     InitCmd              `cmd:"" help:"Initialize the application, environment configuration, and database storage."`
 	Shell    ShellCmd             `cmd:"" help:"Start an interactive session, unlocking the keystore once."`
 	Cert     cert.CertCmd         `cmd:"" help:"Manage X.509 certificates (generate, inspect, verify, renew, revoke, rotate, export)."`
@@ -38,6 +42,17 @@ type CLI struct {
 	Settings settings.SettingsCmd `cmd:"" help:"View and manage typed keystore settings."`
 	Template template.TemplateCmd `cmd:"" help:"Manage reusable certificate templates."`
 	Audit    audit.AuditCmd       `cmd:"" help:"Query or prune audit events."`
+}
+
+// ApplyUI applies the global color flags to the UI package.
+func (c *CLI) ApplyUI() {
+	if c.NoColor {
+		ui.SetColorMode("never")
+		return
+	}
+	if c.Color != "" {
+		ui.SetColorMode(c.Color)
+	}
 }
 
 // ShellCmd starts interactive session mode. The main entrypoint intercepts it

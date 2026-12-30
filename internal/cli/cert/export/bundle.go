@@ -16,8 +16,8 @@ package export
 
 import (
 	"context"
-	"fmt"
 
+	"github.com/tassok-wasi/pkit/internal/cli/ui"
 	pkgexport "github.com/tassok-wasi/pkit/internal/export"
 	"github.com/tassok-wasi/pkit/internal/service"
 )
@@ -47,6 +47,6 @@ func (bc *BundleCmd) Run(ctx context.Context, svc *service.Service) error {
 	}
 	svc.RecordExport(ctx, service.AuditEntityCertificateBundle, bc.ID, artifact.Format)
 
-	fmt.Printf("Success: successfully written %s bundle file to: %s\n", bc.Format, outPath)
+	ui.FromContext(ctx).Success("Successfully written %s bundle file to: %s", bc.Format, outPath)
 	return nil
 }

@@ -16,8 +16,8 @@ package cert
 
 import (
 	"context"
-	"fmt"
 
+	"github.com/tassok-wasi/pkit/internal/cli/ui"
 	"github.com/tassok-wasi/pkit/internal/service"
 )
 
@@ -40,6 +40,6 @@ func (c *RenewCmd) Run(ctx context.Context, svc *service.Service) error {
 	if err != nil {
 		return err
 	}
-	fmt.Printf("Certificate renewed: %s (replaces %s, serial %s)\n", detail.ID, c.ID, detail.SerialNumber)
+	ui.FromContext(ctx).Success("Certificate renewed: %s (replaces %s, serial %s)", detail.ID, c.ID, detail.SerialNumber)
 	return nil
 }

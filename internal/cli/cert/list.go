@@ -17,10 +17,9 @@ package cert
 import (
 	"context"
 	"fmt"
-	"os"
-	"text/tabwriter"
 	"time"
 
+	"github.com/tassok-wasi/pkit/internal/cli/ui"
 	"github.com/tassok-wasi/pkit/internal/service"
 )
 
@@ -36,6 +35,7 @@ type ListCmd struct {
 	ExpiresAfter  string `name:"expires-after" help:"Only certificates expiring after this time (YYYY-MM-DD or RFC3339)."`
 	SortBy        string `name:"sort-by" help:"Sort field (id, common_name, serial_number, type, status, not_after, issuer_id, key_algorithm, created_at)."`
 	SortDir       string `name:"sort-dir" help:"Sort direction (asc or desc)."`
+	JSON          bool   `name:"json" short:"j" help:"Output certificates in JSON format."`
 }
 
 func parseTime(value string) (time.Time, error) {
@@ -52,6 +52,7 @@ func parseTime(value string) (time.Time, error) {
 }
 
 func (lc *ListCmd) Run(ctx context.Context, svc *service.Service) error {
+	p := ui.FromContext(ctx)
 	expiresBefore, err := parseTime(lc.ExpiresBefore)
 	if err != nil {
 		return err
@@ -76,30 +77,38 @@ func (lc *ListCmd) Run(ctx context.Context, svc *service.Service) error {
 	if err != nil {
 		return err
 	}
+	if lc.JSON {
+		return p.JSON(page)
+	}
 	if len(page.Items) == 0 {
-		fmt.Printf("No certificates found matching criteria (total: %d).\n", page.Total)
+		p.Hint("No certificates found (total: %d).", page.Total)
 		return nil
 	}
 
-	w := tabwriter.NewWriter(os.Stdout, 0, 0, 4, ' ', 0)
-	fmt.Fprintln(w, "ID\tSERIAL NUMBER\tCOMMON NAME\tTYPE\tSTATUS\tNOT AFTER\tCREATED AT")
-	fmt.Fprintln(w, "--\t-------------\t-----------\t----\t------\t---------\t----------")
+	rows := make([][]ui.Cell, 0, len(page.Items))
 	for _, cert := range page.Items {
-		createdAt := "N/A"
-		if !cert.CreatedAt.IsZero() {
-			createdAt = cert.CreatedAt.Format("2006-01-02 15:04:05")
-		}
-		notAfter := "N/A"
-		if !cert.NotAfter.IsZero() {
-			notAfter = cert.NotAfter.Format("2006-01-02")
-		}
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
-			cert.ID, cert.SerialNumber, cert.CommonName, cert.Type,
-			cert.Status, notAfter, createdAt)
+		rows = append(rows, []ui.Cell{
+			ui.Plain(cert.ID),
+			ui.Plain(cert.SerialNumber),
+			ui.Plain(cert.CommonName),
+			ui.Styled(cert.Type, ui.CertTypeStyle(cert.Type)),
+			ui.Styled(cert.Status, ui.StatusStyle(cert.Status)),
+			ui.Styled(ui.FormatExpiry(cert.NotAfter), ui.ExpiryStyle(cert.NotAfter)),
+			ui.Plain(ui.FormatTime(cert.CreatedAt)),
+		})
 	}
-	if err := w.Flush(); err != nil {
-		return err
-	}
-	fmt.Printf("\nShowing %d of %d certificate(s).\n", len(page.Items), page.Total)
+	p.Table(ui.Table{
+		Columns: []ui.Column{
+			{Header: "ID"},
+			{Header: "Serial Number"},
+			{Header: "Common Name", MaxWidth: 36},
+			{Header: "Type"},
+			{Header: "Status"},
+			{Header: "Not After"},
+			{Header: "Created At"},
+		},
+		Rows: rows,
+	})
+	p.Pagination(len(page.Items), page.Total, lc.Offset, "certificate")
 	return nil
 }

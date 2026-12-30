@@ -16,8 +16,8 @@ package crl
 
 import (
 	"context"
-	"fmt"
 
+	"github.com/tassok-wasi/pkit/internal/cli/ui"
 	"github.com/tassok-wasi/pkit/internal/service"
 )
 
@@ -34,6 +34,6 @@ func (gc *GenerateCmd) Run(ctx context.Context, svc *service.Service) error {
 	if err != nil {
 		return err
 	}
-	fmt.Printf("CRL generated: %s (number %d, entries %d)\n", detail.ID, detail.CRLNumber, detail.EntryCount)
+	ui.FromContext(ctx).Success("CRL generated: %s (number %d, entries %d)", detail.ID, detail.CRLNumber, detail.EntryCount)
 	return nil
 }

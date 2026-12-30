@@ -18,10 +18,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"os"
-	"text/tabwriter"
 	"time"
 
+	"github.com/tassok-wasi/pkit/internal/cli/ui"
 	"github.com/tassok-wasi/pkit/internal/export"
 	"github.com/tassok-wasi/pkit/internal/service"
 )
@@ -43,6 +42,7 @@ type ListCmd struct {
 	To         string `name:"to" help:"Only events at or before this time (YYYY-MM-DD or RFC3339)."`
 	Limit      int    `name:"limit" short:"l" help:"Maximum number of events to display."`
 	Offset     int    `name:"offset" short:"o" help:"Number of initial events to skip."`
+	JSON       bool   `name:"json" short:"j" help:"Output audit events in JSON format."`
 }
 
 func parseTime(value string) (time.Time, error) {
@@ -59,6 +59,7 @@ func parseTime(value string) (time.Time, error) {
 }
 
 func (c *ListCmd) Run(ctx context.Context, svc *service.Service) error {
+	p := ui.FromContext(ctx)
 	from, err := parseTime(c.From)
 	if err != nil {
 		return err
@@ -81,13 +82,15 @@ func (c *ListCmd) Run(ctx context.Context, svc *service.Service) error {
 	if err != nil {
 		return err
 	}
+	if c.JSON {
+		return p.JSON(page)
+	}
 	if len(page.Items) == 0 {
-		fmt.Printf("No audit events found (total: %d).\n", page.Total)
+		p.Hint("No audit events found (total: %d).", page.Total)
 		return nil
 	}
-	w := tabwriter.NewWriter(os.Stdout, 0, 0, 4, ' ', 0)
-	fmt.Fprintln(w, "TIME\tEVENT\tENTITY\tID\tACTOR\tSOURCE\tDETAILS")
-	fmt.Fprintln(w, "----\t-----\t------\t--\t-----\t------\t-------")
+
+	rows := make([][]ui.Cell, 0, len(page.Items))
 	for _, event := range page.Items {
 		details := event.DetailsRaw
 		if len(event.Details) > 0 {
@@ -95,15 +98,29 @@ func (c *ListCmd) Run(ctx context.Context, svc *service.Service) error {
 				details = string(encoded)
 			}
 		}
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
-			event.OccurredAt.Format("2006-01-02 15:04:05"),
-			event.EventType, event.EntityType, event.EntityID,
-			event.Actor, event.Source, details)
+		rows = append(rows, []ui.Cell{
+			ui.Plain(ui.FormatTime(event.OccurredAt)),
+			ui.Styled(event.EventType, ui.Accent),
+			ui.Plain(event.EntityType),
+			ui.Plain(event.EntityID),
+			ui.Plain(event.Actor),
+			ui.Styled(event.Source, ui.Info),
+			ui.Plain(details),
+		})
 	}
-	if err := w.Flush(); err != nil {
-		return err
-	}
-	fmt.Printf("\nShowing %d of %d event(s).\n", len(page.Items), page.Total)
+	p.Table(ui.Table{
+		Columns: []ui.Column{
+			{Header: "Time"},
+			{Header: "Event"},
+			{Header: "Entity"},
+			{Header: "ID"},
+			{Header: "Actor"},
+			{Header: "Source"},
+			{Header: "Details", MaxWidth: 60},
+		},
+		Rows: rows,
+	})
+	p.Pagination(len(page.Items), page.Total, c.Offset, "event")
 	return nil
 }
 
@@ -122,6 +139,7 @@ type ExportCmd struct {
 }
 
 func (c *ExportCmd) Run(ctx context.Context, svc *service.Service) error {
+	p := ui.FromContext(ctx)
 	from, err := parseTime(c.From)
 	if err != nil {
 		return err
@@ -152,30 +170,51 @@ func (c *ExportCmd) Run(ctx context.Context, svc *service.Service) error {
 		return err
 	}
 	svc.RecordExport(ctx, service.AuditEntityAudit, "", artifact.Format)
-	fmt.Printf("Successfully exported audit events to: %s\n", exportPath)
+	p.Success("Successfully exported audit events to: %s", exportPath)
 	return nil
 }
 
-type VerifyCmd struct{}
+type VerifyCmd struct {
+	JSON bool `name:"json" short:"j" help:"Output verification result in JSON format."`
+}
 
 func (c *VerifyCmd) Run(ctx context.Context, svc *service.Service) error {
+	p := ui.FromContext(ctx)
 	result, err := svc.VerifyAuditChain(ctx)
 	if err != nil {
 		return err
 	}
+	if c.JSON {
+		if err := p.JSON(result); err != nil {
+			return err
+		}
+		if !result.Valid {
+			return fmt.Errorf("audit chain invalid at event %s: %s", result.BrokenAtID, result.Message)
+		}
+		return nil
+	}
 	if result.Valid {
-		fmt.Printf("Audit chain valid: %d event(s) verified.\n", result.Total)
+		p.Success("Audit chain valid: %d event(s) verified.", result.Total)
 		return nil
 	}
 	return fmt.Errorf("audit chain invalid at event %s: %s", result.BrokenAtID, result.Message)
 }
 
 type PruneCmd struct {
-	KeepDays   int `name:"keep-days" help:"Delete events older than this many days."`
-	KeepLatest int `name:"keep-latest" help:"Keep only this many most recent events."`
+	KeepDays   int  `name:"keep-days" help:"Delete events older than this many days."`
+	KeepLatest int  `name:"keep-latest" help:"Keep only this many most recent events."`
+	Yes        bool `name:"yes" short:"y" help:"Skip confirmation prompt."`
 }
 
 func (c *PruneCmd) Run(ctx context.Context, svc *service.Service) error {
+	p := ui.FromContext(ctx)
+	confirmed, err := ui.Confirm(ctx, fmt.Sprintf("Prune audit events (keep-days=%d, keep-latest=%d)?", c.KeepDays, c.KeepLatest), c.Yes)
+	if err != nil {
+		return err
+	}
+	if !confirmed {
+		return nil
+	}
 	deleted, err := svc.PruneAuditEvents(ctx, service.AuditRetentionRequest{
 		KeepDays:   c.KeepDays,
 		KeepLatest: c.KeepLatest,
@@ -183,6 +222,6 @@ func (c *PruneCmd) Run(ctx context.Context, svc *service.Service) error {
 	if err != nil {
 		return err
 	}
-	fmt.Printf("Pruned %d audit event(s).\n", deleted)
+	p.Success("Pruned %d audit event(s).", deleted)
 	return nil
 }

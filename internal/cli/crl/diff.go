@@ -17,40 +17,52 @@ package crl
 import (
 	"context"
 	"fmt"
-	"os"
-	"text/tabwriter"
 
+	"github.com/tassok-wasi/pkit/internal/cli/ui"
 	"github.com/tassok-wasi/pkit/internal/service"
 )
 
 type DiffCmd struct {
-	ID1 string `arg:"" help:"ID of the first CRL to compare."`
-	ID2 string `arg:"" help:"ID of the second CRL to compare."`
+	ID1  string `arg:"" help:"ID of the first CRL to compare."`
+	ID2  string `arg:"" help:"ID of the second CRL to compare."`
+	JSON bool   `name:"json" short:"j" help:"Output diff in JSON format."`
 }
 
 func (dc *DiffCmd) Run(ctx context.Context, svc *service.Service) error {
+	p := ui.FromContext(ctx)
 	result, err := svc.DiffCRLs(ctx, dc.ID1, dc.ID2)
 	if err != nil {
 		return err
 	}
+	if dc.JSON {
+		return p.JSON(result)
+	}
 
-	fmt.Printf("Comparing CRL #%s [%s] vs CRL #%s [%s]\n\n",
+	p.Title("Comparing CRL #%s [%s] vs CRL #%s [%s]",
 		dc.ID1, result.Name1,
 		dc.ID2, result.Name2)
+	p.Println()
 
 	if len(result.Diffs) == 0 {
-		fmt.Println("CRLs are functionally identical across all X.509 parameters.")
+		p.Success("CRLs are functionally identical across all X.509 parameters.")
 		return nil
 	}
 
-	w := tabwriter.NewWriter(os.Stdout, 0, 0, 3, ' ', 0)
-
-	fmt.Fprintf(w, "FIELD\tCRL #%s\tCRL #%s\n", dc.ID1, dc.ID2)
-	fmt.Fprintln(w, "-----\t------\t------")
-
+	rows := make([][]ui.Cell, 0, len(result.Diffs))
 	for _, diff := range result.Diffs {
-		fmt.Fprintf(w, "%s\t%s\t%s\n", diff.Field, diff.Val1, diff.Val2)
+		rows = append(rows, []ui.Cell{
+			ui.Styled(diff.Field, ui.Accent),
+			ui.Styled(diff.Val1, ui.Warning),
+			ui.Styled(diff.Val2, ui.Info),
+		})
 	}
-
-	return w.Flush()
+	p.Table(ui.Table{
+		Columns: []ui.Column{
+			{Header: "Field"},
+			{Header: fmt.Sprintf("CRL #%s", dc.ID1)},
+			{Header: fmt.Sprintf("CRL #%s", dc.ID2)},
+		},
+		Rows: rows,
+	})
+	return nil
 }

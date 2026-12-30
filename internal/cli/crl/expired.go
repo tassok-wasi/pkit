@@ -17,30 +17,47 @@ package crl
 import (
 	"context"
 	"fmt"
-	"os"
-	"text/tabwriter"
 
+	"github.com/tassok-wasi/pkit/internal/cli/ui"
 	"github.com/tassok-wasi/pkit/internal/service"
 )
 
-type ExpiredCmd struct{}
+type ExpiredCmd struct {
+	JSON bool `name:"json" short:"j" help:"Output expired CRLs in JSON format."`
+}
 
 func (c *ExpiredCmd) Run(ctx context.Context, svc *service.Service) error {
+	p := ui.FromContext(ctx)
 	items, err := svc.ListExpiredCRLs(ctx)
 	if err != nil {
 		return err
 	}
+	if c.JSON {
+		return p.JSON(items)
+	}
 	if len(items) == 0 {
-		fmt.Println("No expired CRLs found.")
+		p.Hint("No expired CRLs found.")
 		return nil
 	}
-	w := tabwriter.NewWriter(os.Stdout, 0, 0, 4, ' ', 0)
-	fmt.Fprintln(w, "ID\tNAME\tCRL NUMBER\tISSUER ID\tNEXT UPDATE")
-	fmt.Fprintln(w, "--\t----\t----------\t---------\t-----------")
+	rows := make([][]ui.Cell, 0, len(items))
 	for _, item := range items {
-		fmt.Fprintf(w, "%s\t%s\t%d\t%s\t%s\n",
-			item.ID, item.Name, item.CRLNumber, item.IssuerID,
-			item.NextUpdate.Format("2006-01-02 15:04:05"))
+		rows = append(rows, []ui.Cell{
+			ui.Plain(item.ID),
+			ui.Plain(item.Name),
+			ui.Plain(fmt.Sprintf("%d", item.CRLNumber)),
+			ui.Plain(item.IssuerID),
+			ui.Styled(ui.FormatExpiry(item.NextUpdate), ui.ExpiryStyle(item.NextUpdate)),
+		})
 	}
-	return w.Flush()
+	p.Table(ui.Table{
+		Columns: []ui.Column{
+			{Header: "ID"},
+			{Header: "Name", MaxWidth: 30},
+			{Header: "CRL Number", Align: ui.AlignRight},
+			{Header: "Issuer ID"},
+			{Header: "Next Update"},
+		},
+		Rows: rows,
+	})
+	return nil
 }

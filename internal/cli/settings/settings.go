@@ -17,9 +17,8 @@ package settings
 import (
 	"context"
 	"fmt"
-	"os"
-	"text/tabwriter"
 
+	"github.com/tassok-wasi/pkit/internal/cli/ui"
 	"github.com/tassok-wasi/pkit/internal/service"
 )
 
@@ -31,38 +30,67 @@ type SettingsCmd struct {
 	Definitions DefinitionsCmd `cmd:"" help:"Show the known typed settings catalog."`
 }
 
-type ListCmd struct{}
+type ListCmd struct {
+	JSON bool `name:"json" short:"j" help:"Output settings in JSON format."`
+}
 
 func (c *ListCmd) Run(ctx context.Context, svc *service.Service) error {
+	p := ui.FromContext(ctx)
 	items, err := svc.ListSettingDetails(ctx)
 	if err != nil {
 		return err
 	}
+	if c.JSON {
+		return p.JSON(items)
+	}
 	if len(items) == 0 {
-		fmt.Println("No settings found.")
+		p.Hint("No settings found.")
 		return nil
 	}
-	w := tabwriter.NewWriter(os.Stdout, 0, 0, 4, ' ', 0)
-	fmt.Fprintln(w, "KEY\tVALUE\tTYPE\tDEFAULT\tDESCRIPTION")
-	fmt.Fprintln(w, "---\t-----\t----\t-------\t-----------")
+	rows := make([][]ui.Cell, 0, len(items))
 	for _, item := range items {
-		fmt.Fprintf(w, "%s\t%s\t%s\t%t\t%s\n",
-			item.Key, item.Value, item.Type, item.IsDefault, item.Description)
+		rows = append(rows, []ui.Cell{
+			ui.Plain(item.Key),
+			ui.Plain(item.Value),
+			ui.Plain(string(item.Type)),
+			ui.Plain(fmt.Sprintf("%t", item.IsDefault)),
+			ui.Plain(item.Description),
+		})
 	}
-	return w.Flush()
+	p.Table(ui.Table{
+		Columns: []ui.Column{
+			{Header: "Key"},
+			{Header: "Value"},
+			{Header: "Type"},
+			{Header: "Default"},
+			{Header: "Description", MaxWidth: 60},
+		},
+		Rows: rows,
+	})
+	return nil
 }
 
 type GetCmd struct {
-	Key string `arg:"" help:"Setting key."`
+	Key  string `arg:"" help:"Setting key."`
+	JSON bool   `name:"json" short:"j" help:"Output setting in JSON format."`
 }
 
 func (c *GetCmd) Run(ctx context.Context, svc *service.Service) error {
+	p := ui.FromContext(ctx)
 	item, err := svc.GetSettingDetail(ctx, c.Key)
 	if err != nil {
 		return err
 	}
-	fmt.Printf("Key:         %s\nValue:       %s\nType:        %s\nDefault:     %t\nDescription: %s\n",
-		item.Key, item.Value, item.Type, item.IsDefault, item.Description)
+	if c.JSON {
+		return p.JSON(item)
+	}
+	p.KVBlock([]ui.KV{
+		{Key: "Key", Value: item.Key},
+		{Key: "Value", Value: item.Value},
+		{Key: "Type", Value: string(item.Type)},
+		{Key: "Default", Value: fmt.Sprintf("%t", item.IsDefault)},
+		{Key: "Description", Value: item.Description},
+	}, "")
 	return nil
 }
 
@@ -72,11 +100,12 @@ type SetCmd struct {
 }
 
 func (c *SetCmd) Run(ctx context.Context, svc *service.Service) error {
+	p := ui.FromContext(ctx)
 	item, err := svc.SetSettingDetail(ctx, c.Key, c.Value)
 	if err != nil {
 		return err
 	}
-	fmt.Printf("Setting %s updated to %s\n", item.Key, item.Value)
+	p.Success("Setting %s updated to %s", item.Key, item.Value)
 	return nil
 }
 
@@ -85,22 +114,41 @@ type DeleteCmd struct {
 }
 
 func (c *DeleteCmd) Run(ctx context.Context, svc *service.Service) error {
+	p := ui.FromContext(ctx)
 	if err := svc.DeleteSetting(ctx, c.Key); err != nil {
 		return err
 	}
-	fmt.Printf("Setting %s deleted.\n", c.Key)
+	p.Success("Setting %s deleted.", c.Key)
 	return nil
 }
 
-type DefinitionsCmd struct{}
+type DefinitionsCmd struct {
+	JSON bool `name:"json" short:"j" help:"Output setting definitions in JSON format."`
+}
 
-func (c *DefinitionsCmd) Run() error {
+func (c *DefinitionsCmd) Run(ctx context.Context) error {
+	p := ui.FromContext(ctx)
 	defs := service.SettingDefinitions()
-	w := tabwriter.NewWriter(os.Stdout, 0, 0, 4, ' ', 0)
-	fmt.Fprintln(w, "KEY\tTYPE\tDEFAULT\tDESCRIPTION")
-	fmt.Fprintln(w, "---\t----\t-------\t-----------")
-	for _, def := range defs {
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", def.Key, def.Type, def.Default, def.Description)
+	if c.JSON {
+		return p.JSON(defs)
 	}
-	return w.Flush()
+	rows := make([][]ui.Cell, 0, len(defs))
+	for _, def := range defs {
+		rows = append(rows, []ui.Cell{
+			ui.Plain(def.Key),
+			ui.Plain(string(def.Type)),
+			ui.Plain(def.Default),
+			ui.Plain(def.Description),
+		})
+	}
+	p.Table(ui.Table{
+		Columns: []ui.Column{
+			{Header: "Key"},
+			{Header: "Type"},
+			{Header: "Default"},
+			{Header: "Description", MaxWidth: 60},
+		},
+		Rows: rows,
+	})
+	return nil
 }

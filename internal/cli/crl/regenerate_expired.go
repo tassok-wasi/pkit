@@ -16,25 +16,30 @@ package crl
 
 import (
 	"context"
-	"fmt"
 
+	"github.com/tassok-wasi/pkit/internal/cli/ui"
 	"github.com/tassok-wasi/pkit/internal/service"
 )
 
 type RegenerateExpiredCmd struct{}
 
 func (c *RegenerateExpiredCmd) Run(ctx context.Context, svc *service.Service) error {
+	p := ui.FromContext(ctx)
 	result, err := svc.RegenerateExpiredCRLs(ctx)
 	if err != nil {
 		return err
 	}
 	for _, item := range result.Items {
 		if item.Status == service.BulkStatusSucceeded {
-			fmt.Printf("Regenerated CRL for %s (%s) -> %s\n", item.ID, item.Name, item.NewID)
+			p.Success("Regenerated CRL for %s (%s) -> %s", item.ID, item.Name, item.NewID)
 		} else {
-			fmt.Printf("Failed %s (%s): %s\n", item.ID, item.Name, item.Message)
+			p.Error("Failed %s (%s): %s", item.ID, item.Name, item.Message)
 		}
 	}
-	fmt.Printf("CRL refresh complete: %d regenerated, %d failed.\n", result.Succeeded, result.Failed)
+	if result.Failed > 0 {
+		p.Warn("CRL refresh complete: %d regenerated, %d failed.", result.Succeeded, result.Failed)
+	} else {
+		p.Success("CRL refresh complete: %d regenerated, %d failed.", result.Succeeded, result.Failed)
+	}
 	return nil
 }

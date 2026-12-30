@@ -17,35 +17,39 @@ package keystore
 import (
 	"context"
 	"fmt"
-	"os"
-	"text/tabwriter"
 
 	"github.com/tassok-wasi/pkit/internal/cli/auth"
+	"github.com/tassok-wasi/pkit/internal/cli/ui"
 	"github.com/tassok-wasi/pkit/internal/service"
 )
 
 type InfoCmd struct{}
 
 func (c *InfoCmd) Run(ctx context.Context, svc *service.Service) error {
+	p := ui.FromContext(ctx)
 	info, err := svc.KeystoreInfo(ctx)
 	if err != nil {
 		return err
 	}
-	fmt.Printf("Database path:      %s\n", info.DBPath)
-	fmt.Printf("Schema version:     %d\n", info.SchemaVersion)
-	fmt.Printf("Goose version:      %d\n", info.GooseVersion)
-	fmt.Printf("Keystore initialized:  %t\n", info.KeystoreInitialized)
-	fmt.Printf("Backups:            %d\n", info.BackupCount)
-	fmt.Printf("Database size:      %d bytes\n", info.SizeBytes)
-	if !info.ModifiedAt.IsZero() {
-		fmt.Printf("Last modified:      %s\n", info.ModifiedAt.Format("2006-01-02 15:04:05"))
+	pairs := []ui.KV{
+		{Key: "Database path", Value: info.DBPath},
+		{Key: "Schema version", Value: fmt.Sprintf("%d", info.SchemaVersion)},
+		{Key: "Goose version", Value: fmt.Sprintf("%d", info.GooseVersion)},
+		{Key: "Keystore initialized", Value: fmt.Sprintf("%t", info.KeystoreInitialized)},
+		{Key: "Backups", Value: fmt.Sprintf("%d", info.BackupCount)},
+		{Key: "Database size", Value: fmt.Sprintf("%d bytes", info.SizeBytes)},
 	}
+	if !info.ModifiedAt.IsZero() {
+		pairs = append(pairs, ui.KV{Key: "Last modified", Value: ui.FormatTime(info.ModifiedAt)})
+	}
+	p.KVBlock(pairs, "")
 	return nil
 }
 
 type ChangePasswordCmd struct{}
 
 func (c *ChangePasswordCmd) Run(ctx context.Context, svc *service.Service) error {
+	p := ui.FromContext(ctx)
 	oldPassword, newPassword, err := auth.ReadPasswordChange()
 	if err != nil {
 		return err
@@ -53,7 +57,7 @@ func (c *ChangePasswordCmd) Run(ctx context.Context, svc *service.Service) error
 	if err := svc.ChangeKeystorePassword(ctx, oldPassword, newPassword); err != nil {
 		return err
 	}
-	fmt.Println("Keystore password changed successfully.")
+	p.Success("Keystore password changed successfully.")
 	return nil
 }
 
@@ -62,82 +66,125 @@ type BackupCmd struct {
 }
 
 func (c *BackupCmd) Run(ctx context.Context, svc *service.Service) error {
+	p := ui.FromContext(ctx)
 	info, err := svc.BackupNow(ctx, c.Path)
 	if err != nil {
 		return err
 	}
-	fmt.Printf("Backup created: %s (%d bytes)\n", info.Path, info.Size)
+	p.Success("Backup created: %s (%d bytes)", info.Path, info.Size)
 	return nil
 }
 
-type BackupsCmd struct{}
+type BackupsCmd struct {
+	JSON bool `name:"json" short:"j" help:"Output backups in JSON format."`
+}
 
 func (c *BackupsCmd) Run(ctx context.Context, svc *service.Service) error {
+	p := ui.FromContext(ctx)
 	backups, err := svc.ListBackups(ctx)
 	if err != nil {
 		return err
 	}
+	if c.JSON {
+		return p.JSON(backups)
+	}
 	if len(backups) == 0 {
-		fmt.Println("No backups found.")
+		p.Hint("No backups found.")
 		return nil
 	}
-	w := tabwriter.NewWriter(os.Stdout, 0, 0, 4, ' ', 0)
-	fmt.Fprintln(w, "NAME\tSIZE\tMODIFIED AT\tPATH")
-	fmt.Fprintln(w, "----\t----\t-----------\t----")
+	rows := make([][]ui.Cell, 0, len(backups))
 	for _, backup := range backups {
-		fmt.Fprintf(w, "%s\t%d\t%s\t%s\n",
-			backup.Name,
-			backup.Size,
-			backup.ModifiedAt.Format("2006-01-02 15:04:05"),
-			backup.Path,
-		)
+		rows = append(rows, []ui.Cell{
+			ui.Plain(backup.Name),
+			ui.Plain(fmt.Sprintf("%d", backup.Size)),
+			ui.Plain(ui.FormatTime(backup.ModifiedAt)),
+			ui.Plain(backup.Path),
+		})
 	}
-	return w.Flush()
+	p.Table(ui.Table{
+		Columns: []ui.Column{
+			{Header: "Name"},
+			{Header: "Size", Align: ui.AlignRight},
+			{Header: "Modified At"},
+			{Header: "Path"},
+		},
+		Rows: rows,
+	})
+	return nil
 }
 
 type RestoreCmd struct {
 	Path string `arg:"" help:"Path or file name of the backup to restore."`
+	Yes  bool   `name:"yes" short:"y" help:"Skip confirmation prompt."`
 }
 
 func (c *RestoreCmd) Run(ctx context.Context, svc *service.Service) error {
+	p := ui.FromContext(ctx)
+	confirmed, err := ui.Confirm(ctx, fmt.Sprintf("Restore database from %s? The keystore will be locked.", c.Path), c.Yes)
+	if err != nil {
+		return err
+	}
+	if !confirmed {
+		return nil
+	}
 	result, err := svc.RestoreBackup(ctx, c.Path)
 	if err != nil {
 		return err
 	}
-	fmt.Printf("Restored database from: %s\n", result.RestoredFrom)
-	fmt.Printf("Previous database saved as safety backup: %s\n", result.SafetyBackup)
-	fmt.Println("The keystore is now locked. Unlock it again before using private-key operations.")
+	p.Success("Restored database from: %s", result.RestoredFrom)
+	p.Info("Previous database saved as safety backup: %s", result.SafetyBackup)
+	p.Hint("The keystore is now locked. Unlock it again before using private-key operations.")
 	return nil
 }
 
 type DeleteBackupCmd struct {
 	Paths []string `arg:"" help:"Backup file names or paths to delete."`
+	Yes   bool     `name:"yes" short:"y" help:"Skip confirmation prompt."`
 }
 
 func (c *DeleteBackupCmd) Run(ctx context.Context, svc *service.Service) error {
+	p := ui.FromContext(ctx)
+	confirmed, err := ui.Confirm(ctx, fmt.Sprintf("Delete %d backup file(s)?", len(c.Paths)), c.Yes)
+	if err != nil {
+		return err
+	}
+	if !confirmed {
+		return nil
+	}
 	if err := svc.DeleteBackups(ctx, c.Paths); err != nil {
 		return err
 	}
-	fmt.Printf("Deleted %d backup(s).\n", len(c.Paths))
+	p.Success("Deleted %d backup(s).", len(c.Paths))
 	return nil
 }
 
-type DeleteAllBackupsCmd struct{}
+type DeleteAllBackupsCmd struct {
+	Yes bool `name:"yes" short:"y" help:"Skip confirmation prompt."`
+}
 
 func (c *DeleteAllBackupsCmd) Run(ctx context.Context, svc *service.Service) error {
+	p := ui.FromContext(ctx)
+	confirmed, err := ui.Confirm(ctx, "Delete all keystore backups?", c.Yes)
+	if err != nil {
+		return err
+	}
+	if !confirmed {
+		return nil
+	}
 	if err := svc.DeleteAllBackups(ctx); err != nil {
 		return err
 	}
-	fmt.Println("Deleted all backups.")
+	p.Success("Deleted all backups.")
 	return nil
 }
 
 type CheckCmd struct{}
 
 func (c *CheckCmd) Run(ctx context.Context, svc *service.Service) error {
+	p := ui.FromContext(ctx)
 	if err := svc.CheckIntegrity(ctx); err != nil {
 		return err
 	}
-	fmt.Println("Keystore database integrity check passed.")
+	p.Success("Keystore database integrity check passed.")
 	return nil
 }

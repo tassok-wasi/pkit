@@ -16,31 +16,54 @@ package crl
 
 import (
 	"context"
-	"fmt"
 	"time"
 
+	"github.com/tassok-wasi/pkit/internal/cli/ui"
 	"github.com/tassok-wasi/pkit/internal/service"
 )
 
 type VerifyCmd struct {
-	ID string `arg:"" help:"ID of the CRL to verify."`
+	ID   string `arg:"" help:"ID of the CRL to verify."`
+	JSON bool   `name:"json" short:"j" help:"Output verification result in JSON format."`
+}
+
+type verifyOutput struct {
+	ID              string    `json:"id"`
+	SignatureValid  bool      `json:"signature_valid"`
+	Expired         bool      `json:"expired"`
+	NextUpdate      time.Time `json:"next_update"`
+	ValidityMessage string    `json:"validity_message"`
 }
 
 func (vc *VerifyCmd) Run(ctx context.Context, svc *service.Service) error {
+	p := ui.FromContext(ctx)
 	parsedCRL, err := svc.VerifyCRL(ctx, vc.ID)
 	if err != nil {
 		return err
 	}
 
-	fmt.Println(" Cryptographic Signature: Valid (Signed securely by the Issuer)")
-
 	now := time.Now()
-	if now.After(parsedCRL.NextUpdate) {
-		fmt.Printf("  Validity Warning: This CRL is EXPIRED!\n")
-		fmt.Printf("   Next Update was scheduled for: %s\n", parsedCRL.NextUpdate.Format("2006-01-02 15:04:05"))
-	} else {
-		fmt.Printf("Validity Status: Current (Expires on: %s)\n", parsedCRL.NextUpdate.Format("2006-01-02 15:04:05"))
+	expired := now.After(parsedCRL.NextUpdate)
+	if vc.JSON {
+		msg := "Current"
+		if expired {
+			msg = "Expired"
+		}
+		return p.JSON(verifyOutput{
+			ID:              vc.ID,
+			SignatureValid:  true,
+			Expired:         expired,
+			NextUpdate:      parsedCRL.NextUpdate,
+			ValidityMessage: msg,
+		})
 	}
 
+	p.Success("Cryptographic Signature: Valid (Signed securely by the Issuer)")
+	if expired {
+		p.Warn("Validity Warning: This CRL is EXPIRED!")
+		p.Hint("Next Update was scheduled for: %s", ui.FormatTime(parsedCRL.NextUpdate))
+	} else {
+		p.Success("Validity Status: Current (Expires on: %s)", ui.FormatTime(parsedCRL.NextUpdate))
+	}
 	return nil
 }

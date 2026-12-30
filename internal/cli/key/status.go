@@ -16,8 +16,8 @@ package key
 
 import (
 	"context"
-	"fmt"
 
+	"github.com/tassok-wasi/pkit/internal/cli/ui"
 	"github.com/tassok-wasi/pkit/internal/service"
 )
 
@@ -31,6 +31,6 @@ func (c *StatusCmd) Run(ctx context.Context, svc *service.Service) error {
 	if err != nil {
 		return err
 	}
-	fmt.Printf("Key %s status updated to %s.\n", detail.ID, detail.Status)
+	ui.FromContext(ctx).Success("Key %s status updated to %s.", detail.ID, detail.Status)
 	return nil
 }

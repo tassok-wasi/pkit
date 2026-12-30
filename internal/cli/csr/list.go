@@ -17,9 +17,8 @@ package csr
 import (
 	"context"
 	"fmt"
-	"os"
-	"text/tabwriter"
 
+	"github.com/tassok-wasi/pkit/internal/cli/ui"
 	"github.com/tassok-wasi/pkit/internal/service"
 )
 
@@ -30,9 +29,11 @@ type ListCmd struct {
 	Search  string `name:"search" help:"Search common name or subject fields."`
 	SortBy  string `name:"sort-by" help:"Sort field (id, common_name, status, key_algorithm, created_at)."`
 	SortDir string `name:"sort-dir" help:"Sort direction (asc or desc)."`
+	JSON    bool   `name:"json" short:"j" help:"Output CSRs in JSON format."`
 }
 
 func (lc *ListCmd) Run(ctx context.Context, svc *service.Service) error {
+	p := ui.FromContext(ctx)
 	page, err := svc.QueryCSRs(ctx, service.ListCSRsRequest{
 		Limit:   lc.Limit,
 		Offset:  lc.Offset,
@@ -44,22 +45,42 @@ func (lc *ListCmd) Run(ctx context.Context, svc *service.Service) error {
 	if err != nil {
 		return err
 	}
+	if lc.JSON {
+		return p.JSON(page)
+	}
 	if len(page.Items) == 0 {
-		fmt.Printf("No CSRs found (total: %d).\n", page.Total)
+		p.Hint("No CSRs found (total: %d).", page.Total)
 		return nil
 	}
 
-	w := tabwriter.NewWriter(os.Stdout, 0, 0, 4, ' ', 0)
-	fmt.Fprintln(w, "ID\tCOMMON NAME\tKEY ID\tALGORITHM\tSTATUS\tEXTERNAL\tCERTIFICATE ID")
-	fmt.Fprintln(w, "--\t-----------\t------\t---------\t------\t--------\t--------------")
+	rows := make([][]ui.Cell, 0, len(page.Items))
 	for _, csr := range page.Items {
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%t\t%s\n",
-			csr.ID, csr.CommonName, csr.KeyID, csr.KeyAlgorithm,
-			csr.Status, csr.IsExternal, csr.CertificateID.String)
+		certID := csr.CertificateID.String
+		if certID == "" {
+			certID = "-"
+		}
+		rows = append(rows, []ui.Cell{
+			ui.Plain(csr.ID),
+			ui.Plain(csr.CommonName),
+			ui.Plain(csr.KeyID),
+			ui.Plain(csr.KeyAlgorithm),
+			ui.Styled(csr.Status, ui.StatusStyle(csr.Status)),
+			ui.Plain(fmt.Sprintf("%t", csr.IsExternal)),
+			ui.Plain(certID),
+		})
 	}
-	if err := w.Flush(); err != nil {
-		return err
-	}
-	fmt.Printf("\nShowing %d of %d CSR(s).\n", len(page.Items), page.Total)
+	p.Table(ui.Table{
+		Columns: []ui.Column{
+			{Header: "ID"},
+			{Header: "Common Name", MaxWidth: 36},
+			{Header: "Key ID"},
+			{Header: "Algorithm"},
+			{Header: "Status"},
+			{Header: "External"},
+			{Header: "Certificate ID"},
+		},
+		Rows: rows,
+	})
+	p.Pagination(len(page.Items), page.Total, lc.Offset, "CSR")
 	return nil
 }

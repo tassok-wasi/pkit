@@ -18,51 +18,73 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/tassok-wasi/pkit/internal/cli/ui"
 	"github.com/tassok-wasi/pkit/internal/service"
 )
 
-func printBulkResult(result service.BulkResult) {
+func printBulkResult(ctx context.Context, result service.BulkResult) {
+	p := ui.FromContext(ctx)
 	for _, item := range result.Items {
 		switch item.Status {
 		case service.BulkStatusSucceeded:
 			if item.NewID != "" {
-				fmt.Printf("%s %s (%s) -> %s\n", item.Action, item.ID, item.Name, item.NewID)
+				p.Success("%s %s (%s) -> %s", item.Action, item.ID, item.Name, item.NewID)
 			} else {
-				fmt.Printf("%s %s (%s)\n", item.Action, item.ID, item.Name)
+				p.Success("%s %s (%s)", item.Action, item.ID, item.Name)
 			}
 		case service.BulkStatusSkipped:
-			fmt.Printf("%s %s (%s) skipped: %s\n", item.Action, item.ID, item.Name, item.Message)
+			p.Warn("%s %s (%s) skipped: %s", item.Action, item.ID, item.Name, item.Message)
 		default:
-			fmt.Printf("%s %s (%s) failed: %s\n", item.Action, item.ID, item.Name, item.Message)
+			p.Error("%s %s (%s) failed: %s", item.Action, item.ID, item.Name, item.Message)
 		}
 	}
-	fmt.Printf("Bulk complete: %d succeeded, %d failed, %d skipped.\n", result.Succeeded, result.Failed, result.Skipped)
+	if result.Failed > 0 {
+		p.Warn("Bulk complete: %d succeeded, %d failed, %d skipped.", result.Succeeded, result.Failed, result.Skipped)
+	} else {
+		p.Success("Bulk complete: %d succeeded, %d failed, %d skipped.", result.Succeeded, result.Failed, result.Skipped)
+	}
 }
 
 type BulkRevokeCmd struct {
 	IDs    []string `arg:"" help:"IDs of the certificates to revoke."`
 	Reason string   `name:"reason" short:"r" required:"" enum:"unspecified,key-compromise,ca-compromise,affiliation-changed,superseded,cessation-of-operation,certificate-hold,privilege-withdrawn,a-a-compromise" help:"Revocation reason code."`
+	Yes    bool     `name:"yes" short:"y" help:"Skip confirmation prompt."`
 }
 
 func (c *BulkRevokeCmd) Run(ctx context.Context, svc *service.Service) error {
+	confirmed, err := ui.Confirm(ctx, fmt.Sprintf("Revoke %d certificate(s)?", len(c.IDs)), c.Yes)
+	if err != nil {
+		return err
+	}
+	if !confirmed {
+		return nil
+	}
 	result, err := svc.BulkRevokeCertificates(ctx, service.BulkRequest{IDs: c.IDs, Reason: c.Reason})
 	if err != nil {
 		return err
 	}
-	printBulkResult(result)
+	printBulkResult(ctx, result)
 	return nil
 }
 
 type BulkDeleteCmd struct {
 	IDs []string `arg:"" help:"IDs of the certificates to delete."`
+	Yes bool     `name:"yes" short:"y" help:"Skip confirmation prompt."`
 }
 
 func (c *BulkDeleteCmd) Run(ctx context.Context, svc *service.Service) error {
+	confirmed, err := ui.Confirm(ctx, fmt.Sprintf("Delete %d certificate(s)?", len(c.IDs)), c.Yes)
+	if err != nil {
+		return err
+	}
+	if !confirmed {
+		return nil
+	}
 	result, err := svc.BulkDeleteCertificates(ctx, service.BulkRequest{IDs: c.IDs})
 	if err != nil {
 		return err
 	}
-	printBulkResult(result)
+	printBulkResult(ctx, result)
 	return nil
 }
 
@@ -75,6 +97,6 @@ func (c *BulkRenewCmd) Run(ctx context.Context, svc *service.Service) error {
 	if err != nil {
 		return err
 	}
-	printBulkResult(result)
+	printBulkResult(ctx, result)
 	return nil
 }

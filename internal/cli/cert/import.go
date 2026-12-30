@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/tassok-wasi/pkit/internal/cli/ui"
 	"github.com/tassok-wasi/pkit/internal/service"
 )
 
@@ -41,6 +42,6 @@ func (ic *ImportCmd) Run(ctx context.Context, svc *service.Service) error {
 	if err != nil {
 		return err
 	}
-	fmt.Printf("Certificate imported: %s (serial %s, type %s)\n", detail.ID, detail.SerialNumber, detail.Type)
+	ui.FromContext(ctx).Success("Certificate imported: %s (serial %s, type %s)", detail.ID, detail.SerialNumber, detail.Type)
 	return nil
 }

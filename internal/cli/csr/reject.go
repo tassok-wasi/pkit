@@ -18,18 +18,28 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/tassok-wasi/pkit/internal/cli/ui"
 	"github.com/tassok-wasi/pkit/internal/service"
 )
 
 type RejectCmd struct {
 	ID     string `arg:"" help:"ID of the CSR to reject."`
 	Reason string `name:"reason" short:"r" required:"" help:"Reason for rejecting the CSR."`
+	Yes    bool   `name:"yes" short:"y" help:"Skip confirmation prompt."`
 }
 
 func (c *RejectCmd) Run(ctx context.Context, svc *service.Service) error {
+	p := ui.FromContext(ctx)
+	confirmed, err := ui.Confirm(ctx, fmt.Sprintf("Reject CSR %s?", c.ID), c.Yes)
+	if err != nil {
+		return err
+	}
+	if !confirmed {
+		return nil
+	}
 	if err := svc.RejectCSR(ctx, c.ID, c.Reason); err != nil {
 		return err
 	}
-	fmt.Printf("CSR %s rejected.\n", c.ID)
+	p.Success("CSR %s rejected.", c.ID)
 	return nil
 }

@@ -16,8 +16,8 @@ package export
 
 import (
 	"context"
-	"fmt"
 
+	"github.com/tassok-wasi/pkit/internal/cli/ui"
 	pkgexport "github.com/tassok-wasi/pkit/internal/export"
 	"github.com/tassok-wasi/pkit/internal/service"
 )
@@ -48,7 +48,7 @@ func (cc *ChainCmd) Run(ctx context.Context, svc *service.Service) error {
 	}
 	svc.RecordExport(ctx, service.AuditEntityCertificateChain, cc.ID, artifact.Format)
 
-	fmt.Printf("Success: successfully written %s certificate chain to: %s\n", cc.Format, outPath)
+	ui.FromContext(ctx).Success("Successfully written %s certificate chain to: %s", cc.Format, outPath)
 
 	return nil
 }

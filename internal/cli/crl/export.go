@@ -16,8 +16,8 @@ package crl
 
 import (
 	"context"
-	"fmt"
 
+	"github.com/tassok-wasi/pkit/internal/cli/ui"
 	"github.com/tassok-wasi/pkit/internal/export"
 	"github.com/tassok-wasi/pkit/internal/service"
 )
@@ -45,6 +45,6 @@ func (ec *ExportCmd) Run(ctx context.Context, svc *service.Service) error {
 	}
 	svc.RecordExport(ctx, service.AuditEntityCRL, ec.ID, artifact.Format)
 
-	fmt.Printf("Successfully exported CRL to: %s\n", crlFilePath)
+	ui.FromContext(ctx).Success("Successfully exported CRL to: %s", crlFilePath)
 	return nil
 }

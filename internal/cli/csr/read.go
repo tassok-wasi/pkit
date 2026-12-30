@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/tassok-wasi/pkit/internal/cli/ui"
 	"github.com/tassok-wasi/pkit/internal/service"
 )
 
@@ -27,6 +28,7 @@ type ReadCmd struct {
 }
 
 func (rc *ReadCmd) Run(ctx context.Context, svc *service.Service) error {
+	p := ui.FromContext(ctx)
 	dbCsr, err := svc.GetCSR(ctx, rc.ID)
 	if err != nil {
 		return err
@@ -37,6 +39,6 @@ func (rc *ReadCmd) Run(ctx context.Context, svc *service.Service) error {
 		return fmt.Errorf("CSR #%s contains no PEM data", rc.ID)
 	}
 
-	fmt.Println(pemData)
+	p.Println(pemData)
 	return nil
 }

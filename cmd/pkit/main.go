@@ -20,9 +20,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/tassok-wasi/pkit/internal/cli"
 	"github.com/tassok-wasi/pkit/internal/cli/auth"
+	"github.com/tassok-wasi/pkit/internal/cli/ui"
 	"github.com/tassok-wasi/pkit/internal/service"
 	"github.com/tassok-wasi/pkit/internal/store"
 	"github.com/tassok-wasi/pkit/internal/store/sqlc"
@@ -38,6 +40,10 @@ func main() {
 	}
 	dbPath := filepath.Join(home, ".pkit", "pkit.db")
 
+	// Apply color flags early so even --help respects them.
+	applyColorArgs(os.Args[1:])
+	ctx = ui.WithPrinter(ctx, ui.New(os.Stdout))
+
 	// No arguments starts the interactive session mode.
 	if len(os.Args) == 1 {
 		if err := runSession(ctx, dbPath); err != nil {
@@ -51,8 +57,10 @@ func main() {
 		kong.Name("pkit"),
 		kong.Description("A complete internal PKI lifecycle management toolkit."),
 		kong.ConfigureHelp(kong.HelpOptions{NoExpandSubcommands: true}),
+		kong.Help(cli.StyledHelp),
 		kong.BindTo(ctx, (*context.Context)(nil)),
 	)
+	app.ApplyUI()
 
 	selected := kongCtx.Selected().Name
 	if selected == "init" {
@@ -81,8 +89,24 @@ func main() {
 	}
 }
 
+func applyColorArgs(args []string) {
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		switch {
+		case arg == "--no-color":
+			ui.SetColorMode("never")
+		case strings.HasPrefix(arg, "--color="):
+			ui.SetColorMode(strings.TrimPrefix(arg, "--color="))
+		case arg == "--color" && i+1 < len(args):
+			ui.SetColorMode(args[i+1])
+			i++
+		}
+	}
+}
+
 func fatal(err error) {
-	fmt.Fprintln(os.Stderr, err)
+	p := ui.New(os.Stderr)
+	p.Error("%v", err)
 	os.Exit(1)
 }
 

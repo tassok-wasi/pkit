@@ -18,6 +18,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/tassok-wasi/pkit/internal/cli/ui"
 	"github.com/tassok-wasi/pkit/internal/crypto"
 	"github.com/tassok-wasi/pkit/internal/service"
 )
@@ -27,6 +28,7 @@ type ReadCmd struct {
 }
 
 func (rc *ReadCmd) Run(ctx context.Context, svc *service.Service) error {
+	p := ui.FromContext(ctx)
 	dbCert, err := svc.GetCertificate(ctx, rc.ID)
 	if err != nil {
 		return err
@@ -37,10 +39,12 @@ func (rc *ReadCmd) Run(ctx context.Context, svc *service.Service) error {
 		return err
 	}
 
-	fmt.Printf("\u2022 Serial Number: %s\n", cert.SerialNumber)
-	fmt.Printf("\u2022 Common Name: %s\n", dbCert.CommonName)
-	fmt.Printf("\u2022 Cert Type: %s\n", dbCert.Type)
-	fmt.Printf("\n%s\n", dbCert.CertificatePem)
+	p.KVBlock([]ui.KV{
+		{Key: "Serial Number", Value: fmt.Sprintf("%s", cert.SerialNumber)},
+		{Key: "Common Name", Value: dbCert.CommonName},
+		{Key: "Cert Type", Value: dbCert.Type, ValueStyle: ui.CertTypeStyle(dbCert.Type)},
+	}, "")
+	p.Printf("\n%s\n", dbCert.CertificatePem)
 
 	return nil
 }

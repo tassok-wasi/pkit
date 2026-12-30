@@ -16,8 +16,8 @@ package cert
 
 import (
 	"context"
-	"fmt"
 
+	"github.com/tassok-wasi/pkit/internal/cli/ui"
 	"github.com/tassok-wasi/pkit/internal/service"
 )
 
@@ -26,6 +26,7 @@ type RenewExpiringCmd struct {
 }
 
 func (c *RenewExpiringCmd) Run(ctx context.Context, svc *service.Service) error {
+	p := ui.FromContext(ctx)
 	result, err := svc.RenewExpiringCertificates(ctx, service.RenewExpiringRequest{WithinDays: c.WithinDays})
 	if err != nil {
 		return err
@@ -33,13 +34,17 @@ func (c *RenewExpiringCmd) Run(ctx context.Context, svc *service.Service) error 
 	for _, item := range result.Items {
 		switch item.Status {
 		case service.BulkStatusSucceeded:
-			fmt.Printf("Renewed %s (%s) -> %s\n", item.ID, item.Name, item.NewID)
+			p.Success("Renewed %s (%s) -> %s", item.ID, item.Name, item.NewID)
 		case service.BulkStatusSkipped:
-			fmt.Printf("Skipped %s (%s): %s\n", item.ID, item.Name, item.Message)
+			p.Warn("Skipped %s (%s): %s", item.ID, item.Name, item.Message)
 		default:
-			fmt.Printf("Failed %s (%s): %s\n", item.ID, item.Name, item.Message)
+			p.Error("Failed %s (%s): %s", item.ID, item.Name, item.Message)
 		}
 	}
-	fmt.Printf("Bulk renewal complete: %d renewed, %d failed, %d skipped.\n", result.Succeeded, result.Failed, result.Skipped)
+	if result.Failed > 0 {
+		p.Warn("Bulk renewal complete: %d renewed, %d failed, %d skipped.", result.Succeeded, result.Failed, result.Skipped)
+	} else {
+		p.Success("Bulk renewal complete: %d renewed, %d failed, %d skipped.", result.Succeeded, result.Failed, result.Skipped)
+	}
 	return nil
 }

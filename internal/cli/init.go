@@ -21,6 +21,7 @@ import (
 	"path/filepath"
 
 	"github.com/tassok-wasi/pkit/internal/cli/auth"
+	"github.com/tassok-wasi/pkit/internal/cli/ui"
 	"github.com/tassok-wasi/pkit/internal/service"
 	"github.com/tassok-wasi/pkit/internal/store"
 	"github.com/tassok-wasi/pkit/internal/store/sqlc"
@@ -30,7 +31,8 @@ import (
 
 type InitCmd struct{}
 
-func (ic *InitCmd) Run() error {
+func (ic *InitCmd) Run(ctx context.Context) error {
+	p := ui.FromContext(ctx)
 	homDir, err := os.UserHomeDir()
 	if err != nil {
 		return fmt.Errorf("failed to find user home directory: %w", err)
@@ -38,7 +40,7 @@ func (ic *InitCmd) Run() error {
 
 	appDataPath := filepath.Join(homDir, ".pkit")
 	dbPath := filepath.Join(appDataPath, "pkit.db")
-	ctx := context.Background()
+	initCtx := context.Background()
 
 	if _, err := os.Stat(dbPath); err == nil {
 		connection, err := store.GetConnection(dbPath)
@@ -48,7 +50,7 @@ func (ic *InitCmd) Run() error {
 		defer connection.Close()
 
 		svc := service.New(connection, sqlc.New(connection))
-		initialized, err := svc.IsKeystoreInitialized(ctx)
+		initialized, err := svc.IsKeystoreInitialized(initCtx)
 		if err != nil {
 			return err
 		}
@@ -56,21 +58,21 @@ func (ic *InitCmd) Run() error {
 			return fmt.Errorf("application is already initialized. Use 'pkit' commands directly")
 		}
 
-		fmt.Println("Database exists but keystore encryption is not initialized. Setting up encryption...")
+		p.Info("Database exists but keystore encryption is not initialized. Setting up encryption...")
 		password, err := auth.ReadNewPassword()
 		if err != nil {
 			return err
 		}
-		if err := svc.InitializeKeystore(ctx, password); err != nil {
+		if err := svc.InitializeKeystore(initCtx, password); err != nil {
 			return err
 		}
-		fmt.Println("Application initialized successfully!")
+		p.Success("Application initialized successfully!")
 		return nil
 	} else if !os.IsNotExist(err) {
 		return fmt.Errorf("failed to inspect database path: %w", err)
 	}
 
-	fmt.Printf("Initializing database at: %s\n", appDataPath)
+	p.Info("Initializing database at: %s", appDataPath)
 	if err := store.InitializeDB(appDataPath); err != nil {
 		return fmt.Errorf("Initialization failed: %w", err)
 	}
@@ -86,10 +88,10 @@ func (ic *InitCmd) Run() error {
 		return err
 	}
 	svc := service.New(connection, sqlc.New(connection))
-	if err := svc.InitializeKeystore(ctx, password); err != nil {
+	if err := svc.InitializeKeystore(initCtx, password); err != nil {
 		return err
 	}
 
-	fmt.Println("Application initialized successfully!")
+	p.Success("Application initialized successfully!")
 	return nil
 }

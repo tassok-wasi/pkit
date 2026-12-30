@@ -16,8 +16,8 @@ package csr
 
 import (
 	"context"
-	"fmt"
 
+	"github.com/tassok-wasi/pkit/internal/cli/ui"
 	"github.com/tassok-wasi/pkit/internal/export"
 	"github.com/tassok-wasi/pkit/internal/service"
 )
@@ -45,6 +45,6 @@ func (ec *ExportCmd) Run(ctx context.Context, svc *service.Service) error {
 	}
 	svc.RecordExport(ctx, service.AuditEntityCSR, ec.ID, artifact.Format)
 
-	fmt.Printf("Successfully exported CSR to: %s\n", csrFilePath)
+	ui.FromContext(ctx).Success("Successfully exported CSR to: %s", csrFilePath)
 	return nil
 }

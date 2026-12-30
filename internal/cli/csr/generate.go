@@ -17,8 +17,8 @@ package csr
 import (
 	"context"
 	"crypto/x509/pkix"
-	"fmt"
 
+	"github.com/tassok-wasi/pkit/internal/cli/ui"
 	"github.com/tassok-wasi/pkit/internal/crypto"
 	"github.com/tassok-wasi/pkit/internal/pki"
 	"github.com/tassok-wasi/pkit/internal/service"
@@ -76,6 +76,6 @@ func (gc *GenerateCmd) Run(ctx context.Context, svc *service.Service) error {
 		return err
 	}
 
-	fmt.Printf("CSR created: %s (%s, status %s)\n", detail.ID, detail.CommonName, detail.Status)
+	ui.FromContext(ctx).Success("CSR created: %s (%s, status %s)", detail.ID, detail.CommonName, detail.Status)
 	return nil
 }

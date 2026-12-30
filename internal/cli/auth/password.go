@@ -23,6 +23,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/tassok-wasi/pkit/internal/cli/ui"
 	"golang.org/x/term"
 )
 
@@ -118,10 +119,15 @@ func ReadPasswordChange() (oldPassword, newPassword string, err error) {
 // PromptPassword reads a password from the terminal without echo, falling back
 // to reading a line from the shared session reader or, when no shared reader
 // is configured, directly from stdin without buffering ahead.
+func writePrompt(prompt string) {
+	p := ui.New(os.Stderr)
+	fmt.Fprint(os.Stderr, p.StyleText(prompt, ui.Accent))
+}
+
 func PromptPassword(prompt string) (string, error) {
 	fd := int(os.Stdin.Fd())
 	if term.IsTerminal(fd) {
-		fmt.Fprint(os.Stderr, prompt)
+		writePrompt(prompt)
 		password, err := term.ReadPassword(fd)
 		fmt.Fprintln(os.Stderr)
 		if err != nil {
@@ -130,7 +136,7 @@ func PromptPassword(prompt string) (string, error) {
 		return string(password), nil
 	}
 
-	fmt.Fprint(os.Stderr, prompt)
+	writePrompt(prompt)
 	promptReaderMu.RLock()
 	reader := promptReader
 	promptReaderMu.RUnlock()

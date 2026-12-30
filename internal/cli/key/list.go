@@ -16,10 +16,8 @@ package key
 
 import (
 	"context"
-	"fmt"
-	"os"
-	"text/tabwriter"
 
+	"github.com/tassok-wasi/pkit/internal/cli/ui"
 	"github.com/tassok-wasi/pkit/internal/service"
 )
 
@@ -29,9 +27,11 @@ type ListCmd struct {
 	Status  string `name:"status" short:"s" help:"Filter keys by lifecycle status."`
 	SortBy  string `name:"sort-by" help:"Sort field (id, name, algorithm, status, created_at)."`
 	SortDir string `name:"sort-dir" help:"Sort direction (asc or desc)."`
+	JSON    bool   `name:"json" short:"j" help:"Output keys in JSON format."`
 }
 
 func (lc *ListCmd) Run(ctx context.Context, svc *service.Service) error {
+	p := ui.FromContext(ctx)
 	page, err := svc.QueryKeys(ctx, service.ListKeysRequest{
 		Limit:   lc.Limit,
 		Offset:  lc.Offset,
@@ -42,27 +42,35 @@ func (lc *ListCmd) Run(ctx context.Context, svc *service.Service) error {
 	if err != nil {
 		return err
 	}
+	if lc.JSON {
+		return p.JSON(page)
+	}
 
 	if len(page.Items) == 0 {
-		fmt.Printf("No keys found (total: %d).\n", page.Total)
+		p.Hint("No keys found (total: %d).", page.Total)
 		return nil
 	}
 
-	w := tabwriter.NewWriter(os.Stdout, 0, 0, 4, ' ', 0)
-	fmt.Fprintln(w, "ID\tKEY NAME\tALGORITHM\tSTATUS\tCREATED AT")
-	fmt.Fprintln(w, "--\t--------\t---------\t------\t----------")
-
+	rows := make([][]ui.Cell, 0, len(page.Items))
 	for _, k := range page.Items {
-		createdAtStr := "N/A"
-		if !k.CreatedAt.IsZero() {
-			createdAtStr = k.CreatedAt.Format("2006-01-02 15:04:05")
-		}
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n",
-			k.ID, k.Name, k.Algorithm, k.Status, createdAtStr)
+		rows = append(rows, []ui.Cell{
+			ui.Plain(k.ID),
+			ui.Plain(k.Name),
+			ui.Plain(k.Algorithm),
+			ui.Styled(k.Status, ui.StatusStyle(k.Status)),
+			ui.Plain(ui.FormatTime(k.CreatedAt)),
+		})
 	}
-	if err := w.Flush(); err != nil {
-		return err
-	}
-	fmt.Printf("\nShowing %d of %d key(s).\n", len(page.Items), page.Total)
+	p.Table(ui.Table{
+		Columns: []ui.Column{
+			{Header: "ID"},
+			{Header: "Key Name", MaxWidth: 36},
+			{Header: "Algorithm"},
+			{Header: "Status"},
+			{Header: "Created At"},
+		},
+		Rows: rows,
+	})
+	p.Pagination(len(page.Items), page.Total, lc.Offset, "key")
 	return nil
 }

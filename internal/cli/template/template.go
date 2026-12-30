@@ -17,9 +17,8 @@ package template
 import (
 	"context"
 	"fmt"
-	"os"
-	"text/tabwriter"
 
+	"github.com/tassok-wasi/pkit/internal/cli/ui"
 	"github.com/tassok-wasi/pkit/internal/service"
 	"github.com/tassok-wasi/pkit/internal/util"
 )
@@ -94,52 +93,94 @@ func (f templateFields) request() service.CertificateTemplateRequest {
 	}
 }
 
-type ListCmd struct{}
+type ListCmd struct {
+	JSON bool `name:"json" short:"j" help:"Output templates in JSON format."`
+}
 
 func (c *ListCmd) Run(ctx context.Context, svc *service.Service) error {
+	p := ui.FromContext(ctx)
 	items, err := svc.ListCertificateTemplateDetails(ctx)
 	if err != nil {
 		return err
 	}
+	if c.JSON {
+		return p.JSON(items)
+	}
 	if len(items) == 0 {
-		fmt.Println("No certificate templates found.")
+		p.Hint("No certificate templates found.")
 		return nil
 	}
-	w := tabwriter.NewWriter(os.Stdout, 0, 0, 4, ' ', 0)
-	fmt.Fprintln(w, "ID\tNAME\tTYPE\tKEY ALGORITHM\tVALIDITY HOURS\tPATH LEN\tCREATED AT")
-	fmt.Fprintln(w, "--\t----\t----\t-------------\t--------------\t--------\t----------")
+	rows := make([][]ui.Cell, 0, len(items))
 	for _, item := range items {
 		pathLen := "unconstrained"
 		if item.PathLength != nil {
 			pathLen = fmt.Sprintf("%d", *item.PathLength)
 		}
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%d\t%s\t%s\n",
-			item.ID, item.Name, item.CertType, item.KeyAlgorithm,
-			item.ValidityHours, pathLen, item.CreatedAt.Format("2006-01-02 15:04:05"))
+		rows = append(rows, []ui.Cell{
+			ui.Plain(item.ID),
+			ui.Plain(item.Name),
+			ui.Styled(item.CertType, ui.CertTypeStyle(item.CertType)),
+			ui.Plain(item.KeyAlgorithm),
+			ui.Plain(fmt.Sprintf("%d", item.ValidityHours)),
+			ui.Plain(pathLen),
+			ui.Plain(ui.FormatTime(item.CreatedAt)),
+		})
 	}
-	return w.Flush()
+	p.Table(ui.Table{
+		Columns: []ui.Column{
+			{Header: "ID"},
+			{Header: "Name", MaxWidth: 30},
+			{Header: "Type"},
+			{Header: "Key Algorithm"},
+			{Header: "Validity Hours", Align: ui.AlignRight},
+			{Header: "Path Len"},
+			{Header: "Created At"},
+		},
+		Rows: rows,
+	})
+	return nil
 }
 
 type GetCmd struct {
-	ID string `arg:"" help:"Template ID."`
+	ID   string `arg:"" help:"Template ID."`
+	JSON bool   `name:"json" short:"j" help:"Output template in JSON format."`
 }
 
 func (c *GetCmd) Run(ctx context.Context, svc *service.Service) error {
+	p := ui.FromContext(ctx)
 	item, err := svc.GetCertificateTemplateDetail(ctx, c.ID)
 	if err != nil {
 		return err
+	}
+	if c.JSON {
+		return p.JSON(item)
 	}
 	pathLen := "unconstrained"
 	if item.PathLength != nil {
 		pathLen = fmt.Sprintf("%d", *item.PathLength)
 	}
-	fmt.Printf("ID:               %s\nName:             %s\nDescription:      %s\nType:             %s\nKey algorithm:    %s\nKey usage:        %s\nExtended usage:   %s\nValidity hours:   %d\nPath length:      %s\nIs CA:            %t\nCommon name:      %s\nOrganization:     %s\nOrg unit:         %s\nLocality:         %s\nProvince:         %s\nCountry:          %s\n",
-		item.ID, item.Name, item.Description, item.CertType, item.KeyAlgorithm,
-		item.KeyUsage, item.ExtendedKeyUsage, item.ValidityHours, pathLen, item.IsCA,
-		item.CommonName, item.Organization, item.OrganizationalUnit, item.Locality, item.Province, item.Country)
-	for _, san := range item.SANs {
-		fmt.Printf("SAN:              %s: %s\n", san.Kind, san.Value)
+	pairs := []ui.KV{
+		{Key: "ID", Value: item.ID},
+		{Key: "Name", Value: item.Name},
+		{Key: "Description", Value: item.Description},
+		{Key: "Type", Value: item.CertType, ValueStyle: ui.CertTypeStyle(item.CertType)},
+		{Key: "Key algorithm", Value: item.KeyAlgorithm},
+		{Key: "Key usage", Value: item.KeyUsage},
+		{Key: "Extended usage", Value: item.ExtendedKeyUsage},
+		{Key: "Validity hours", Value: fmt.Sprintf("%d", item.ValidityHours)},
+		{Key: "Path length", Value: pathLen},
+		{Key: "Is CA", Value: fmt.Sprintf("%t", item.IsCA)},
+		{Key: "Common name", Value: item.CommonName},
+		{Key: "Organization", Value: item.Organization},
+		{Key: "Org unit", Value: item.OrganizationalUnit},
+		{Key: "Locality", Value: item.Locality},
+		{Key: "Province", Value: item.Province},
+		{Key: "Country", Value: item.Country},
 	}
+	for _, san := range item.SANs {
+		pairs = append(pairs, ui.KV{Key: fmt.Sprintf("SAN (%s)", san.Kind), Value: san.Value})
+	}
+	p.KVBlock(pairs, "")
 	return nil
 }
 
@@ -148,11 +189,12 @@ type CreateCmd struct {
 }
 
 func (c *CreateCmd) Run(ctx context.Context, svc *service.Service) error {
+	p := ui.FromContext(ctx)
 	item, err := svc.CreateCertificateTemplateDetail(ctx, c.request())
 	if err != nil {
 		return err
 	}
-	fmt.Printf("Certificate template created: %s (%s)\n", item.ID, item.Name)
+	p.Success("Certificate template created: %s (%s)", item.ID, item.Name)
 	return nil
 }
 
@@ -162,42 +204,65 @@ type UpdateCmd struct {
 }
 
 func (c *UpdateCmd) Run(ctx context.Context, svc *service.Service) error {
+	p := ui.FromContext(ctx)
 	item, err := svc.UpdateCertificateTemplateDetail(ctx, c.ID, c.request())
 	if err != nil {
 		return err
 	}
-	fmt.Printf("Certificate template updated: %s (%s)\n", item.ID, item.Name)
+	p.Success("Certificate template updated: %s (%s)", item.ID, item.Name)
 	return nil
 }
 
 type DeleteCmd struct {
-	ID string `arg:"" help:"Template ID to delete."`
+	ID  string `arg:"" help:"Template ID to delete."`
+	Yes bool   `name:"yes" short:"y" help:"Skip confirmation prompt."`
 }
 
 func (c *DeleteCmd) Run(ctx context.Context, svc *service.Service) error {
+	p := ui.FromContext(ctx)
+	confirmed, err := ui.Confirm(ctx, fmt.Sprintf("Delete certificate template %s?", c.ID), c.Yes)
+	if err != nil {
+		return err
+	}
+	if !confirmed {
+		return nil
+	}
 	if err := svc.DeleteCertificateTemplate(ctx, c.ID); err != nil {
 		return err
 	}
-	fmt.Printf("Certificate template %s deleted.\n", c.ID)
+	p.Success("Certificate template %s deleted.", c.ID)
 	return nil
 }
 
 type BulkDeleteCmd struct {
 	IDs []string `arg:"" help:"IDs of the certificate templates to delete."`
+	Yes bool     `name:"yes" short:"y" help:"Skip confirmation prompt."`
 }
 
 func (c *BulkDeleteCmd) Run(ctx context.Context, svc *service.Service) error {
+	p := ui.FromContext(ctx)
+	confirmed, err := ui.Confirm(ctx, fmt.Sprintf("Delete %d certificate template(s)?", len(c.IDs)), c.Yes)
+	if err != nil {
+		return err
+	}
+	if !confirmed {
+		return nil
+	}
 	result, err := svc.BulkDeleteCertificateTemplates(ctx, service.BulkRequest{IDs: c.IDs})
 	if err != nil {
 		return err
 	}
 	for _, item := range result.Items {
 		if item.Status == service.BulkStatusSucceeded {
-			fmt.Printf("delete %s (%s)\n", item.ID, item.Name)
+			p.Success("delete %s (%s)", item.ID, item.Name)
 		} else {
-			fmt.Printf("delete %s (%s) failed: %s\n", item.ID, item.Name, item.Message)
+			p.Error("delete %s (%s) failed: %s", item.ID, item.Name, item.Message)
 		}
 	}
-	fmt.Printf("Bulk complete: %d succeeded, %d failed.\n", result.Succeeded, result.Failed)
+	if result.Failed > 0 {
+		p.Warn("Bulk complete: %d succeeded, %d failed.", result.Succeeded, result.Failed)
+	} else {
+		p.Success("Bulk complete: %d succeeded, %d failed.", result.Succeeded, result.Failed)
+	}
 	return nil
 }

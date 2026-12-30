@@ -16,8 +16,8 @@ package key
 
 import (
 	"context"
-	"fmt"
 
+	"github.com/tassok-wasi/pkit/internal/cli/ui"
 	"github.com/tassok-wasi/pkit/internal/export"
 	"github.com/tassok-wasi/pkit/internal/service"
 )
@@ -52,7 +52,8 @@ func (ec *ExportCmd) Run(ctx context.Context, svc *service.Service) error {
 	}
 	svc.RecordExport(ctx, service.AuditEntityKey, ec.ID, privateArtifact.Format)
 
-	fmt.Printf("Successfully exported Private Key to: %s\n", privKeyFilePath)
-	fmt.Printf("Successfully exported Public Key to:  %s\n", pubKeyFilePath)
+	p := ui.FromContext(ctx)
+	p.Success("Successfully exported Private Key to: %s", privKeyFilePath)
+	p.Success("Successfully exported Public Key to: %s", pubKeyFilePath)
 	return nil
 }

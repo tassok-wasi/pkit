@@ -18,18 +18,28 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/tassok-wasi/pkit/internal/cli/ui"
 	"github.com/tassok-wasi/pkit/internal/service"
 )
 
 type DeleteCmd struct {
-	ID string `arg:"" help:"ID of the key pair to delete."`
+	ID  string `arg:"" help:"ID of the key pair to delete."`
+	Yes bool   `name:"yes" short:"y" help:"Skip confirmation prompt."`
 }
 
 func (dc *DeleteCmd) Run(ctx context.Context, svc *service.Service) error {
+	p := ui.FromContext(ctx)
+	confirmed, err := ui.Confirm(ctx, fmt.Sprintf("Delete key %s?", dc.ID), dc.Yes)
+	if err != nil {
+		return err
+	}
+	if !confirmed {
+		return nil
+	}
 	if err := svc.DeleteKey(ctx, dc.ID); err != nil {
 		return err
 	}
 
-	fmt.Printf("Successfully deleted key %s\n", dc.ID)
+	p.Success("Key %s deleted.", dc.ID)
 	return nil
 }

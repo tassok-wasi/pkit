@@ -17,20 +17,30 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/tassok-wasi/pkit/internal/cli/ui"
 	"github.com/tassok-wasi/pkit/internal/service"
 )
 
 type RevokeCmd struct {
 	ID     string `arg:"" help:"ID of the certificate to revoke."`
 	Reason string `name:"reason" short:"r" required:"" enum:"unspecified,key-compromise,ca-compromise,affiliation-changed,superseded,cessation-of-operation,certificate-hold,privilege-withdrawn,a-a-compromise" help:"Revocation reason code for the certificate."`
+	Yes    bool   `name:"yes" short:"y" help:"Skip confirmation prompt."`
 }
 
 func (rc *RevokeCmd) Run(ctx context.Context, svc *service.Service) error {
+	p := ui.FromContext(ctx)
+	confirmed, err := ui.Confirm(ctx, fmt.Sprintf("Revoke certificate %s (%s)?", rc.ID, rc.Reason), rc.Yes)
+	if err != nil {
+		return err
+	}
+	if !confirmed {
+		return nil
+	}
 	if err := svc.RevokeCertificate(ctx, rc.ID, rc.Reason); err != nil {
 		return err
 	}
 
-	fmt.Println("Successfully Revoked Certificate.")
+	p.Success("Certificate %s revoked.", rc.ID)
 
 	return nil
 }

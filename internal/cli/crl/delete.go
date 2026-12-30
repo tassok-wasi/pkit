@@ -18,37 +18,60 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/tassok-wasi/pkit/internal/cli/ui"
 	"github.com/tassok-wasi/pkit/internal/service"
 )
 
 type DeleteCmd struct {
-	ID string `arg:"" help:"ID of the CRL to delete."`
+	ID  string `arg:"" help:"ID of the CRL to delete."`
+	Yes bool   `name:"yes" short:"y" help:"Skip confirmation prompt."`
 }
 
 func (c *DeleteCmd) Run(ctx context.Context, svc *service.Service) error {
+	p := ui.FromContext(ctx)
+	confirmed, err := ui.Confirm(ctx, fmt.Sprintf("Delete CRL %s?", c.ID), c.Yes)
+	if err != nil {
+		return err
+	}
+	if !confirmed {
+		return nil
+	}
 	if err := svc.DeleteCRL(ctx, c.ID); err != nil {
 		return err
 	}
-	fmt.Printf("CRL %s deleted.\n", c.ID)
+	p.Success("CRL %s deleted.", c.ID)
 	return nil
 }
 
 type BulkDeleteCmd struct {
 	IDs []string `arg:"" help:"IDs of the CRLs to delete."`
+	Yes bool     `name:"yes" short:"y" help:"Skip confirmation prompt."`
 }
 
 func (c *BulkDeleteCmd) Run(ctx context.Context, svc *service.Service) error {
+	p := ui.FromContext(ctx)
+	confirmed, err := ui.Confirm(ctx, fmt.Sprintf("Delete %d CRL(s)?", len(c.IDs)), c.Yes)
+	if err != nil {
+		return err
+	}
+	if !confirmed {
+		return nil
+	}
 	result, err := svc.BulkDeleteCRLs(ctx, service.BulkRequest{IDs: c.IDs})
 	if err != nil {
 		return err
 	}
 	for _, item := range result.Items {
 		if item.Status == service.BulkStatusSucceeded {
-			fmt.Printf("delete %s (%s)\n", item.ID, item.Name)
+			p.Success("delete %s (%s)", item.ID, item.Name)
 		} else {
-			fmt.Printf("delete %s (%s) failed: %s\n", item.ID, item.Name, item.Message)
+			p.Error("delete %s (%s) failed: %s", item.ID, item.Name, item.Message)
 		}
 	}
-	fmt.Printf("Bulk complete: %d succeeded, %d failed.\n", result.Succeeded, result.Failed)
+	if result.Failed > 0 {
+		p.Warn("Bulk complete: %d succeeded, %d failed.", result.Succeeded, result.Failed)
+	} else {
+		p.Success("Bulk complete: %d succeeded, %d failed.", result.Succeeded, result.Failed)
+	}
 	return nil
 }

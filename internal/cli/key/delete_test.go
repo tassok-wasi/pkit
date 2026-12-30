@@ -70,7 +70,8 @@ func TestDeleteCmd_Run(t *testing.T) {
 		{
 			name: "delete unused key successfully",
 			cmd: DeleteCmd{
-				ID: deletableKey.ID,
+				ID:  deletableKey.ID,
+				Yes: true,
 			},
 			wantErr:    false,
 			verifyGone: true,
@@ -78,14 +79,16 @@ func TestDeleteCmd_Run(t *testing.T) {
 		{
 			name: "delete key that is still referenced returns error",
 			cmd: DeleteCmd{
-				ID: inUseKey.ID,
+				ID:  inUseKey.ID,
+				Yes: true,
 			},
 			wantErr: true,
 		},
 		{
 			name: "delete non-existent key returns error",
 			cmd: DeleteCmd{
-				ID: "999999",
+				ID:  "999999",
+				Yes: true,
 			},
 			wantErr: true,
 		},
