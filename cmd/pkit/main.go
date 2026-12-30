@@ -19,7 +19,6 @@ import (
 	"database/sql"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 
 	"github.com/tassok-wasi/pkit/internal/cli"
@@ -34,15 +33,15 @@ import (
 
 func main() {
 	ctx := context.Background()
-	home, err := os.UserHomeDir()
+	dbPath, err := cli.ResolveDBPathFromArgs(os.Args[1:])
 	if err != nil {
-		fatal(fmt.Errorf("could not get user home directory: %w", err))
+		fatal(fmt.Errorf("invalid database path: %w", err))
 	}
-	dbPath := filepath.Join(home, ".pkit", "pkit.db")
 
 	// Apply color flags early so even --help respects them.
 	applyColorArgs(os.Args[1:])
 	ctx = ui.WithPrinter(ctx, ui.New(os.Stdout))
+	ctx = cli.WithDBPath(ctx, dbPath)
 
 	// No arguments starts the interactive session mode.
 	if len(os.Args) == 1 {
@@ -62,15 +61,18 @@ func main() {
 	)
 	app.ApplyUI()
 
-	selected := kongCtx.Selected().Name
-	if selected == "init" {
+	selected := ""
+	if sel := kongCtx.Selected(); sel != nil {
+		selected = sel.Name
+	}
+	if selected == "init" || selected == "completion" || selected == "man" {
 		if err := kongCtx.Run(); err != nil {
 			fatal(err)
 		}
 		return
 	}
 
-	if selected == "shell" {
+	if selected == "" || selected == "shell" {
 		if err := runSession(ctx, dbPath); err != nil {
 			fatal(err)
 		}

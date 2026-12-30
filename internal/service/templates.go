@@ -16,6 +16,10 @@ package service
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/ed25519"
+	"crypto/rsa"
+	"crypto/x509"
 	"database/sql"
 	"fmt"
 	"net"
@@ -86,6 +90,37 @@ func applyIssueTemplate(req *IssueRequest, tpl *sqlc.CertificateTemplate, tplSAN
 	}
 	if len(req.CAIssuerURLs) == 0 && strings.TrimSpace(tpl.CaIssuerUrls.String) != "" {
 		req.CAIssuerURLs = util.SplitCSV(tpl.CaIssuerUrls.String)
+	}
+	if len(req.PermittedDNSDomains) == 0 {
+		req.PermittedDNSDomains = util.SplitCSV(tpl.PermittedDnsDomains.String)
+	}
+	if len(req.ExcludedDNSDomains) == 0 {
+		req.ExcludedDNSDomains = util.SplitCSV(tpl.ExcludedDnsDomains.String)
+	}
+	if len(req.PermittedIPRanges) == 0 {
+		req.PermittedIPRanges = util.SplitCSV(tpl.PermittedIpRanges.String)
+	}
+	if len(req.ExcludedIPRanges) == 0 {
+		req.ExcludedIPRanges = util.SplitCSV(tpl.ExcludedIpRanges.String)
+	}
+	if len(req.PermittedEmailAddresses) == 0 {
+		req.PermittedEmailAddresses = util.SplitCSV(tpl.PermittedEmailAddresses.String)
+	}
+	if len(req.ExcludedEmailAddresses) == 0 {
+		req.ExcludedEmailAddresses = util.SplitCSV(tpl.ExcludedEmailAddresses.String)
+	}
+	if len(req.PermittedURIDomains) == 0 {
+		req.PermittedURIDomains = util.SplitCSV(tpl.PermittedUriDomains.String)
+	}
+	if len(req.ExcludedURIDomains) == 0 {
+		req.ExcludedURIDomains = util.SplitCSV(tpl.ExcludedUriDomains.String)
+	}
+	if len(req.PolicyOIDs) == 0 {
+		req.PolicyOIDs = util.SplitCSV(tpl.PolicyOids.String)
+	}
+	if req.InhibitAnyPolicy == nil && tpl.InhibitAnyPolicy.Valid {
+		v := int(tpl.InhibitAnyPolicy.Int64)
+		req.InhibitAnyPolicy = &v
 	}
 
 	fillSubjectString(&req.Subject.CommonName, tpl.CommonName)
@@ -166,4 +201,244 @@ func applySignCSRTemplate(req *SignCSRRequest, tpl *sqlc.CertificateTemplate) {
 	if len(req.CAIssuerURLs) == 0 && strings.TrimSpace(tpl.CaIssuerUrls.String) != "" {
 		req.CAIssuerURLs = util.SplitCSV(tpl.CaIssuerUrls.String)
 	}
+	if len(req.PermittedDNSDomains) == 0 {
+		req.PermittedDNSDomains = util.SplitCSV(tpl.PermittedDnsDomains.String)
+	}
+	if len(req.ExcludedDNSDomains) == 0 {
+		req.ExcludedDNSDomains = util.SplitCSV(tpl.ExcludedDnsDomains.String)
+	}
+	if len(req.PermittedIPRanges) == 0 {
+		req.PermittedIPRanges = util.SplitCSV(tpl.PermittedIpRanges.String)
+	}
+	if len(req.ExcludedIPRanges) == 0 {
+		req.ExcludedIPRanges = util.SplitCSV(tpl.ExcludedIpRanges.String)
+	}
+	if len(req.PermittedEmailAddresses) == 0 {
+		req.PermittedEmailAddresses = util.SplitCSV(tpl.PermittedEmailAddresses.String)
+	}
+	if len(req.ExcludedEmailAddresses) == 0 {
+		req.ExcludedEmailAddresses = util.SplitCSV(tpl.ExcludedEmailAddresses.String)
+	}
+	if len(req.PermittedURIDomains) == 0 {
+		req.PermittedURIDomains = util.SplitCSV(tpl.PermittedUriDomains.String)
+	}
+	if len(req.ExcludedURIDomains) == 0 {
+		req.ExcludedURIDomains = util.SplitCSV(tpl.ExcludedUriDomains.String)
+	}
+	if len(req.PolicyOIDs) == 0 {
+		req.PolicyOIDs = util.SplitCSV(tpl.PolicyOids.String)
+	}
+	if req.InhibitAnyPolicy == nil && tpl.InhibitAnyPolicy.Valid {
+		v := int(tpl.InhibitAnyPolicy.Int64)
+		req.InhibitAnyPolicy = &v
+	}
+}
+
+func nameConstraintsFromTemplate(tpl *sqlc.CertificateTemplate) *pki.NameConstraints {
+	if tpl == nil {
+		return nil
+	}
+	nc := &pki.NameConstraints{
+		PermittedDNSDomains:     util.SplitCSV(tpl.PermittedDnsDomains.String),
+		ExcludedDNSDomains:      util.SplitCSV(tpl.ExcludedDnsDomains.String),
+		PermittedIPRanges:       util.SplitCSV(tpl.PermittedIpRanges.String),
+		ExcludedIPRanges:        util.SplitCSV(tpl.ExcludedIpRanges.String),
+		PermittedEmailAddresses: util.SplitCSV(tpl.PermittedEmailAddresses.String),
+		ExcludedEmailAddresses:  util.SplitCSV(tpl.ExcludedEmailAddresses.String),
+		PermittedURIDomains:     util.SplitCSV(tpl.PermittedUriDomains.String),
+		ExcludedURIDomains:      util.SplitCSV(tpl.ExcludedUriDomains.String),
+	}
+	if nc.IsEmpty() {
+		return nil
+	}
+	return nc
+}
+
+func policyOIDsFromTemplate(tpl *sqlc.CertificateTemplate) []string {
+	if tpl == nil {
+		return nil
+	}
+	return util.SplitCSV(tpl.PolicyOids.String)
+}
+
+func inhibitAnyPolicyFromTemplate(tpl *sqlc.CertificateTemplate) *int {
+	if tpl == nil || !tpl.InhibitAnyPolicy.Valid {
+		return nil
+	}
+	v := int(tpl.InhibitAnyPolicy.Int64)
+	return &v
+}
+
+func nameConstraintsFromCert(cert *x509.Certificate) *pki.NameConstraints {
+	if cert == nil {
+		return nil
+	}
+	ipStrings := func(ranges []*net.IPNet) []string {
+		out := make([]string, 0, len(ranges))
+		for _, r := range ranges {
+			out = append(out, r.String())
+		}
+		return out
+	}
+	nc := &pki.NameConstraints{
+		PermittedDNSDomains:     append([]string(nil), cert.PermittedDNSDomains...),
+		ExcludedDNSDomains:      append([]string(nil), cert.ExcludedDNSDomains...),
+		PermittedIPRanges:       ipStrings(cert.PermittedIPRanges),
+		ExcludedIPRanges:        ipStrings(cert.ExcludedIPRanges),
+		PermittedEmailAddresses: append([]string(nil), cert.PermittedEmailAddresses...),
+		ExcludedEmailAddresses:  append([]string(nil), cert.ExcludedEmailAddresses...),
+		PermittedURIDomains:     append([]string(nil), cert.PermittedURIDomains...),
+		ExcludedURIDomains:      append([]string(nil), cert.ExcludedURIDomains...),
+	}
+	if nc.IsEmpty() {
+		return nil
+	}
+	return nc
+}
+
+func policyOIDsFromCert(cert *x509.Certificate) []string {
+	if cert == nil {
+		return nil
+	}
+	out := make([]string, 0, len(cert.PolicyIdentifiers))
+	for _, oid := range cert.PolicyIdentifiers {
+		out = append(out, oid.String())
+	}
+	return out
+}
+
+func inhibitAnyPolicyFromCert(cert *x509.Certificate) *int {
+	if cert == nil {
+		return nil
+	}
+	if cert.InhibitAnyPolicyZero {
+		v := 0
+		return &v
+	}
+	if cert.InhibitAnyPolicy > 0 {
+		v := cert.InhibitAnyPolicy
+		return &v
+	}
+	return nil
+}
+
+// validateCSRTemplatePolicy enforces a template as an issuance policy for a
+// pending CSR. Defaults have already been applied to req; this rejects
+// explicit requests that exceed the template's limits.
+func validateCSRTemplatePolicy(req *SignCSRRequest, tpl *sqlc.CertificateTemplate, tplSANs []sqlc.CertificateTemplateSan, csr *x509.CertificateRequest, hours int) error {
+	if tpl == nil {
+		return nil
+	}
+	if req.Type != "" && req.Type != tpl.CertType {
+		return pkgerr.Validation("CSR signing policy: certificate type %q is not allowed by template %s (allowed: %s)", req.Type, tpl.Name, tpl.CertType)
+	}
+	if tpl.KeyAlgorithm != "" {
+		actual := keyAlgorithmName(csr.PublicKey)
+		if !strings.EqualFold(actual, tpl.KeyAlgorithm) {
+			return pkgerr.Validation("CSR signing policy: key type %q is not allowed by template %s (allowed: %s)", actual, tpl.Name, tpl.KeyAlgorithm)
+		}
+	}
+	if hours > int(tpl.ValidityHours) {
+		return pkgerr.Validation("CSR signing policy: requested validity %dh exceeds template %s cap of %dh", hours, tpl.Name, tpl.ValidityHours)
+	}
+	if len(util.SplitCSV(tpl.KeyUsage.String)) > 0 {
+		allowed := make(map[string]bool)
+		for _, v := range util.SplitCSV(tpl.KeyUsage.String) {
+			allowed[strings.ToLower(strings.TrimSpace(v))] = true
+		}
+		for _, v := range req.KeyUsages {
+			if !allowed[strings.ToLower(strings.TrimSpace(v))] {
+				return pkgerr.Validation("CSR signing policy: key usage %q is not allowed by template %s", v, tpl.Name)
+			}
+		}
+	}
+	if len(util.SplitCSV(tpl.ExtendedKeyUsage.String)) > 0 {
+		allowed := make(map[string]bool)
+		for _, v := range util.SplitCSV(tpl.ExtendedKeyUsage.String) {
+			allowed[strings.ToLower(strings.TrimSpace(v))] = true
+		}
+		for _, v := range req.ExtKeyUsages {
+			if !allowed[strings.ToLower(strings.TrimSpace(v))] {
+				return pkgerr.Validation("CSR signing policy: extended key usage %q is not allowed by template %s", v, tpl.Name)
+			}
+		}
+	}
+	if tpl.PathLength.Valid && req.PathLen != nil && *req.PathLen > int(tpl.PathLength.Int64) {
+		return pkgerr.Validation("CSR signing policy: path length %d exceeds template %s cap of %d", *req.PathLen, tpl.Name, tpl.PathLength.Int64)
+	}
+	if len(tplSANs) > 0 {
+		allowed := make(map[string]bool, len(tplSANs))
+		for _, san := range tplSANs {
+			allowed[strings.ToUpper(san.Kind)+"\x00"+strings.ToLower(strings.TrimSpace(san.Value))] = true
+		}
+		check := func(kind, value string) error {
+			if !allowed[kind+"\x00"+strings.ToLower(strings.TrimSpace(value))] {
+				return pkgerr.Validation("CSR signing policy: %s SAN %q is not allowed by template %s", kind, value, tpl.Name)
+			}
+			return nil
+		}
+		for _, v := range csr.DNSNames {
+			if err := check("DNS", v); err != nil {
+				return err
+			}
+		}
+		for _, v := range csr.IPAddresses {
+			if err := check("IP", v.String()); err != nil {
+				return err
+			}
+		}
+		for _, v := range csr.EmailAddresses {
+			if err := check("EMAIL", v); err != nil {
+				return err
+			}
+		}
+		for _, v := range csr.URIs {
+			if err := check("URI", v.String()); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func keyAlgorithmName(publicKey any) string {
+	switch pub := publicKey.(type) {
+	case *rsa.PublicKey:
+		return fmt.Sprintf("rsa-%d", pub.N.BitLen())
+	case *ecdsa.PublicKey:
+		return fmt.Sprintf("ecdsa-%d", pub.Curve.Params().BitSize)
+	case ed25519.PublicKey:
+		return "ed25519"
+	default:
+		return ""
+	}
+}
+
+// applyTemplateSANs populates dst from template SAN rows.
+func applyTemplateSANs(dst *pki.SANs, tplSANs []sqlc.CertificateTemplateSan) error {
+	for _, san := range tplSANs {
+		value := strings.TrimSpace(san.Value)
+		if value == "" {
+			continue
+		}
+		switch san.Kind {
+		case "DNS":
+			dst.DNSNames = append(dst.DNSNames, value)
+		case "EMAIL":
+			dst.EmailAddresses = append(dst.EmailAddresses, value)
+		case "IP":
+			ip := net.ParseIP(value)
+			if ip == nil {
+				return pkgerr.Validation("template contains invalid IP SAN %q", value)
+			}
+			dst.IPAddresses = append(dst.IPAddresses, ip)
+		case "URI":
+			u, err := url.Parse(value)
+			if err != nil || u.Scheme == "" {
+				return pkgerr.Validation("template contains invalid URI SAN %q", value)
+			}
+			dst.URIs = append(dst.URIs, u)
+		}
+	}
+	return nil
 }

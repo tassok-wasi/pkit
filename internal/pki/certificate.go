@@ -20,10 +20,13 @@ import (
 	"crypto/rsa"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/asn1"
 	"errors"
 	"fmt"
 	"math/big"
+	"net"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -49,6 +52,9 @@ type CertOptions struct {
 	ParentCert *x509.Certificate // Issuer cert (nil if self-signed Root CA)
 	ParentKey  any               // Issuer private key (nil if self-signed Root CA)
 	Usages     *KeyUsageConfig   // Custom key usages (optional)
+	// IssuerAncestors lists the parent certificate's own issuers (closest
+	// first) so inherited name constraints can be enforced across the chain.
+	IssuerAncestors []*x509.Certificate
 
 	// PathLen controls intermediate CA path constraints.
 	// - Use a pointer (*int) so nil means "no constraint specified".
@@ -61,6 +67,542 @@ type CertOptions struct {
 	CRLDistributionPoints []string
 	OCSPURLs              []string
 	CAIssuerURLs          []string
+
+	// NameConstraints constrains names permitted in certificates issued by
+	// this CA. PolicyOIDs adds certificatePolicies identifiers, and
+	// InhibitAnyPolicy sets the inhibitAnyPolicy constraint (nil = unset).
+	NameConstraints  *NameConstraints
+	PolicyOIDs       []string
+	InhibitAnyPolicy *int
+}
+
+// NameConstraints holds permitted/excluded name constraints for a CA
+// certificate. IP ranges are CIDR strings (for example "10.0.0.0/8").
+type NameConstraints struct {
+	PermittedDNSDomains     []string
+	ExcludedDNSDomains      []string
+	PermittedIPRanges       []string
+	ExcludedIPRanges        []string
+	PermittedEmailAddresses []string
+	ExcludedEmailAddresses  []string
+	PermittedURIDomains     []string
+	ExcludedURIDomains      []string
+}
+
+// IsEmpty reports whether no name constraints are configured.
+func (nc *NameConstraints) IsEmpty() bool {
+	if nc == nil {
+		return true
+	}
+	return len(nc.PermittedDNSDomains) == 0 && len(nc.ExcludedDNSDomains) == 0 &&
+		len(nc.PermittedIPRanges) == 0 && len(nc.ExcludedIPRanges) == 0 &&
+		len(nc.PermittedEmailAddresses) == 0 && len(nc.ExcludedEmailAddresses) == 0 &&
+		len(nc.PermittedURIDomains) == 0 && len(nc.ExcludedURIDomains) == 0
+}
+
+// ValidateNameConstraints checks and normalizes name constraint values.
+func ValidateNameConstraints(nc *NameConstraints) error {
+	if nc == nil {
+		return nil
+	}
+	for _, list := range [][]string{
+		nc.PermittedDNSDomains, nc.ExcludedDNSDomains,
+		nc.PermittedEmailAddresses, nc.ExcludedEmailAddresses,
+		nc.PermittedURIDomains, nc.ExcludedURIDomains,
+	} {
+		for _, v := range list {
+			if strings.TrimSpace(v) == "" {
+				return errors.New("name constraint entries cannot be empty")
+			}
+		}
+	}
+	for _, raw := range append(append([]string{}, nc.PermittedIPRanges...), nc.ExcludedIPRanges...) {
+		if _, err := parseIPRangeConstraint(raw); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func parseIPRangeConstraint(raw string) (*net.IPNet, error) {
+	value := strings.TrimSpace(raw)
+	if value == "" {
+		return nil, errors.New("IP name constraint cannot be empty")
+	}
+	if strings.Contains(value, "/") {
+		_, network, err := net.ParseCIDR(value)
+		if err != nil {
+			return nil, fmt.Errorf("invalid IP name constraint %q: %w", raw, err)
+		}
+		return network, nil
+	}
+	ip := net.ParseIP(value)
+	if ip == nil {
+		return nil, fmt.Errorf("invalid IP name constraint %q: expected an IP address or CIDR", raw)
+	}
+	if v4 := ip.To4(); v4 != nil {
+		return &net.IPNet{IP: v4, Mask: net.CIDRMask(32, 32)}, nil
+	}
+	return &net.IPNet{IP: ip, Mask: net.CIDRMask(128, 128)}, nil
+}
+
+// ValidatePolicyOIDs parses and validates dotted-decimal certificate policy OIDs.
+func ValidatePolicyOIDs(values []string) ([]asn1.ObjectIdentifier, error) {
+	seen := make(map[string]bool, len(values))
+	out := make([]asn1.ObjectIdentifier, 0, len(values))
+	for _, raw := range values {
+		value := strings.TrimSpace(raw)
+		if value == "" {
+			continue
+		}
+		if seen[value] {
+			continue
+		}
+		parts := strings.Split(value, ".")
+		if len(parts) < 2 {
+			return nil, fmt.Errorf("invalid policy OID %q: expected dotted-decimal form", raw)
+		}
+		oid := make(asn1.ObjectIdentifier, len(parts))
+		for i, part := range parts {
+			n, err := strconv.Atoi(part)
+			if err != nil || n < 0 || n > 2147483647 {
+				return nil, fmt.Errorf("invalid policy OID %q: invalid component %q", raw, part)
+			}
+			oid[i] = n
+		}
+		seen[value] = true
+		out = append(out, oid)
+	}
+	return out, nil
+}
+
+func applyNameConstraints(template *x509.Certificate, nc *NameConstraints) error {
+	if nc == nil || nc.IsEmpty() {
+		return nil
+	}
+	if err := ValidateNameConstraints(nc); err != nil {
+		return err
+	}
+	clean := func(values []string) []string {
+		out := make([]string, 0, len(values))
+		for _, v := range values {
+			if v = strings.TrimSpace(v); v != "" {
+				out = append(out, v)
+			}
+		}
+		return out
+	}
+	template.PermittedDNSDomains = clean(nc.PermittedDNSDomains)
+	template.ExcludedDNSDomains = clean(nc.ExcludedDNSDomains)
+	template.PermittedEmailAddresses = clean(nc.PermittedEmailAddresses)
+	template.ExcludedEmailAddresses = clean(nc.ExcludedEmailAddresses)
+	template.PermittedURIDomains = clean(nc.PermittedURIDomains)
+	template.ExcludedURIDomains = clean(nc.ExcludedURIDomains)
+	for _, raw := range nc.PermittedIPRanges {
+		network, err := parseIPRangeConstraint(raw)
+		if err != nil {
+			return err
+		}
+		template.PermittedIPRanges = append(template.PermittedIPRanges, network)
+	}
+	for _, raw := range nc.ExcludedIPRanges {
+		network, err := parseIPRangeConstraint(raw)
+		if err != nil {
+			return err
+		}
+		template.ExcludedIPRanges = append(template.ExcludedIPRanges, network)
+	}
+	template.PermittedDNSDomainsCritical = true
+	return nil
+}
+
+func applyPolicyOptions(template *x509.Certificate, policyOIDs []string, inhibitAnyPolicy *int) error {
+	oids, err := ValidatePolicyOIDs(policyOIDs)
+	if err != nil {
+		return err
+	}
+	template.PolicyIdentifiers = oids
+	for _, oid := range oids {
+		parsed, err := x509.OIDFromASN1OID(oid)
+		if err != nil {
+			return fmt.Errorf("invalid policy OID %s: %w", oid.String(), err)
+		}
+		template.Policies = append(template.Policies, parsed)
+	}
+	if inhibitAnyPolicy != nil {
+		if *inhibitAnyPolicy < 0 {
+			return errors.New("inhibit any policy must not be negative")
+		}
+		if !template.IsCA {
+			return errors.New("inhibit any policy is only valid on CA certificates")
+		}
+		if *inhibitAnyPolicy == 0 {
+			template.InhibitAnyPolicy = 0
+			template.InhibitAnyPolicyZero = true
+		} else {
+			template.InhibitAnyPolicy = *inhibitAnyPolicy
+			template.InhibitAnyPolicyZero = false
+		}
+		// Go's x509.CreateCertificate does not marshal InhibitAnyPolicy from
+		// the template field, so add the RFC 5280 extension explicitly.
+		value, err := asn1.Marshal(*inhibitAnyPolicy)
+		if err != nil {
+			return fmt.Errorf("failed to encode inhibitAnyPolicy: %w", err)
+		}
+		template.ExtraExtensions = append(template.ExtraExtensions, pkix.Extension{
+			Id:       asn1.ObjectIdentifier{2, 5, 29, 54},
+			Critical: true,
+			Value:    value,
+		})
+	}
+	return nil
+}
+
+func dnsConstraintMatches(constraint, name string) bool {
+	constraint = strings.ToLower(strings.TrimSpace(constraint))
+	name = strings.ToLower(strings.TrimSpace(name))
+	if constraint == "" || name == "" {
+		return false
+	}
+	if strings.HasPrefix(constraint, ".") {
+		return strings.HasSuffix(name, constraint) && len(name) > len(constraint)
+	}
+	return name == constraint || strings.HasSuffix(name, "."+constraint)
+}
+
+func emailConstraintMatches(constraint, email string) bool {
+	constraint = strings.ToLower(strings.TrimSpace(constraint))
+	email = strings.ToLower(strings.TrimSpace(email))
+	if constraint == "" || email == "" {
+		return false
+	}
+	if strings.Contains(constraint, "@") {
+		return email == constraint
+	}
+	at := strings.LastIndex(email, "@")
+	if at < 0 {
+		return false
+	}
+	return dnsConstraintMatches(constraint, email[at+1:])
+}
+
+func uriConstraintMatches(constraint, rawURI string) bool {
+	u, err := url.Parse(rawURI)
+	if err != nil || u.Hostname() == "" {
+		return false
+	}
+	return dnsConstraintMatches(constraint, u.Hostname())
+}
+
+func checkNameConstraintsAgainst(parent *x509.Certificate, sans SANs) error {
+	if parent == nil {
+		return nil
+	}
+	checkDNS := func(name, kind string) error {
+		for _, excluded := range parent.ExcludedDNSDomains {
+			if dnsConstraintMatches(excluded, name) {
+				return fmt.Errorf("%s %q is excluded by issuer name constraints", kind, name)
+			}
+		}
+		if len(parent.PermittedDNSDomains) > 0 {
+			ok := false
+			for _, permitted := range parent.PermittedDNSDomains {
+				if dnsConstraintMatches(permitted, name) {
+					ok = true
+					break
+				}
+			}
+			if !ok {
+				return fmt.Errorf("%s %q is not permitted by issuer name constraints", kind, name)
+			}
+		}
+		return nil
+	}
+	for _, name := range sans.DNSNames {
+		if err := checkDNS(name, "DNS name"); err != nil {
+			return err
+		}
+	}
+	for _, email := range sans.EmailAddresses {
+		for _, excluded := range parent.ExcludedEmailAddresses {
+			if emailConstraintMatches(excluded, email) {
+				return fmt.Errorf("email %q is excluded by issuer name constraints", email)
+			}
+		}
+		if len(parent.PermittedEmailAddresses) > 0 {
+			ok := false
+			for _, permitted := range parent.PermittedEmailAddresses {
+				if emailConstraintMatches(permitted, email) {
+					ok = true
+					break
+				}
+			}
+			if !ok {
+				return fmt.Errorf("email %q is not permitted by issuer name constraints", email)
+			}
+		}
+	}
+	for _, u := range sans.URIs {
+		raw := u.String()
+		host := u.Hostname()
+		for _, excluded := range parent.ExcludedURIDomains {
+			if uriConstraintMatches(excluded, raw) {
+				return fmt.Errorf("URI %q is excluded by issuer name constraints", raw)
+			}
+		}
+		if len(parent.PermittedURIDomains) > 0 {
+			ok := false
+			for _, permitted := range parent.PermittedURIDomains {
+				if uriConstraintMatches(permitted, raw) {
+					ok = true
+					break
+				}
+			}
+			if !ok || host == "" {
+				return fmt.Errorf("URI %q is not permitted by issuer name constraints", raw)
+			}
+		}
+	}
+	for _, ip := range sans.IPAddresses {
+		for _, excluded := range parent.ExcludedIPRanges {
+			if excluded.Contains(ip) {
+				return fmt.Errorf("IP %s is excluded by issuer name constraints", ip)
+			}
+		}
+		if len(parent.PermittedIPRanges) > 0 {
+			ok := false
+			for _, permitted := range parent.PermittedIPRanges {
+				if permitted.Contains(ip) {
+					ok = true
+					break
+				}
+			}
+			if !ok {
+				return fmt.Errorf("IP %s is not permitted by issuer name constraints", ip)
+			}
+		}
+	}
+	return nil
+}
+
+func checkNameConstraints(parent *x509.Certificate, ancestors []*x509.Certificate, sans SANs, subject pkix.Name) error {
+	if parent != nil {
+		if err := checkNameConstraintsAgainst(parent, sans); err != nil {
+			return err
+		}
+	}
+	for _, ancestor := range ancestors {
+		if ancestor == nil {
+			continue
+		}
+		if err := checkNameConstraintsAgainst(ancestor, sans); err != nil {
+			return err
+		}
+	}
+	// A CA subtree certificate carrying DNS names in the subject CN is not
+	// constrained here; SANs are the authoritative names in modern X.509.
+	_ = subject
+	return nil
+}
+
+type domainConstraint struct {
+	domain      string
+	includeApex bool
+}
+
+func parseDomainConstraint(raw string) domainConstraint {
+	value := strings.ToLower(strings.TrimSpace(raw))
+	if strings.HasPrefix(value, ".") {
+		return domainConstraint{domain: strings.TrimPrefix(value, "."), includeApex: false}
+	}
+	return domainConstraint{domain: value, includeApex: true}
+}
+
+func (d domainConstraint) valid() bool {
+	return d.domain != ""
+}
+
+func domainConstraintCovers(outer, inner domainConstraint) bool {
+	if !outer.valid() || !inner.valid() {
+		return false
+	}
+	if outer.domain == inner.domain {
+		if !outer.includeApex && inner.includeApex {
+			return false
+		}
+		return true
+	}
+	return strings.HasSuffix(inner.domain, "."+outer.domain)
+}
+
+func domainConstraintsOverlap(a, b domainConstraint) bool {
+	return domainConstraintCovers(a, b) || domainConstraintCovers(b, a)
+}
+
+type emailConstraint struct {
+	mailbox string
+	domain  domainConstraint
+}
+
+func parseEmailConstraint(raw string) emailConstraint {
+	value := strings.ToLower(strings.TrimSpace(raw))
+	if at := strings.LastIndex(value, "@"); at >= 0 {
+		return emailConstraint{mailbox: value}
+	}
+	return emailConstraint{domain: parseDomainConstraint(value)}
+}
+
+func emailConstraintCovers(outer, inner emailConstraint) bool {
+	if outer.mailbox != "" {
+		return inner.mailbox == outer.mailbox
+	}
+	if !outer.domain.valid() {
+		return false
+	}
+	if inner.mailbox != "" {
+		at := strings.LastIndex(inner.mailbox, "@")
+		if at < 0 {
+			return false
+		}
+		return domainConstraintCovers(outer.domain, parseDomainConstraint(inner.mailbox[at+1:]))
+	}
+	return domainConstraintCovers(outer.domain, inner.domain)
+}
+
+func emailConstraintsOverlap(a, b emailConstraint) bool {
+	return emailConstraintCovers(a, b) || emailConstraintCovers(b, a)
+}
+
+func ipNetContainsNet(outer, inner *net.IPNet) bool {
+	if outer == nil || inner == nil {
+		return false
+	}
+	return outer.Contains(inner.IP)
+}
+
+func ipNetsOverlap(a, b *net.IPNet) bool {
+	if a == nil || b == nil {
+		return false
+	}
+	return a.Contains(b.IP) || b.Contains(a.IP)
+}
+
+func checkNameConstraintsNesting(parent *x509.Certificate, child *NameConstraints) error {
+	if parent == nil || child == nil || child.IsEmpty() {
+		return nil
+	}
+
+	parentPermittedDNS := make([]domainConstraint, 0, len(parent.PermittedDNSDomains))
+	for _, raw := range parent.PermittedDNSDomains {
+		parentPermittedDNS = append(parentPermittedDNS, parseDomainConstraint(raw))
+	}
+	parentExcludedDNS := make([]domainConstraint, 0, len(parent.ExcludedDNSDomains))
+	for _, raw := range parent.ExcludedDNSDomains {
+		parentExcludedDNS = append(parentExcludedDNS, parseDomainConstraint(raw))
+	}
+	for _, raw := range child.PermittedDNSDomains {
+		c := parseDomainConstraint(raw)
+		if len(parentPermittedDNS) > 0 {
+			ok := false
+			for _, p := range parentPermittedDNS {
+				if domainConstraintCovers(p, c) {
+					ok = true
+					break
+				}
+			}
+			if !ok {
+				return fmt.Errorf("DNS name constraint %q is not permitted by issuer name constraints", raw)
+			}
+		}
+		for _, e := range parentExcludedDNS {
+			if domainConstraintsOverlap(c, e) {
+				return fmt.Errorf("DNS name constraint %q overlaps an issuer excluded name constraint", raw)
+			}
+		}
+	}
+
+	parentPermittedEmail := make([]emailConstraint, 0, len(parent.PermittedEmailAddresses))
+	for _, raw := range parent.PermittedEmailAddresses {
+		parentPermittedEmail = append(parentPermittedEmail, parseEmailConstraint(raw))
+	}
+	parentExcludedEmail := make([]emailConstraint, 0, len(parent.ExcludedEmailAddresses))
+	for _, raw := range parent.ExcludedEmailAddresses {
+		parentExcludedEmail = append(parentExcludedEmail, parseEmailConstraint(raw))
+	}
+	for _, raw := range child.PermittedEmailAddresses {
+		c := parseEmailConstraint(raw)
+		if len(parentPermittedEmail) > 0 {
+			ok := false
+			for _, p := range parentPermittedEmail {
+				if emailConstraintCovers(p, c) {
+					ok = true
+					break
+				}
+			}
+			if !ok {
+				return fmt.Errorf("email name constraint %q is not permitted by issuer name constraints", raw)
+			}
+		}
+		for _, e := range parentExcludedEmail {
+			if emailConstraintsOverlap(c, e) {
+				return fmt.Errorf("email name constraint %q overlaps an issuer excluded name constraint", raw)
+			}
+		}
+	}
+
+	parentPermittedURI := make([]domainConstraint, 0, len(parent.PermittedURIDomains))
+	for _, raw := range parent.PermittedURIDomains {
+		parentPermittedURI = append(parentPermittedURI, parseDomainConstraint(raw))
+	}
+	parentExcludedURI := make([]domainConstraint, 0, len(parent.ExcludedURIDomains))
+	for _, raw := range parent.ExcludedURIDomains {
+		parentExcludedURI = append(parentExcludedURI, parseDomainConstraint(raw))
+	}
+	for _, raw := range child.PermittedURIDomains {
+		c := parseDomainConstraint(raw)
+		if len(parentPermittedURI) > 0 {
+			ok := false
+			for _, p := range parentPermittedURI {
+				if domainConstraintCovers(p, c) {
+					ok = true
+					break
+				}
+			}
+			if !ok {
+				return fmt.Errorf("URI name constraint %q is not permitted by issuer name constraints", raw)
+			}
+		}
+		for _, e := range parentExcludedURI {
+			if domainConstraintsOverlap(c, e) {
+				return fmt.Errorf("URI name constraint %q overlaps an issuer excluded name constraint", raw)
+			}
+		}
+	}
+
+	for _, raw := range child.PermittedIPRanges {
+		network, err := parseIPRangeConstraint(raw)
+		if err != nil {
+			return err
+		}
+		if len(parent.PermittedIPRanges) > 0 {
+			ok := false
+			for _, permitted := range parent.PermittedIPRanges {
+				if ipNetContainsNet(permitted, network) {
+					ok = true
+					break
+				}
+			}
+			if !ok {
+				return fmt.Errorf("IP name constraint %q is not permitted by issuer name constraints", raw)
+			}
+		}
+		for _, excluded := range parent.ExcludedIPRanges {
+			if ipNetsOverlap(network, excluded) {
+				return fmt.Errorf("IP name constraint %q overlaps an issuer excluded name constraint", raw)
+			}
+		}
+	}
+	return nil
 }
 
 // ValidateURLs verifies that every entry is an absolute http(s) URL.
@@ -92,6 +634,9 @@ func IssueCertificate(opts CertOptions) (*x509.Certificate, error) {
 	case TypeRootCA, TypeIntermediate, TypeLeaf:
 	default:
 		return nil, fmt.Errorf("unsupported certificate type: %s", opts.Type)
+	}
+	if !opts.NameConstraints.IsEmpty() && opts.Type == TypeLeaf {
+		return nil, errors.New("name constraints are only valid on CA certificates")
 	}
 
 	serialNumber, err := crypto.GetSerialNumber()
@@ -126,6 +671,13 @@ func IssueCertificate(opts CertOptions) (*x509.Certificate, error) {
 	}
 
 	if err := applyKeyUsages(template, opts); err != nil {
+		return nil, err
+	}
+
+	if err := applyNameConstraints(template, opts.NameConstraints); err != nil {
+		return nil, err
+	}
+	if err := applyPolicyOptions(template, opts.PolicyOIDs, opts.InhibitAnyPolicy); err != nil {
 		return nil, err
 	}
 
@@ -184,6 +736,17 @@ func IssueCertificate(opts CertOptions) (*x509.Certificate, error) {
 		}
 		if template.NotAfter.After(opts.ParentCert.NotAfter) {
 			return nil, fmt.Errorf("certificate validity exceeds issuer expiry (%s)", opts.ParentCert.NotAfter.Format(time.RFC3339))
+		}
+		if err := checkNameConstraints(opts.ParentCert, opts.IssuerAncestors, opts.SANs, opts.Subject); err != nil {
+			return nil, err
+		}
+		if !opts.NameConstraints.IsEmpty() {
+			certs := append([]*x509.Certificate{opts.ParentCert}, opts.IssuerAncestors...)
+			for _, ancestor := range certs {
+				if err := checkNameConstraintsNesting(ancestor, opts.NameConstraints); err != nil {
+					return nil, err
+				}
+			}
 		}
 
 		signer, ok := opts.ParentKey.(stdcrypto.Signer)

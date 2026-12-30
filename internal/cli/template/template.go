@@ -33,28 +33,38 @@ type TemplateCmd struct {
 }
 
 type templateFields struct {
-	Name                  string `name:"name" required:"" help:"Template name."`
-	Description           string `name:"description" help:"Template description."`
-	CertType              string `name:"type" required:"" enum:"CA,INTERMEDIATE,LEAF" help:"Certificate type."`
-	KeyAlgorithm          string `name:"key-algorithm" help:"Default key algorithm (default: ed25519)."`
-	KeyUsage              string `name:"ku" help:"Default comma-separated key usages."`
-	ExtendedKeyUsage      string `name:"eku" help:"Default comma-separated extended key usages."`
-	ValidityHours         int64  `name:"validity-hours" required:"" help:"Default validity in hours."`
-	PathLength            *int   `name:"path-len" help:"Default path length (omit for unconstrained, 0 for leaf-only)."`
-	IsCA                  bool   `name:"is-ca" help:"Deprecated: derived from --type (kept for compatibility)."`
-	CommonName            string `name:"common-name" help:"Default subject common name."`
-	Organization          string `name:"organization" help:"Default comma-separated organization(s)."`
-	OrganizationalUnit    string `name:"organizational-unit" help:"Default comma-separated organizational unit(s)."`
-	Locality              string `name:"locality" help:"Default comma-separated locality name(s)."`
-	Province              string `name:"province" help:"Default comma-separated province name(s)."`
-	Country               string `name:"country" help:"Default comma-separated country code(s)."`
-	DNS                   string `name:"dns" help:"Default comma-separated DNS SANs."`
-	Email                 string `name:"email" help:"Default comma-separated email SANs."`
-	IP                    string `name:"ip" help:"Default comma-separated IP SANs."`
-	URI                   string `name:"uri" help:"Default comma-separated URI SANs."`
-	CRLDistributionPoints string `name:"cdp" help:"Default comma-separated CRL Distribution Point URLs."`
-	OCSPURLs              string `name:"ocsp" help:"Default comma-separated OCSP responder URLs."`
-	CAIssuerURLs          string `name:"ca-issuer" help:"Default comma-separated CA Issuer URLs."`
+	Name                    string `name:"name" required:"" help:"Template name."`
+	Description             string `name:"description" help:"Template description."`
+	CertType                string `name:"type" required:"" enum:"CA,INTERMEDIATE,LEAF" help:"Certificate type."`
+	KeyAlgorithm            string `name:"key-algorithm" help:"Default key algorithm (default: ed25519)."`
+	KeyUsage                string `name:"ku" help:"Default comma-separated key usages."`
+	ExtendedKeyUsage        string `name:"eku" help:"Default comma-separated extended key usages."`
+	ValidityHours           int64  `name:"validity-hours" required:"" help:"Default validity in hours."`
+	PathLength              *int   `name:"path-len" help:"Default path length (omit for unconstrained, 0 for leaf-only)."`
+	IsCA                    bool   `name:"is-ca" help:"Deprecated: derived from --type (kept for compatibility)."`
+	CommonName              string `name:"common-name" help:"Default subject common name."`
+	Organization            string `name:"organization" help:"Default comma-separated organization(s)."`
+	OrganizationalUnit      string `name:"organizational-unit" help:"Default comma-separated organizational unit(s)."`
+	Locality                string `name:"locality" help:"Default comma-separated locality name(s)."`
+	Province                string `name:"province" help:"Default comma-separated province name(s)."`
+	Country                 string `name:"country" help:"Default comma-separated country code(s)."`
+	DNS                     string `name:"dns" help:"Default comma-separated DNS SANs."`
+	Email                   string `name:"email" help:"Default comma-separated email SANs."`
+	IP                      string `name:"ip" help:"Default comma-separated IP SANs."`
+	URI                     string `name:"uri" help:"Default comma-separated URI SANs."`
+	CRLDistributionPoints   string `name:"cdp" help:"Default comma-separated CRL Distribution Point URLs."`
+	OCSPURLs                string `name:"ocsp" help:"Default comma-separated OCSP responder URLs."`
+	CAIssuerURLs            string `name:"ca-issuer" help:"Default comma-separated CA Issuer URLs."`
+	PermittedDNSDomains     string `name:"permitted-dns" help:"Permitted comma-separated DNS name constraints."`
+	ExcludedDNSDomains      string `name:"excluded-dns" help:"Excluded comma-separated DNS name constraints."`
+	PermittedIPRanges       string `name:"permitted-ip" help:"Permitted comma-separated IP/CIDR name constraints."`
+	ExcludedIPRanges        string `name:"excluded-ip" help:"Excluded comma-separated IP/CIDR name constraints."`
+	PermittedEmailAddresses string `name:"permitted-email" help:"Permitted comma-separated email name constraints."`
+	ExcludedEmailAddresses  string `name:"excluded-email" help:"Excluded comma-separated email name constraints."`
+	PermittedURIDomains     string `name:"permitted-uri" help:"Permitted comma-separated URI domain name constraints."`
+	ExcludedURIDomains      string `name:"excluded-uri" help:"Excluded comma-separated URI domain name constraints."`
+	PolicyOIDs              string `name:"policy-oid" help:"Comma-separated certificate policy OIDs."`
+	InhibitAnyPolicy        *int   `name:"inhibit-any-policy" help:"inhibitAnyPolicy value for a CA template."`
 }
 
 func appendTemplateSANs(out []service.SAN, kind, raw string) []service.SAN {
@@ -71,25 +81,35 @@ func (f templateFields) request() service.CertificateTemplateRequest {
 	sans = appendTemplateSANs(sans, "IP", f.IP)
 	sans = appendTemplateSANs(sans, "URI", f.URI)
 	return service.CertificateTemplateRequest{
-		Name:                  f.Name,
-		Description:           f.Description,
-		CertType:              f.CertType,
-		KeyAlgorithm:          f.KeyAlgorithm,
-		KeyUsage:              f.KeyUsage,
-		ExtendedKeyUsage:      f.ExtendedKeyUsage,
-		ValidityHours:         f.ValidityHours,
-		PathLength:            f.PathLength,
-		IsCA:                  f.IsCA,
-		CommonName:            f.CommonName,
-		Organization:          f.Organization,
-		OrganizationalUnit:    f.OrganizationalUnit,
-		Locality:              f.Locality,
-		Province:              f.Province,
-		Country:               f.Country,
-		CRLDistributionPoints: f.CRLDistributionPoints,
-		OCSPURLs:              f.OCSPURLs,
-		CAIssuerURLs:          f.CAIssuerURLs,
-		SANs:                  sans,
+		Name:                    f.Name,
+		Description:             f.Description,
+		CertType:                f.CertType,
+		KeyAlgorithm:            f.KeyAlgorithm,
+		KeyUsage:                f.KeyUsage,
+		ExtendedKeyUsage:        f.ExtendedKeyUsage,
+		ValidityHours:           f.ValidityHours,
+		PathLength:              f.PathLength,
+		IsCA:                    f.IsCA,
+		CommonName:              f.CommonName,
+		Organization:            f.Organization,
+		OrganizationalUnit:      f.OrganizationalUnit,
+		Locality:                f.Locality,
+		Province:                f.Province,
+		Country:                 f.Country,
+		CRLDistributionPoints:   f.CRLDistributionPoints,
+		OCSPURLs:                f.OCSPURLs,
+		CAIssuerURLs:            f.CAIssuerURLs,
+		PermittedDNSDomains:     f.PermittedDNSDomains,
+		ExcludedDNSDomains:      f.ExcludedDNSDomains,
+		PermittedIPRanges:       f.PermittedIPRanges,
+		ExcludedIPRanges:        f.ExcludedIPRanges,
+		PermittedEmailAddresses: f.PermittedEmailAddresses,
+		ExcludedEmailAddresses:  f.ExcludedEmailAddresses,
+		PermittedURIDomains:     f.PermittedURIDomains,
+		ExcludedURIDomains:      f.ExcludedURIDomains,
+		PolicyOIDs:              f.PolicyOIDs,
+		InhibitAnyPolicy:        f.InhibitAnyPolicy,
+		SANs:                    sans,
 	}
 }
 
@@ -176,6 +196,15 @@ func (c *GetCmd) Run(ctx context.Context, svc *service.Service) error {
 		{Key: "Locality", Value: item.Locality},
 		{Key: "Province", Value: item.Province},
 		{Key: "Country", Value: item.Country},
+		{Key: "Permitted DNS", Value: item.PermittedDNSDomains},
+		{Key: "Excluded DNS", Value: item.ExcludedDNSDomains},
+		{Key: "Permitted IP", Value: item.PermittedIPRanges},
+		{Key: "Excluded IP", Value: item.ExcludedIPRanges},
+		{Key: "Permitted email", Value: item.PermittedEmailAddresses},
+		{Key: "Excluded email", Value: item.ExcludedEmailAddresses},
+		{Key: "Permitted URI", Value: item.PermittedURIDomains},
+		{Key: "Excluded URI", Value: item.ExcludedURIDomains},
+		{Key: "Policy OIDs", Value: item.PolicyOIDs},
 	}
 	for _, san := range item.SANs {
 		pairs = append(pairs, ui.KV{Key: fmt.Sprintf("SAN (%s)", san.Kind), Value: san.Value})

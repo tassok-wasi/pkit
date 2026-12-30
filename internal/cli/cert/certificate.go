@@ -22,6 +22,9 @@ import (
 type CertCmd struct {
 	Generate      gen.GenerateCmd  `cmd:"" help:"Generate a new Root CA, Intermediate CA, or Leaf certificate."`
 	Import        ImportCmd        `cmd:"" help:"Import an existing PEM certificate into the keystore."`
+	ImportBundle  ImportBundleCmd  `cmd:"" name:"import-bundle" help:"Import a PEM chain, PKCS#7, or PKCS#12 certificate bundle."`
+	ExportTrust   ExportTrustCmd   `cmd:"" name:"export-trust" help:"Export CA certificates as a PEM or PKCS#7 trust bundle."`
+	CrossSign     CrossSignCmd     `cmd:"" name:"cross-sign" help:"Issue a cross-signed certificate for an existing certificate under another CA."`
 	BulkRevoke    BulkRevokeCmd    `cmd:"" name:"bulk-revoke" help:"Revoke multiple certificates by ID."`
 	BulkDelete    BulkDeleteCmd    `cmd:"" name:"bulk-delete" help:"Delete multiple certificates by ID."`
 	BulkRenew     BulkRenewCmd     `cmd:"" name:"bulk-renew" help:"Renew multiple certificates by ID."`

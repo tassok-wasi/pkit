@@ -5,9 +5,10 @@ import (
 	"embed"
 	"log"
 	"os"
-	"path/filepath"
+	"sync"
 	"time"
 
+	"github.com/tassok-wasi/pkit/internal/cli"
 	"github.com/tassok-wasi/pkit/internal/logger"
 	"github.com/tassok-wasi/pkit/internal/service"
 	"github.com/tassok-wasi/pkit/internal/store"
@@ -25,15 +26,13 @@ var assets embed.FS
 func main() {
 	logger.SetLevel(logger.LevelInfo)
 
-	home, err := os.UserHomeDir()
+	dbPath, err := cli.ResolveDBPathFromArgs(os.Args[1:])
 	if err != nil {
-		log.Fatalf("failed to resolve home directory: %v", err)
+		log.Fatalf("failed to resolve database path: %v", err)
 	}
-	dbDir := filepath.Join(home, ".pkit")
-	dbPath := filepath.Join(dbDir, "pkit.db")
 
 	if _, err := os.Stat(dbPath); os.IsNotExist(err) {
-		if err := store.InitializeDB(dbDir); err != nil {
+		if err := store.InitializeDBPath(dbPath); err != nil {
 			log.Fatalf("failed to initialize database: %v", err)
 		}
 	} else if err != nil {
@@ -54,9 +53,16 @@ func main() {
 	gui := service.NewGUIService(svc)
 
 	lifecycleCtx, stopLifecycle := context.WithCancel(context.Background())
-	defer stopLifecycle()
-	go runCRLRefreshLoop(lifecycleCtx, svc)
-	go service.RunAutoLockLoop(lifecycleCtx, gui, 10*time.Second)
+	var lifecycleWG sync.WaitGroup
+	lifecycleWG.Add(2)
+	go func() {
+		defer lifecycleWG.Done()
+		service.RunMaintenanceLoop(lifecycleCtx, svc, service.MaintenanceLoopOptions{})
+	}()
+	go func() {
+		defer lifecycleWG.Done()
+		service.RunAutoLockLoop(lifecycleCtx, gui, 10*time.Second)
+	}()
 
 	app := application.New(application.Options{
 		Name:        "pkit",
@@ -88,32 +94,14 @@ func main() {
 	})
 
 	if err := app.Run(); err != nil {
+		stopLifecycle()
+		lifecycleWG.Wait()
 		_ = conn.Close()
 		log.Fatal(err)
 	}
 
+	stopLifecycle()
+	lifecycleWG.Wait()
 	svc.LockKeystore()
 	_ = conn.Close()
-}
-
-// runCRLRefreshLoop periodically regenerates expired CRLs per issuer. It only
-// acts when the keystore is unlocked; errors while locked are expected and ignored.
-func runCRLRefreshLoop(ctx context.Context, svc *service.Service) {
-	ticker := time.NewTicker(time.Hour)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-			result, err := svc.RegenerateExpiredCRLs(ctx)
-			if err != nil {
-				logger.Debug("periodic CRL refresh skipped", "error", err)
-				continue
-			}
-			if result.Succeeded > 0 || result.Failed > 0 {
-				logger.Info("periodic CRL refresh completed", "regenerated", result.Succeeded, "failed", result.Failed)
-			}
-		}
-	}
 }

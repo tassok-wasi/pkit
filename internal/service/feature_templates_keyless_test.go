@@ -129,7 +129,7 @@ func TestTemplateApplicationDuringIssuanceAndSigning(t *testing.T) {
 	// CSR signing applies the template and records its ID.
 	csr, err := svc.GenerateCSRDetail(ctx, GenerateCSRRequest{
 		Subject: pkix.Name{CommonName: "csr-template-" + suffix},
-		KeyType: "ed25519",
+		KeyType: "ecdsa-256",
 	})
 	if err != nil {
 		t.Fatalf("GenerateCSRDetail: %v", err)

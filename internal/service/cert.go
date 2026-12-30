@@ -53,14 +53,27 @@ type IssueRequest struct {
 	CRLDistributionPoints []string     `json:"crl_distribution_points"`
 	OCSPURLs              []string     `json:"ocsp_urls"`
 	CAIssuerURLs          []string     `json:"ca_issuer_urls"`
+
+	PermittedDNSDomains     []string `json:"permitted_dns_domains"`
+	ExcludedDNSDomains      []string `json:"excluded_dns_domains"`
+	PermittedIPRanges       []string `json:"permitted_ip_ranges"`
+	ExcludedIPRanges        []string `json:"excluded_ip_ranges"`
+	PermittedEmailAddresses []string `json:"permitted_email_addresses"`
+	ExcludedEmailAddresses  []string `json:"excluded_email_addresses"`
+	PermittedURIDomains     []string `json:"permitted_uri_domains"`
+	ExcludedURIDomains      []string `json:"excluded_uri_domains"`
+	PolicyOIDs              []string `json:"policy_oids"`
+	InhibitAnyPolicy        *int     `json:"inhibit_any_policy,omitempty"`
 }
 
 // RotateRequest describes a certificate rotation.
 type RotateRequest struct {
-	ID       string `json:"id"`
-	IssuerID string `json:"issuer_id"`
-	KeyID    string `json:"key_id"`
-	KeyType  string `json:"key_type"`
+	ID         string `json:"id"`
+	IssuerID   string `json:"issuer_id"`
+	KeyID      string `json:"key_id"`
+	KeyType    string `json:"key_type"`
+	TTL        string `json:"ttl,omitempty"`
+	TemplateID string `json:"template_id,omitempty"`
 }
 
 // ListCertificatesRequest filters, sorts, and paginates a certificate listing.
@@ -157,9 +170,14 @@ func (s *Service) IssueCertificate(ctx context.Context, req IssueRequest) (creat
 	var parentCert *x509.Certificate
 	var parentKey any
 	var issuerSerial, issuerID string
+	var issuerAncestors []*x509.Certificate
 
 	if req.Type != pki.TypeRootCA {
 		parentCert, parentKey, issuerSerial, issuerID, err = s.resolveIssuer(ctx, req.IssuerID)
+		if err != nil {
+			return sqlc.Certificate{}, err
+		}
+		issuerAncestors, err = s.issuerAncestors(ctx, parentCert)
 		if err != nil {
 			return sqlc.Certificate{}, err
 		}
@@ -183,8 +201,9 @@ func (s *Service) IssueCertificate(ctx context.Context, req IssueRequest) (creat
 			PrivateKey: privateKey,
 			PublicKey:  publicKey,
 		},
-		ParentCert: parentCert,
-		ParentKey:  parentKey,
+		ParentCert:      parentCert,
+		ParentKey:       parentKey,
+		IssuerAncestors: issuerAncestors,
 		Usages: &pki.KeyUsageConfig{
 			KeyUsages:    keyUsages,
 			ExtKeyUsages: extKeyUsages,
@@ -193,6 +212,18 @@ func (s *Service) IssueCertificate(ctx context.Context, req IssueRequest) (creat
 		CRLDistributionPoints: req.CRLDistributionPoints,
 		OCSPURLs:              req.OCSPURLs,
 		CAIssuerURLs:          req.CAIssuerURLs,
+		NameConstraints: &pki.NameConstraints{
+			PermittedDNSDomains:     req.PermittedDNSDomains,
+			ExcludedDNSDomains:      req.ExcludedDNSDomains,
+			PermittedIPRanges:       req.PermittedIPRanges,
+			ExcludedIPRanges:        req.ExcludedIPRanges,
+			PermittedEmailAddresses: req.PermittedEmailAddresses,
+			ExcludedEmailAddresses:  req.ExcludedEmailAddresses,
+			PermittedURIDomains:     req.PermittedURIDomains,
+			ExcludedURIDomains:      req.ExcludedURIDomains,
+		},
+		PolicyOIDs:       req.PolicyOIDs,
+		InhibitAnyPolicy: req.InhibitAnyPolicy,
 	})
 	if err != nil {
 		return sqlc.Certificate{}, pkgerr.Validation("failed to issue certificate: %v", err)
@@ -324,11 +355,23 @@ func (s *Service) GetParsedCertificate(ctx context.Context, id string) (*x509.Ce
 	return cert, nil
 }
 
+// RevokeOptions configures certificate revocation details.
+type RevokeOptions struct {
+	Reason         string     `json:"reason"`
+	InvalidityDate *time.Time `json:"invalidity_date,omitempty"`
+}
+
 // RevokeCertificate marks a certificate as revoked with the given reason.
-// When crl.auto_generate_on_revoke is true, a new CRL for the issuer is
-// generated immediately after the revocation commits (documented two-step: the
-// revocation is durable even if the subsequent CRL generation fails).
 func (s *Service) RevokeCertificate(ctx context.Context, id string, reason string) error {
+	return s.RevokeCertificateWithOptions(ctx, id, RevokeOptions{Reason: reason})
+}
+
+// RevokeCertificateWithOptions marks a certificate as revoked with the given
+// reason and optional invalidity date. When crl.auto_generate_on_revoke is
+// true, a new CRL for the issuer is generated immediately after the revocation
+// commits (documented two-step: the revocation is durable even if the
+// subsequent CRL generation fails).
+func (s *Service) RevokeCertificateWithOptions(ctx context.Context, id string, opts RevokeOptions) error {
 	dbCert, err := s.getCertificateRecord(ctx, id)
 	if err != nil {
 		return dbError("certificate", err)
@@ -338,9 +381,19 @@ func (s *Service) RevokeCertificate(ctx context.Context, id string, reason strin
 		return pkgerr.Conflict("certificate with ID %s is already revoked", id)
 	}
 
-	revReasonCode, err := crypto.ParseRevocationReason(reason)
+	revReasonCode, err := crypto.ParseRevocationReason(opts.Reason)
 	if err != nil {
 		return pkgerr.Validation("invalid revocation reason: %v", err)
+	}
+	var invalidityDate sql.NullTime
+	if opts.InvalidityDate != nil {
+		if opts.InvalidityDate.IsZero() {
+			return pkgerr.Validation("invalidity date cannot be zero")
+		}
+		if opts.InvalidityDate.After(time.Now().Add(24 * time.Hour)) {
+			return pkgerr.Validation("invalidity date cannot be in the future")
+		}
+		invalidityDate = sql.NullTime{Time: opts.InvalidityDate.UTC(), Valid: true}
 	}
 
 	_, err = s.q.RevokeCertificate(ctx, sqlc.RevokeCertificateParams{
@@ -348,13 +401,18 @@ func (s *Service) RevokeCertificate(ctx context.Context, id string, reason strin
 		IsRevoked:        sql.NullInt64{Int64: 1, Valid: true},
 		RevocationTime:   sql.NullTime{Time: time.Now().UTC(), Valid: true},
 		RevocationReason: sql.NullInt64{Int64: int64(revReasonCode), Valid: true},
+		InvalidityDate:   invalidityDate,
 		SerialNumber:     dbCert.SerialNumber,
 	})
 	if err != nil {
 		return dbError("certificate", err)
 	}
-	s.audit(ctx, AuditEventCertificateRevoked, AuditEntityCertificate, id, map[string]any{"reason": reason})
-	logger.Debug("certificate revoked", "id", id, "reason", reason)
+	auditDetails := map[string]any{"reason": opts.Reason}
+	if invalidityDate.Valid {
+		auditDetails["invalidity_date"] = invalidityDate.Time.Format(time.RFC3339)
+	}
+	s.audit(ctx, AuditEventCertificateRevoked, AuditEntityCertificate, id, auditDetails)
+	logger.Debug("certificate revoked", "id", id, "reason", opts.Reason)
 
 	autoCRL, err := s.GetSetting(ctx, SettingCRLAutoGenerateOnRevoke)
 	if err != nil {
@@ -389,7 +447,24 @@ func (s *Service) RotateCertificate(ctx context.Context, req RotateRequest) (cre
 
 	certType := pki.CertType(dbCert.Type)
 
-	keyPair, autoKey, err := s.resolveKey(ctx, req.KeyID, cert.Subject.CommonName, certType, req.KeyType)
+	tpl, _, err := s.loadTemplate(ctx, req.TemplateID)
+	if err != nil {
+		return sqlc.Certificate{}, err
+	}
+	templateID := dbCert.TemplateID.String
+	if tpl != nil {
+		templateID = tpl.ID
+	}
+
+	keyType := strings.TrimSpace(req.KeyType)
+	if keyType == "" && req.KeyID == "" {
+		if tpl != nil && strings.TrimSpace(tpl.KeyAlgorithm) != "" {
+			keyType = tpl.KeyAlgorithm
+		} else {
+			keyType = originalKeyType(ctx, s, dbCert, cert)
+		}
+	}
+	keyPair, autoKey, err := s.resolveKey(ctx, req.KeyID, cert.Subject.CommonName, certType, keyType)
 	if err != nil {
 		return sqlc.Certificate{}, pkgerr.Wrap(pkgerr.KindInternal, err, "failed to resolve key for rotated certificate")
 	}
@@ -412,6 +487,7 @@ func (s *Service) RotateCertificate(ctx context.Context, req RotateRequest) (cre
 	var issuerCert *x509.Certificate
 	var issuerPrivateKey any
 	var issuerSerial, issuerID string
+	var issuerAncestors []*x509.Certificate
 
 	if certType != pki.TypeRootCA {
 		if req.IssuerID == "" {
@@ -423,6 +499,10 @@ func (s *Service) RotateCertificate(ctx context.Context, req RotateRequest) (cre
 		}
 		if time.Now().After(issuerCert.NotAfter) {
 			return sqlc.Certificate{}, pkgerr.Validation("failed to rotate certificate: specified issuer (ID: %s) has expired", req.IssuerID)
+		}
+		issuerAncestors, err = s.issuerAncestors(ctx, issuerCert)
+		if err != nil {
+			return sqlc.Certificate{}, err
 		}
 	}
 
@@ -436,14 +516,61 @@ func (s *Service) RotateCertificate(ctx context.Context, req RotateRequest) (cre
 			pathLen = &pl
 		}
 	}
+	if tpl != nil && tpl.PathLength.Valid {
+		v := int(tpl.PathLength.Int64)
+		pathLen = &v
+	}
 
 	ttlHours := int(cert.NotAfter.Sub(cert.NotBefore).Hours())
+	if strings.TrimSpace(req.TTL) != "" {
+		parsed, err := util.ParseTTLToHours(req.TTL)
+		if err != nil {
+			return sqlc.Certificate{}, pkgerr.Validation("invalid TTL value: %v", err)
+		}
+		ttlHours = parsed
+	} else if tpl != nil && tpl.ValidityHours > 0 {
+		ttlHours = int(tpl.ValidityHours)
+	}
 
-	keyUsages, err := crypto.ParseKeyUsages(crypto.MarshalKeyUsage(cert.KeyUsage))
+	keyUsageRaw := crypto.MarshalKeyUsage(cert.KeyUsage)
+	extKeyUsageRaw := crypto.MarshalExtKeyUsages(cert.ExtKeyUsage)
+	crlDPs := cert.CRLDistributionPoints
+	ocspURLs := cert.OCSPServer
+	caIssuerURLs := cert.IssuingCertificateURL
+	nameConstraints := nameConstraintsFromCert(cert)
+	policyOIDs := policyOIDsFromCert(cert)
+	inhibitAnyPolicy := inhibitAnyPolicyFromCert(cert)
+	if tpl != nil {
+		if strings.TrimSpace(tpl.KeyUsage.String) != "" {
+			keyUsageRaw = util.SplitCSV(tpl.KeyUsage.String)
+		}
+		if strings.TrimSpace(tpl.ExtendedKeyUsage.String) != "" {
+			extKeyUsageRaw = util.SplitCSV(tpl.ExtendedKeyUsage.String)
+		}
+		if strings.TrimSpace(tpl.CrlDistributionPoints.String) != "" {
+			crlDPs = util.SplitCSV(tpl.CrlDistributionPoints.String)
+		}
+		if strings.TrimSpace(tpl.OcspUrls.String) != "" {
+			ocspURLs = util.SplitCSV(tpl.OcspUrls.String)
+		}
+		if strings.TrimSpace(tpl.CaIssuerUrls.String) != "" {
+			caIssuerURLs = util.SplitCSV(tpl.CaIssuerUrls.String)
+		}
+		if nc := nameConstraintsFromTemplate(tpl); nc != nil {
+			nameConstraints = nc
+		}
+		if oids := policyOIDsFromTemplate(tpl); len(oids) > 0 {
+			policyOIDs = oids
+		}
+		if v := inhibitAnyPolicyFromTemplate(tpl); v != nil {
+			inhibitAnyPolicy = v
+		}
+	}
+	keyUsages, err := crypto.ParseKeyUsages(keyUsageRaw)
 	if err != nil {
 		return sqlc.Certificate{}, pkgerr.Internal(err, "failed to map existing key usage")
 	}
-	extKeyUsages, err := crypto.ParseExtKeyUsages(crypto.MarshalExtKeyUsages(cert.ExtKeyUsage))
+	extKeyUsages, err := crypto.ParseExtKeyUsages(extKeyUsageRaw)
 	if err != nil {
 		return sqlc.Certificate{}, pkgerr.Internal(err, "failed to map existing extended key usage")
 	}
@@ -462,16 +589,20 @@ func (s *Service) RotateCertificate(ctx context.Context, req RotateRequest) (cre
 			PrivateKey: privateKey,
 			PublicKey:  publicKey,
 		},
-		ParentCert: issuerCert,
-		ParentKey:  issuerPrivateKey,
+		ParentCert:      issuerCert,
+		ParentKey:       issuerPrivateKey,
+		IssuerAncestors: issuerAncestors,
 		Usages: &pki.KeyUsageConfig{
 			KeyUsages:    keyUsages,
 			ExtKeyUsages: extKeyUsages,
 		},
 		PathLen:               pathLen,
-		CRLDistributionPoints: cert.CRLDistributionPoints,
-		OCSPURLs:              cert.OCSPServer,
-		CAIssuerURLs:          cert.IssuingCertificateURL,
+		CRLDistributionPoints: crlDPs,
+		OCSPURLs:              ocspURLs,
+		CAIssuerURLs:          caIssuerURLs,
+		NameConstraints:       nameConstraints,
+		PolicyOIDs:            policyOIDs,
+		InhibitAnyPolicy:      inhibitAnyPolicy,
 	})
 	if err != nil {
 		return sqlc.Certificate{}, pkgerr.Validation("failed to issue rotated certificate: %v", err)
@@ -479,7 +610,7 @@ func (s *Service) RotateCertificate(ctx context.Context, req RotateRequest) (cre
 
 	err = store.RunInTx(ctx, s.db, func(txQuerier sqlc.Querier) error {
 		var txErr error
-		created, txErr = s.storeCertificate(ctx, txQuerier, newCert, certType, keyPair.ID, dbCert.TemplateID.String, issuerSerial, issuerID)
+		created, txErr = s.storeCertificate(ctx, txQuerier, newCert, certType, keyPair.ID, templateID, issuerSerial, issuerID)
 		if txErr != nil {
 			return wrapError(txErr, "failed to insert new rotated certificate")
 		}
@@ -829,4 +960,16 @@ func (s *Service) RenderCertificateBundle(ctx context.Context, req ExportBundleR
 	filename := export.DefaultFilename(util.ToSnakeCase(defaultFileName), ext)
 	logger.Debug("certificate bundle rendered for export", "id", dbCert.ID, "format", format)
 	return export.Artifact{Filename: filename, Content: data, Mode: 0o600, Format: format, MimeType: mime}, nil
+}
+
+func originalKeyType(ctx context.Context, s *Service, dbCert sqlc.Certificate, cert *x509.Certificate) string {
+	if dbCert.KeyID.Valid && dbCert.KeyID.String != "" {
+		if rec, err := s.q.GetKeyByID(ctx, dbCert.KeyID.String); err == nil && strings.TrimSpace(rec.Algorithm) != "" {
+			return strings.TrimSpace(rec.Algorithm)
+		}
+	}
+	if name := keyAlgorithmName(cert.PublicKey); name != "" {
+		return name
+	}
+	return string(pki.ED25519)
 }

@@ -21,13 +21,18 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
 
 	"github.com/alecthomas/kong"
 	"github.com/chzyer/readline"
 	"github.com/mattn/go-shellwords"
 	"github.com/tassok-wasi/pkit/internal/cli/auth"
 	"github.com/tassok-wasi/pkit/internal/cli/ui"
+	"github.com/tassok-wasi/pkit/internal/logger"
 	"github.com/tassok-wasi/pkit/internal/service"
 	"golang.org/x/term"
 )
@@ -35,9 +40,48 @@ import (
 type helpExit struct{}
 
 type sessionState struct {
-	ctx context.Context
-	svc *service.Service
-	p   *ui.Printer
+	ctx               context.Context
+	svc               *service.Service
+	p                 *ui.Printer
+	lastActivityNano  atomic.Int64
+	autoLockNotice    atomic.Bool
+	seenNotifications map[string]bool
+}
+
+func (s *sessionState) touchActivity() {
+	s.lastActivityNano.Store(time.Now().UnixNano())
+}
+
+func (s *sessionState) idleFor() time.Duration {
+	last := s.lastActivityNano.Load()
+	if last == 0 {
+		return 0
+	}
+	return time.Since(time.Unix(0, last))
+}
+
+func (s *sessionState) showPendingAnnouncements() {
+	if s.autoLockNotice.Swap(false) {
+		s.p.Warn("Keystore locked automatically after inactivity.")
+	}
+	items, err := s.svc.GetNotifications(s.ctx)
+	if err != nil || len(items) == 0 {
+		return
+	}
+	for _, item := range items {
+		if s.seenNotifications[item.Key] {
+			continue
+		}
+		s.seenNotifications[item.Key] = true
+		switch item.Severity {
+		case service.NotificationSeverityError:
+			s.p.Error("%s", item.Message)
+		case service.NotificationSeverityWarning:
+			s.p.Warn("%s", item.Message)
+		default:
+			s.p.Info("%s", item.Message)
+		}
+	}
 }
 
 // RunSession runs an interactive command loop against an unlocked service.
@@ -45,17 +89,79 @@ type sessionState struct {
 func RunSession(ctx context.Context, svc *service.Service, in io.Reader, out io.Writer) error {
 	p := ui.New(out)
 	sessionCtx := ui.WithPrinter(ctx, p)
+	sessionCtx, stopBackground := context.WithCancel(sessionCtx)
+	var backgroundWG sync.WaitGroup
+	defer func() {
+		stopBackground()
+		backgroundWG.Wait()
+	}()
+
+	state := &sessionState{
+		ctx:               sessionCtx,
+		svc:               svc,
+		p:                 p,
+		seenNotifications: make(map[string]bool),
+	}
+	state.touchActivity()
+
+	// Background processing lives only as long as the interactive session and
+	// only runs private-key maintenance while the keystore is unlocked.
+	backgroundWG.Add(2)
+	go func() {
+		defer backgroundWG.Done()
+		service.RunMaintenanceLoop(sessionCtx, svc, service.MaintenanceLoopOptions{})
+	}()
+	go func() {
+		defer backgroundWG.Done()
+		runSessionAutoLock(sessionCtx, svc, state)
+	}()
 
 	fmt.Fprintln(out, p.StyleText("pkit session. Type 'help' for commands, 'exit' to quit.", ui.Accent))
 	p.Hint("Session commands: help, unlock, lock, exit/quit")
+	state.showPendingAnnouncements()
 
 	if f, ok := in.(*os.File); ok && term.IsTerminal(int(f.Fd())) {
-		return runSessionReadline(sessionCtx, svc, out, p)
+		return runSessionReadline(sessionCtx, svc, out, p, state)
 	}
-	return runSessionPlain(sessionCtx, svc, in, out, p)
+	return runSessionPlain(sessionCtx, svc, in, out, p, state)
 }
 
-func runSessionReadline(ctx context.Context, svc *service.Service, out io.Writer, p *ui.Printer) error {
+func runSessionAutoLock(ctx context.Context, svc *service.Service, state *sessionState) {
+	ticker := time.NewTicker(10 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			autoLockSessionIfIdle(ctx, svc, state)
+		}
+	}
+}
+
+func autoLockSessionIfIdle(ctx context.Context, svc *service.Service, state *sessionState) bool {
+	if !svc.IsKeystoreUnlocked() {
+		return false
+	}
+	raw, err := svc.GetSetting(ctx, service.SettingAutoLockMinutes)
+	if err != nil {
+		return false
+	}
+	minutes, err := strconv.Atoi(strings.TrimSpace(raw))
+	if err != nil || minutes <= 0 {
+		return false
+	}
+	if state.idleFor() < time.Duration(minutes)*time.Minute {
+		return false
+	}
+	svc.LockKeystore()
+	state.touchActivity()
+	state.autoLockNotice.Store(true)
+	logger.Info("keystore auto-locked after session inactivity", "minutes", minutes)
+	return true
+}
+
+func runSessionReadline(ctx context.Context, svc *service.Service, out io.Writer, p *ui.Printer, state *sessionState) error {
 	cfg := &readline.Config{
 		Prompt:                 sessionPrompt(p, svc),
 		InterruptPrompt:        "^C",
@@ -69,10 +175,11 @@ func runSessionReadline(ctx context.Context, svc *service.Service, out io.Writer
 	}
 	defer rl.Close()
 
-	state := &sessionState{ctx: ctx, svc: svc, p: p}
 	for {
+		state.showPendingAnnouncements()
 		rl.SetPrompt(sessionPrompt(p, svc))
 		line, err := rl.Readline()
+		state.touchActivity()
 		if errors.Is(err, readline.ErrInterrupt) {
 			continue
 		}
@@ -108,15 +215,16 @@ func sessionPrompt(p *ui.Printer, svc *service.Service) string {
 	return prompt
 }
 
-func runSessionPlain(ctx context.Context, svc *service.Service, in io.Reader, out io.Writer, p *ui.Printer) error {
+func runSessionPlain(ctx context.Context, svc *service.Service, in io.Reader, out io.Writer, p *ui.Printer, state *sessionState) error {
 	reader := bufio.NewReader(in)
 	restoreReader := auth.UseReader(reader)
 	defer restoreReader()
 
-	state := &sessionState{ctx: ctx, svc: svc, p: p}
 	for {
+		state.showPendingAnnouncements()
 		fmt.Fprint(out, "pkit> ")
 		rawLine, err := reader.ReadString('\n')
+		state.touchActivity()
 		atEOF := errors.Is(err, io.EOF)
 		if err != nil && !atEOF {
 			return err
@@ -156,6 +264,8 @@ func runSessionPlain(ctx context.Context, svc *service.Service, in io.Reader, ou
 }
 
 func (s *sessionState) handle(tokens []string) (exit bool) {
+	s.touchActivity()
+	defer s.touchActivity()
 	switch strings.ToLower(tokens[0]) {
 	case "exit", "quit":
 		return true

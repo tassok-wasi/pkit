@@ -53,6 +53,7 @@ type Certificate struct {
 	IsRevoked          sql.NullInt64  `json:"is_revoked"`
 	RevocationReason   sql.NullInt64  `json:"revocation_reason"`
 	RevocationTime     sql.NullTime   `json:"revocation_time"`
+	InvalidityDate     sql.NullTime   `json:"invalidity_date"`
 	CertificatePem     string         `json:"certificate_pem"`
 	Status             string         `json:"status"`
 	CreatedAt          time.Time      `json:"created_at"`
@@ -65,27 +66,37 @@ type CertificateSan struct {
 }
 
 type CertificateTemplate struct {
-	ID                    string         `json:"id"`
-	Name                  string         `json:"name"`
-	Description           sql.NullString `json:"description"`
-	CertType              string         `json:"cert_type"`
-	KeyAlgorithm          string         `json:"key_algorithm"`
-	KeyUsage              sql.NullString `json:"key_usage"`
-	ExtendedKeyUsage      sql.NullString `json:"extended_key_usage"`
-	ValidityHours         int64          `json:"validity_hours"`
-	PathLength            sql.NullInt64  `json:"path_length"`
-	IsCa                  int64          `json:"is_ca"`
-	CreatedAt             time.Time      `json:"created_at"`
-	UpdatedAt             time.Time      `json:"updated_at"`
-	CommonName            sql.NullString `json:"common_name"`
-	Organization          sql.NullString `json:"organization"`
-	OrganizationalUnit    sql.NullString `json:"organizational_unit"`
-	Locality              sql.NullString `json:"locality"`
-	Province              sql.NullString `json:"province"`
-	Country               sql.NullString `json:"country"`
-	CrlDistributionPoints sql.NullString `json:"crl_distribution_points"`
-	OcspUrls              sql.NullString `json:"ocsp_urls"`
-	CaIssuerUrls          sql.NullString `json:"ca_issuer_urls"`
+	ID                      string         `json:"id"`
+	Name                    string         `json:"name"`
+	Description             sql.NullString `json:"description"`
+	CertType                string         `json:"cert_type"`
+	KeyAlgorithm            string         `json:"key_algorithm"`
+	KeyUsage                sql.NullString `json:"key_usage"`
+	ExtendedKeyUsage        sql.NullString `json:"extended_key_usage"`
+	ValidityHours           int64          `json:"validity_hours"`
+	PathLength              sql.NullInt64  `json:"path_length"`
+	IsCa                    int64          `json:"is_ca"`
+	CreatedAt               time.Time      `json:"created_at"`
+	UpdatedAt               time.Time      `json:"updated_at"`
+	CommonName              sql.NullString `json:"common_name"`
+	Organization            sql.NullString `json:"organization"`
+	OrganizationalUnit      sql.NullString `json:"organizational_unit"`
+	Locality                sql.NullString `json:"locality"`
+	Province                sql.NullString `json:"province"`
+	Country                 sql.NullString `json:"country"`
+	CrlDistributionPoints   sql.NullString `json:"crl_distribution_points"`
+	OcspUrls                sql.NullString `json:"ocsp_urls"`
+	CaIssuerUrls            sql.NullString `json:"ca_issuer_urls"`
+	PermittedDnsDomains     sql.NullString `json:"permitted_dns_domains"`
+	ExcludedDnsDomains      sql.NullString `json:"excluded_dns_domains"`
+	PermittedIpRanges       sql.NullString `json:"permitted_ip_ranges"`
+	ExcludedIpRanges        sql.NullString `json:"excluded_ip_ranges"`
+	PermittedEmailAddresses sql.NullString `json:"permitted_email_addresses"`
+	ExcludedEmailAddresses  sql.NullString `json:"excluded_email_addresses"`
+	PermittedUriDomains     sql.NullString `json:"permitted_uri_domains"`
+	ExcludedUriDomains      sql.NullString `json:"excluded_uri_domains"`
+	PolicyOids              sql.NullString `json:"policy_oids"`
+	InhibitAnyPolicy        sql.NullInt64  `json:"inhibit_any_policy"`
 }
 
 type CertificateTemplateSan struct {
@@ -111,6 +122,7 @@ type CrlEntry struct {
 	SerialNumber     string         `json:"serial_number"`
 	RevocationReason sql.NullInt64  `json:"revocation_reason"`
 	RevocationTime   sql.NullTime   `json:"revocation_time"`
+	InvalidityDate   sql.NullTime   `json:"invalidity_date"`
 }
 
 type Csr struct {

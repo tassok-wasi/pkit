@@ -191,6 +191,10 @@ export interface BulkItemResult {
 export interface BulkRequest {
     "ids": string[] | null;
     "reason"?: string;
+    "invalidity_date"?: string | null;
+    "keep_key"?: boolean;
+    "rotate_key"?: boolean;
+    "key_type"?: string;
 }
 
 /**
@@ -227,6 +231,7 @@ export interface CRLEntryDetail {
     "serial_number": string;
     "revocation_reason"?: number | null;
     "revocation_time"?: string | null;
+    "invalidity_date"?: string | null;
 }
 
 /**
@@ -348,9 +353,20 @@ export interface CertificateDetail {
     "is_revoked": boolean;
     "revocation_reason"?: number | null;
     "revocation_time"?: string | null;
+    "invalidity_date"?: string | null;
     "crl_distribution_points": string[] | null;
     "ocsp_urls": string[] | null;
     "ca_issuer_urls": string[] | null;
+    "permitted_dns_domains": string[] | null;
+    "excluded_dns_domains": string[] | null;
+    "permitted_ip_ranges": string[] | null;
+    "excluded_ip_ranges": string[] | null;
+    "permitted_email_addresses": string[] | null;
+    "excluded_email_addresses": string[] | null;
+    "permitted_uri_domains": string[] | null;
+    "excluded_uri_domains": string[] | null;
+    "policy_oids": string[] | null;
+    "inhibit_any_policy"?: number | null;
     "sans": SAN[] | null;
     "created_at": string;
 }
@@ -408,6 +424,16 @@ export interface CertificateTemplateDetail {
     "crl_distribution_points": string;
     "ocsp_urls": string;
     "ca_issuer_urls": string;
+    "permitted_dns_domains": string;
+    "excluded_dns_domains": string;
+    "permitted_ip_ranges": string;
+    "excluded_ip_ranges": string;
+    "permitted_email_addresses": string;
+    "excluded_email_addresses": string;
+    "permitted_uri_domains": string;
+    "excluded_uri_domains": string;
+    "policy_oids": string;
+    "inhibit_any_policy"?: number | null;
     "sans": SAN[] | null;
     "created_at": string;
     "updated_at": string;
@@ -435,6 +461,16 @@ export interface CertificateTemplateRequest {
     "crl_distribution_points": string;
     "ocsp_urls": string;
     "ca_issuer_urls": string;
+    "permitted_dns_domains": string;
+    "excluded_dns_domains": string;
+    "permitted_ip_ranges": string;
+    "excluded_ip_ranges": string;
+    "permitted_email_addresses": string;
+    "excluded_email_addresses": string;
+    "permitted_uri_domains": string;
+    "excluded_uri_domains": string;
+    "policy_oids": string;
+    "inhibit_any_policy"?: number | null;
     "sans": SAN[] | null;
 }
 
@@ -553,6 +589,16 @@ export interface IssueRequest {
     "crl_distribution_points": string[] | null;
     "ocsp_urls": string[] | null;
     "ca_issuer_urls": string[] | null;
+    "permitted_dns_domains": string[] | null;
+    "excluded_dns_domains": string[] | null;
+    "permitted_ip_ranges": string[] | null;
+    "excluded_ip_ranges": string[] | null;
+    "permitted_email_addresses": string[] | null;
+    "excluded_email_addresses": string[] | null;
+    "permitted_uri_domains": string[] | null;
+    "excluded_uri_domains": string[] | null;
+    "policy_oids": string[] | null;
+    "inhibit_any_policy"?: number | null;
 }
 
 /**
@@ -667,6 +713,21 @@ export interface ListKeysRequest {
 }
 
 /**
+ * Notification is a GUI/CLI-facing warning or error produced by background
+ * maintenance or on-demand scans. It is ephemeral in memory and never stores
+ * private-key material or credentials.
+ */
+export interface Notification {
+    "key": string;
+    "kind": string;
+    "severity": string;
+    "entity_type": string;
+    "entity_id"?: string;
+    "name"?: string;
+    "message": string;
+}
+
+/**
  * RenewCertificateRequest describes a certificate renewal. By default a fresh
  * key pair is generated; set KeepKey to reuse the certificate's stored key.
  */
@@ -676,6 +737,8 @@ export interface RenewCertificateRequest {
     "key_id": string;
     "key_type": string;
     "keep_key": boolean;
+    "ttl"?: string;
+    "template_id"?: string;
 }
 
 /**
@@ -684,6 +747,9 @@ export interface RenewCertificateRequest {
  */
 export interface RenewExpiringRequest {
     "within_days": number;
+    "keep_key"?: boolean;
+    "rotate_key"?: boolean;
+    "key_type"?: string;
 }
 
 /**
@@ -703,6 +769,8 @@ export interface RotateRequest {
     "issuer_id": string;
     "key_id": string;
     "key_type": string;
+    "ttl"?: string;
+    "template_id"?: string;
 }
 
 /**
@@ -721,6 +789,7 @@ export interface SettingDefinition {
     "type": SettingType;
     "default": string;
     "description": string;
+    "allowed"?: string[] | null;
 }
 
 /**
@@ -746,6 +815,8 @@ export enum SettingType {
 
     SettingTypeInt = "int",
     SettingTypeBool = "bool",
+    SettingTypeString = "string",
+    SettingTypeEnum = "enum",
 };
 
 /**
@@ -763,4 +834,14 @@ export interface SignCSRRequest {
     "crl_distribution_points": string[] | null;
     "ocsp_urls": string[] | null;
     "ca_issuer_urls": string[] | null;
+    "permitted_dns_domains": string[] | null;
+    "excluded_dns_domains": string[] | null;
+    "permitted_ip_ranges": string[] | null;
+    "excluded_ip_ranges": string[] | null;
+    "permitted_email_addresses": string[] | null;
+    "excluded_email_addresses": string[] | null;
+    "permitted_uri_domains": string[] | null;
+    "excluded_uri_domains": string[] | null;
+    "policy_oids": string[] | null;
+    "inhibit_any_policy"?: number | null;
 }

@@ -22,12 +22,15 @@ import (
 )
 
 type RenewExpiringCmd struct {
-	WithinDays int `name:"within-days" help:"Renewal window in days (defaults to the certificate.renewal_window_days setting)."`
+	WithinDays int    `name:"within-days" help:"Renewal window in days (defaults to the certificate.renewal_window_days setting)."`
+	KeepKey    bool   `name:"keep-key" xor:"key-strategy" help:"Reuse each certificate's existing key pair."`
+	RotateKey  bool   `name:"rotate-key" xor:"key-strategy" help:"Generate a fresh key pair for each certificate (default from setting)."`
+	KeyType    string `name:"key-type" help:"Algorithm for newly generated key pairs."`
 }
 
 func (c *RenewExpiringCmd) Run(ctx context.Context, svc *service.Service) error {
 	p := ui.FromContext(ctx)
-	result, err := svc.RenewExpiringCertificates(ctx, service.RenewExpiringRequest{WithinDays: c.WithinDays})
+	result, err := svc.RenewExpiringCertificates(ctx, service.RenewExpiringRequest{WithinDays: c.WithinDays, KeepKey: c.KeepKey, RotateKey: c.RotateKey, KeyType: c.KeyType})
 	if err != nil {
 		return err
 	}

@@ -20,6 +20,7 @@ import (
 	"crypto/sha256"
 	"crypto/x509"
 	"fmt"
+	"net"
 	"strings"
 
 	"github.com/tassok-wasi/pkit/internal/cli/ui"
@@ -55,6 +56,17 @@ type JSONOutput struct {
 	ExtKeyUsages []string `json:"ext_key_usages,omitempty"`
 	SHA1         string   `json:"sha1_fingerprint,omitempty"`
 	SHA256       string   `json:"sha256_fingerprint,omitempty"`
+
+	PermittedDNSDomains     []string `json:"permitted_dns_domains,omitempty"`
+	ExcludedDNSDomains      []string `json:"excluded_dns_domains,omitempty"`
+	PermittedIPRanges       []string `json:"permitted_ip_ranges,omitempty"`
+	ExcludedIPRanges        []string `json:"excluded_ip_ranges,omitempty"`
+	PermittedEmailAddresses []string `json:"permitted_email_addresses,omitempty"`
+	ExcludedEmailAddresses  []string `json:"excluded_email_addresses,omitempty"`
+	PermittedURIDomains     []string `json:"permitted_uri_domains,omitempty"`
+	ExcludedURIDomains      []string `json:"excluded_uri_domains,omitempty"`
+	PolicyOIDs              []string `json:"policy_oids,omitempty"`
+	InhibitAnyPolicy        *int     `json:"inhibit_any_policy,omitempty"`
 }
 
 func (ic *InspectCmd) Run(ctx context.Context, svc *service.Service) error {
@@ -79,19 +91,41 @@ func (ic *InspectCmd) Run(ctx context.Context, svc *service.Service) error {
 func (ic *InspectCmd) outputJSON(ctx context.Context, detail service.CertificateDetail, cert *x509.Certificate, keyAlgo, keySize string) error {
 	p := ui.FromContext(ctx)
 	out := JSONOutput{
-		ID:           detail.ID,
-		Status:       detail.Status,
-		Type:         detail.Type,
-		Subject:      cert.Subject.String(),
-		Issuer:       cert.Issuer.String(),
-		SerialNumber: fmt.Sprintf("%x", cert.SerialNumber),
-		SignatureAlg: cert.SignatureAlgorithm.String(),
-		KeyAlgo:      keyAlgo,
-		KeySize:      keySize,
-		NotBefore:    ui.FormatTime(cert.NotBefore),
-		NotAfter:     ui.FormatTime(cert.NotAfter),
-		DNSNames:     cert.DNSNames,
-		IsCA:         cert.IsCA,
+		ID:                      detail.ID,
+		Status:                  detail.Status,
+		Type:                    detail.Type,
+		Subject:                 cert.Subject.String(),
+		Issuer:                  cert.Issuer.String(),
+		SerialNumber:            fmt.Sprintf("%x", cert.SerialNumber),
+		SignatureAlg:            cert.SignatureAlgorithm.String(),
+		KeyAlgo:                 keyAlgo,
+		KeySize:                 keySize,
+		NotBefore:               ui.FormatTime(cert.NotBefore),
+		NotAfter:                ui.FormatTime(cert.NotAfter),
+		DNSNames:                cert.DNSNames,
+		IsCA:                    cert.IsCA,
+		PermittedDNSDomains:     cert.PermittedDNSDomains,
+		ExcludedDNSDomains:      cert.ExcludedDNSDomains,
+		PermittedEmailAddresses: cert.PermittedEmailAddresses,
+		ExcludedEmailAddresses:  cert.ExcludedEmailAddresses,
+		PermittedURIDomains:     cert.PermittedURIDomains,
+		ExcludedURIDomains:      cert.ExcludedURIDomains,
+	}
+	for _, network := range cert.PermittedIPRanges {
+		out.PermittedIPRanges = append(out.PermittedIPRanges, network.String())
+	}
+	for _, network := range cert.ExcludedIPRanges {
+		out.ExcludedIPRanges = append(out.ExcludedIPRanges, network.String())
+	}
+	for _, oid := range cert.PolicyIdentifiers {
+		out.PolicyOIDs = append(out.PolicyOIDs, oid.String())
+	}
+	if cert.InhibitAnyPolicyZero {
+		zero := 0
+		out.InhibitAnyPolicy = &zero
+	} else if cert.InhibitAnyPolicy > 0 {
+		v := cert.InhibitAnyPolicy
+		out.InhibitAnyPolicy = &v
 	}
 
 	for _, ip := range cert.IPAddresses {
@@ -182,6 +216,43 @@ func (ic *InspectCmd) outputPretty(ctx context.Context, detail service.Certifica
 		}
 		p.Section("Subject Alternative Names (SAN)")
 		p.KVBlock(san, "  ")
+		p.Rule()
+	}
+
+	constraintPairs := []ui.KV{}
+	addKV := func(key, value string) {
+		if value != "" {
+			constraintPairs = append(constraintPairs, ui.KV{Key: key, Value: value})
+		}
+	}
+	addKV("Permitted DNS", strings.Join(cert.PermittedDNSDomains, ", "))
+	addKV("Excluded DNS", strings.Join(cert.ExcludedDNSDomains, ", "))
+	ipList := func(ranges []*net.IPNet) string {
+		values := make([]string, 0, len(ranges))
+		for _, r := range ranges {
+			values = append(values, r.String())
+		}
+		return strings.Join(values, ", ")
+	}
+	addKV("Permitted IP", ipList(cert.PermittedIPRanges))
+	addKV("Excluded IP", ipList(cert.ExcludedIPRanges))
+	addKV("Permitted email", strings.Join(cert.PermittedEmailAddresses, ", "))
+	addKV("Excluded email", strings.Join(cert.ExcludedEmailAddresses, ", "))
+	addKV("Permitted URI", strings.Join(cert.PermittedURIDomains, ", "))
+	addKV("Excluded URI", strings.Join(cert.ExcludedURIDomains, ", "))
+	policyList := make([]string, 0, len(cert.PolicyIdentifiers))
+	for _, oid := range cert.PolicyIdentifiers {
+		policyList = append(policyList, oid.String())
+	}
+	addKV("Policy OIDs", strings.Join(policyList, ", "))
+	if cert.InhibitAnyPolicyZero {
+		addKV("Inhibit Any Policy", "0")
+	} else if cert.InhibitAnyPolicy > 0 {
+		addKV("Inhibit Any Policy", fmt.Sprintf("%d", cert.InhibitAnyPolicy))
+	}
+	if len(constraintPairs) > 0 {
+		p.Section("Policy and Name Constraints")
+		p.KVBlock(constraintPairs, "  ")
 		p.Rule()
 	}
 

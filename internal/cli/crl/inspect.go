@@ -16,7 +16,9 @@ package crl
 
 import (
 	"context"
+	"encoding/asn1"
 	"fmt"
+	"time"
 
 	"github.com/tassok-wasi/pkit/internal/cli/ui"
 	"github.com/tassok-wasi/pkit/internal/service"
@@ -67,15 +69,23 @@ func (ic *InspectCmd) Run(ctx context.Context, svc *service.Service) error {
 	rows := make([][]ui.Cell, 0, len(parsedCRL.RevokedCertificateEntries))
 	for _, rc := range parsedCRL.RevokedCertificateEntries {
 		reasonCodeStr := "Unspecified"
+		invalidity := ""
 		for _, ext := range rc.Extensions {
 			if ext.Id.Equal([]int{2, 5, 29, 21}) && len(ext.Value) == 3 {
 				reasonCodeStr = fmt.Sprintf("%d", ext.Value[2])
+			}
+			if ext.Id.Equal(asn1.ObjectIdentifier{2, 5, 29, 24}) {
+				var parsed time.Time
+				if rest, err := asn1.UnmarshalWithParams(ext.Value, &parsed, "generalized"); err == nil && len(rest) == 0 {
+					invalidity = ui.FormatTime(parsed)
+				}
 			}
 		}
 		rows = append(rows, []ui.Cell{
 			ui.Plain(fmt.Sprintf("%X", rc.SerialNumber)),
 			ui.Plain(ui.FormatTime(rc.RevocationTime)),
 			ui.Plain(reasonCodeStr),
+			ui.Plain(invalidity),
 		})
 	}
 	p.Table(ui.Table{
@@ -83,6 +93,7 @@ func (ic *InspectCmd) Run(ctx context.Context, svc *service.Service) error {
 			{Header: "Serial Number (Hex)"},
 			{Header: "Revocation Time"},
 			{Header: "Reason Code"},
+			{Header: "Invalidity Date"},
 		},
 		Rows: rows,
 	})

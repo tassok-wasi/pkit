@@ -24,7 +24,7 @@ type RotateCmd struct {
 	ID       string `arg:"" help:"ID of the certificate to rotate."`
 	IssuerID string `name:"iss" help:"ID of the issuing parent certificate (optional for self-signed Root CAs)."`
 	KeyID    string `name:"kid" help:"ID of the new key pair; a new key is generated automatically when omitted."`
-	KeyType  string `name:"key-type" enum:"rsa-2048,rsa-4096,ecdsa-256,ecdsa-384,ecdsa-521,ed25519" default:"ed25519" help:"Algorithm for the automatically generated key pair (ignored when --kid is provided)."`
+	KeyType  string `name:"key-type" help:"Algorithm for the automatically generated key pair (defaults to the certificate's existing key algorithm)."`
 }
 
 func (rc *RotateCmd) Run(ctx context.Context, svc *service.Service) error {

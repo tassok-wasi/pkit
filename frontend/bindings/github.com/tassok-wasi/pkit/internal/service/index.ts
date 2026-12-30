@@ -55,6 +55,7 @@ export type {
     ListCSRsRequest,
     ListCertificatesRequest,
     ListKeysRequest,
+    Notification,
     RenewCertificateRequest,
     RenewExpiringRequest,
     RestoreResult,

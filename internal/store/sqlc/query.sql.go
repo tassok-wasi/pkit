@@ -243,13 +243,15 @@ INSERT INTO crl_entries (
     certificate_id,
     serial_number,
     revocation_reason,
-    revocation_time
+    revocation_time,
+    invalidity_date
 ) VALUES (
     ?1,
     ?2,
     ?3,
     ?4,
-    ?5
+    ?5,
+    ?6
 )
 `
 
@@ -259,6 +261,7 @@ type CreateCRLEntryParams struct {
 	SerialNumber     string         `json:"serial_number"`
 	RevocationReason sql.NullInt64  `json:"revocation_reason"`
 	RevocationTime   sql.NullTime   `json:"revocation_time"`
+	InvalidityDate   sql.NullTime   `json:"invalidity_date"`
 }
 
 func (q *Queries) CreateCRLEntry(ctx context.Context, arg CreateCRLEntryParams) error {
@@ -268,6 +271,7 @@ func (q *Queries) CreateCRLEntry(ctx context.Context, arg CreateCRLEntryParams) 
 		arg.SerialNumber,
 		arg.RevocationReason,
 		arg.RevocationTime,
+		arg.InvalidityDate,
 	)
 	return err
 }
@@ -444,7 +448,7 @@ INSERT INTO certificates (
     ?30,
     ?31
 )
-RETURNING id, serial_number, common_name, type, key_id, template_id, issuer_serial_number, issuer_id, organization, organizational_unit, locality, province, country, key_algorithm, key_size, curve, signature_algorithm, is_ca, path_length, key_usage, extended_key_usage, renewed_from_id, superseded_by_id, not_before, not_after, skid, akid, is_revoked, revocation_reason, revocation_time, certificate_pem, status, created_at
+RETURNING id, serial_number, common_name, type, key_id, template_id, issuer_serial_number, issuer_id, organization, organizational_unit, locality, province, country, key_algorithm, key_size, curve, signature_algorithm, is_ca, path_length, key_usage, extended_key_usage, renewed_from_id, superseded_by_id, not_before, not_after, skid, akid, is_revoked, revocation_reason, revocation_time, invalidity_date, certificate_pem, status, created_at
 `
 
 type CreateCertificateParams struct {
@@ -547,6 +551,7 @@ func (q *Queries) CreateCertificate(ctx context.Context, arg CreateCertificatePa
 		&i.IsRevoked,
 		&i.RevocationReason,
 		&i.RevocationTime,
+		&i.InvalidityDate,
 		&i.CertificatePem,
 		&i.Status,
 		&i.CreatedAt,
@@ -596,7 +601,17 @@ INSERT INTO certificate_templates (
     country,
     crl_distribution_points,
     ocsp_urls,
-    ca_issuer_urls
+    ca_issuer_urls,
+    permitted_dns_domains,
+    excluded_dns_domains,
+    permitted_ip_ranges,
+    excluded_ip_ranges,
+    permitted_email_addresses,
+    excluded_email_addresses,
+    permitted_uri_domains,
+    excluded_uri_domains,
+    policy_oids,
+    inhibit_any_policy
 ) VALUES (
     ?1,
     ?2,
@@ -615,30 +630,50 @@ INSERT INTO certificate_templates (
     ?15,
     ?16,
     ?17,
-    ?18
+    ?18,
+    ?19,
+    ?20,
+    ?21,
+    ?22,
+    ?23,
+    ?24,
+    ?25,
+    ?26,
+    ?27,
+    ?28
 )
-RETURNING id, name, description, cert_type, key_algorithm, key_usage, extended_key_usage, validity_hours, path_length, is_ca, created_at, updated_at, common_name, organization, organizational_unit, locality, province, country, crl_distribution_points, ocsp_urls, ca_issuer_urls
+RETURNING id, name, description, cert_type, key_algorithm, key_usage, extended_key_usage, validity_hours, path_length, is_ca, created_at, updated_at, common_name, organization, organizational_unit, locality, province, country, crl_distribution_points, ocsp_urls, ca_issuer_urls, permitted_dns_domains, excluded_dns_domains, permitted_ip_ranges, excluded_ip_ranges, permitted_email_addresses, excluded_email_addresses, permitted_uri_domains, excluded_uri_domains, policy_oids, inhibit_any_policy
 `
 
 type CreateCertificateTemplateParams struct {
-	Name                  string         `json:"name"`
-	Description           sql.NullString `json:"description"`
-	CertType              string         `json:"cert_type"`
-	KeyAlgorithm          string         `json:"key_algorithm"`
-	KeyUsage              sql.NullString `json:"key_usage"`
-	ExtendedKeyUsage      sql.NullString `json:"extended_key_usage"`
-	ValidityHours         int64          `json:"validity_hours"`
-	PathLength            sql.NullInt64  `json:"path_length"`
-	IsCa                  int64          `json:"is_ca"`
-	CommonName            sql.NullString `json:"common_name"`
-	Organization          sql.NullString `json:"organization"`
-	OrganizationalUnit    sql.NullString `json:"organizational_unit"`
-	Locality              sql.NullString `json:"locality"`
-	Province              sql.NullString `json:"province"`
-	Country               sql.NullString `json:"country"`
-	CrlDistributionPoints sql.NullString `json:"crl_distribution_points"`
-	OcspUrls              sql.NullString `json:"ocsp_urls"`
-	CaIssuerUrls          sql.NullString `json:"ca_issuer_urls"`
+	Name                    string         `json:"name"`
+	Description             sql.NullString `json:"description"`
+	CertType                string         `json:"cert_type"`
+	KeyAlgorithm            string         `json:"key_algorithm"`
+	KeyUsage                sql.NullString `json:"key_usage"`
+	ExtendedKeyUsage        sql.NullString `json:"extended_key_usage"`
+	ValidityHours           int64          `json:"validity_hours"`
+	PathLength              sql.NullInt64  `json:"path_length"`
+	IsCa                    int64          `json:"is_ca"`
+	CommonName              sql.NullString `json:"common_name"`
+	Organization            sql.NullString `json:"organization"`
+	OrganizationalUnit      sql.NullString `json:"organizational_unit"`
+	Locality                sql.NullString `json:"locality"`
+	Province                sql.NullString `json:"province"`
+	Country                 sql.NullString `json:"country"`
+	CrlDistributionPoints   sql.NullString `json:"crl_distribution_points"`
+	OcspUrls                sql.NullString `json:"ocsp_urls"`
+	CaIssuerUrls            sql.NullString `json:"ca_issuer_urls"`
+	PermittedDnsDomains     sql.NullString `json:"permitted_dns_domains"`
+	ExcludedDnsDomains      sql.NullString `json:"excluded_dns_domains"`
+	PermittedIpRanges       sql.NullString `json:"permitted_ip_ranges"`
+	ExcludedIpRanges        sql.NullString `json:"excluded_ip_ranges"`
+	PermittedEmailAddresses sql.NullString `json:"permitted_email_addresses"`
+	ExcludedEmailAddresses  sql.NullString `json:"excluded_email_addresses"`
+	PermittedUriDomains     sql.NullString `json:"permitted_uri_domains"`
+	ExcludedUriDomains      sql.NullString `json:"excluded_uri_domains"`
+	PolicyOids              sql.NullString `json:"policy_oids"`
+	InhibitAnyPolicy        sql.NullInt64  `json:"inhibit_any_policy"`
 }
 
 func (q *Queries) CreateCertificateTemplate(ctx context.Context, arg CreateCertificateTemplateParams) (CertificateTemplate, error) {
@@ -661,6 +696,16 @@ func (q *Queries) CreateCertificateTemplate(ctx context.Context, arg CreateCerti
 		arg.CrlDistributionPoints,
 		arg.OcspUrls,
 		arg.CaIssuerUrls,
+		arg.PermittedDnsDomains,
+		arg.ExcludedDnsDomains,
+		arg.PermittedIpRanges,
+		arg.ExcludedIpRanges,
+		arg.PermittedEmailAddresses,
+		arg.ExcludedEmailAddresses,
+		arg.PermittedUriDomains,
+		arg.ExcludedUriDomains,
+		arg.PolicyOids,
+		arg.InhibitAnyPolicy,
 	)
 	var i CertificateTemplate
 	err := row.Scan(
@@ -685,6 +730,16 @@ func (q *Queries) CreateCertificateTemplate(ctx context.Context, arg CreateCerti
 		&i.CrlDistributionPoints,
 		&i.OcspUrls,
 		&i.CaIssuerUrls,
+		&i.PermittedDnsDomains,
+		&i.ExcludedDnsDomains,
+		&i.PermittedIpRanges,
+		&i.ExcludedIpRanges,
+		&i.PermittedEmailAddresses,
+		&i.ExcludedEmailAddresses,
+		&i.PermittedUriDomains,
+		&i.ExcludedUriDomains,
+		&i.PolicyOids,
+		&i.InhibitAnyPolicy,
 	)
 	return i, err
 }
@@ -953,7 +1008,7 @@ func (q *Queries) GetCSRByID(ctx context.Context, id string) (Csr, error) {
 }
 
 const getCertificateByID = `-- name: GetCertificateByID :one
-SELECT id, serial_number, common_name, type, key_id, template_id, issuer_serial_number, issuer_id, organization, organizational_unit, locality, province, country, key_algorithm, key_size, curve, signature_algorithm, is_ca, path_length, key_usage, extended_key_usage, renewed_from_id, superseded_by_id, not_before, not_after, skid, akid, is_revoked, revocation_reason, revocation_time, certificate_pem, status, created_at FROM certificates WHERE id = ?1
+SELECT id, serial_number, common_name, type, key_id, template_id, issuer_serial_number, issuer_id, organization, organizational_unit, locality, province, country, key_algorithm, key_size, curve, signature_algorithm, is_ca, path_length, key_usage, extended_key_usage, renewed_from_id, superseded_by_id, not_before, not_after, skid, akid, is_revoked, revocation_reason, revocation_time, invalidity_date, certificate_pem, status, created_at FROM certificates WHERE id = ?1
 `
 
 func (q *Queries) GetCertificateByID(ctx context.Context, id string) (Certificate, error) {
@@ -990,6 +1045,7 @@ func (q *Queries) GetCertificateByID(ctx context.Context, id string) (Certificat
 		&i.IsRevoked,
 		&i.RevocationReason,
 		&i.RevocationTime,
+		&i.InvalidityDate,
 		&i.CertificatePem,
 		&i.Status,
 		&i.CreatedAt,
@@ -998,7 +1054,7 @@ func (q *Queries) GetCertificateByID(ctx context.Context, id string) (Certificat
 }
 
 const getCertificateBySN = `-- name: GetCertificateBySN :one
-SELECT id, serial_number, common_name, type, key_id, template_id, issuer_serial_number, issuer_id, organization, organizational_unit, locality, province, country, key_algorithm, key_size, curve, signature_algorithm, is_ca, path_length, key_usage, extended_key_usage, renewed_from_id, superseded_by_id, not_before, not_after, skid, akid, is_revoked, revocation_reason, revocation_time, certificate_pem, status, created_at FROM certificates WHERE serial_number = ?1
+SELECT id, serial_number, common_name, type, key_id, template_id, issuer_serial_number, issuer_id, organization, organizational_unit, locality, province, country, key_algorithm, key_size, curve, signature_algorithm, is_ca, path_length, key_usage, extended_key_usage, renewed_from_id, superseded_by_id, not_before, not_after, skid, akid, is_revoked, revocation_reason, revocation_time, invalidity_date, certificate_pem, status, created_at FROM certificates WHERE serial_number = ?1
 `
 
 func (q *Queries) GetCertificateBySN(ctx context.Context, serialNumber string) (Certificate, error) {
@@ -1035,6 +1091,7 @@ func (q *Queries) GetCertificateBySN(ctx context.Context, serialNumber string) (
 		&i.IsRevoked,
 		&i.RevocationReason,
 		&i.RevocationTime,
+		&i.InvalidityDate,
 		&i.CertificatePem,
 		&i.Status,
 		&i.CreatedAt,
@@ -1054,7 +1111,7 @@ func (q *Queries) GetCertificateSerialNumberByID(ctx context.Context, id string)
 }
 
 const getCertificateTemplateByID = `-- name: GetCertificateTemplateByID :one
-SELECT id, name, description, cert_type, key_algorithm, key_usage, extended_key_usage, validity_hours, path_length, is_ca, created_at, updated_at, common_name, organization, organizational_unit, locality, province, country, crl_distribution_points, ocsp_urls, ca_issuer_urls FROM certificate_templates WHERE id = ?1
+SELECT id, name, description, cert_type, key_algorithm, key_usage, extended_key_usage, validity_hours, path_length, is_ca, created_at, updated_at, common_name, organization, organizational_unit, locality, province, country, crl_distribution_points, ocsp_urls, ca_issuer_urls, permitted_dns_domains, excluded_dns_domains, permitted_ip_ranges, excluded_ip_ranges, permitted_email_addresses, excluded_email_addresses, permitted_uri_domains, excluded_uri_domains, policy_oids, inhibit_any_policy FROM certificate_templates WHERE id = ?1
 `
 
 func (q *Queries) GetCertificateTemplateByID(ctx context.Context, id string) (CertificateTemplate, error) {
@@ -1082,12 +1139,22 @@ func (q *Queries) GetCertificateTemplateByID(ctx context.Context, id string) (Ce
 		&i.CrlDistributionPoints,
 		&i.OcspUrls,
 		&i.CaIssuerUrls,
+		&i.PermittedDnsDomains,
+		&i.ExcludedDnsDomains,
+		&i.PermittedIpRanges,
+		&i.ExcludedIpRanges,
+		&i.PermittedEmailAddresses,
+		&i.ExcludedEmailAddresses,
+		&i.PermittedUriDomains,
+		&i.ExcludedUriDomains,
+		&i.PolicyOids,
+		&i.InhibitAnyPolicy,
 	)
 	return i, err
 }
 
 const getCertificatesBySKID = `-- name: GetCertificatesBySKID :many
-SELECT id, serial_number, common_name, type, key_id, template_id, issuer_serial_number, issuer_id, organization, organizational_unit, locality, province, country, key_algorithm, key_size, curve, signature_algorithm, is_ca, path_length, key_usage, extended_key_usage, renewed_from_id, superseded_by_id, not_before, not_after, skid, akid, is_revoked, revocation_reason, revocation_time, certificate_pem, status, created_at FROM certificates WHERE skid = ?1 ORDER BY rowid ASC
+SELECT id, serial_number, common_name, type, key_id, template_id, issuer_serial_number, issuer_id, organization, organizational_unit, locality, province, country, key_algorithm, key_size, curve, signature_algorithm, is_ca, path_length, key_usage, extended_key_usage, renewed_from_id, superseded_by_id, not_before, not_after, skid, akid, is_revoked, revocation_reason, revocation_time, invalidity_date, certificate_pem, status, created_at FROM certificates WHERE skid = ?1 ORDER BY rowid ASC
 `
 
 func (q *Queries) GetCertificatesBySKID(ctx context.Context, skid string) ([]Certificate, error) {
@@ -1130,6 +1197,7 @@ func (q *Queries) GetCertificatesBySKID(ctx context.Context, skid string) ([]Cer
 			&i.IsRevoked,
 			&i.RevocationReason,
 			&i.RevocationTime,
+			&i.InvalidityDate,
 			&i.CertificatePem,
 			&i.Status,
 			&i.CreatedAt,
@@ -1611,7 +1679,7 @@ func (q *Queries) ListAllKeys(ctx context.Context) ([]ListAllKeysRow, error) {
 }
 
 const listAllRevokedCertificates = `-- name: ListAllRevokedCertificates :many
-SELECT id, serial_number, common_name, type, key_id, template_id, issuer_serial_number, issuer_id, organization, organizational_unit, locality, province, country, key_algorithm, key_size, curve, signature_algorithm, is_ca, path_length, key_usage, extended_key_usage, renewed_from_id, superseded_by_id, not_before, not_after, skid, akid, is_revoked, revocation_reason, revocation_time, certificate_pem, status, created_at FROM certificates
+SELECT id, serial_number, common_name, type, key_id, template_id, issuer_serial_number, issuer_id, organization, organizational_unit, locality, province, country, key_algorithm, key_size, curve, signature_algorithm, is_ca, path_length, key_usage, extended_key_usage, renewed_from_id, superseded_by_id, not_before, not_after, skid, akid, is_revoked, revocation_reason, revocation_time, invalidity_date, certificate_pem, status, created_at FROM certificates
 WHERE
     issuer_serial_number = ?1
     AND is_revoked = 1
@@ -1658,6 +1726,7 @@ func (q *Queries) ListAllRevokedCertificates(ctx context.Context, issuerSerialNu
 			&i.IsRevoked,
 			&i.RevocationReason,
 			&i.RevocationTime,
+			&i.InvalidityDate,
 			&i.CertificatePem,
 			&i.Status,
 			&i.CreatedAt,
@@ -1792,7 +1861,7 @@ func (q *Queries) ListAuditEventsFiltered(ctx context.Context, arg ListAuditEven
 }
 
 const listCRLEntries = `-- name: ListCRLEntries :many
-SELECT crl_id, certificate_id, serial_number, revocation_reason, revocation_time
+SELECT crl_id, certificate_id, serial_number, revocation_reason, revocation_time, invalidity_date
 FROM crl_entries
 WHERE crl_id = ?1
 ORDER BY serial_number ASC
@@ -1813,6 +1882,7 @@ func (q *Queries) ListCRLEntries(ctx context.Context, crlID string) ([]CrlEntry,
 			&i.SerialNumber,
 			&i.RevocationReason,
 			&i.RevocationTime,
+			&i.InvalidityDate,
 		); err != nil {
 			return nil, err
 		}
@@ -1971,6 +2041,68 @@ func (q *Queries) ListCSRs(ctx context.Context, arg ListCSRsParams) ([]ListCSRsR
 	return items, nil
 }
 
+const listCertificateRecords = `-- name: ListCertificateRecords :many
+SELECT id, serial_number, common_name, type, key_id, template_id, issuer_serial_number, issuer_id, organization, organizational_unit, locality, province, country, key_algorithm, key_size, curve, signature_algorithm, is_ca, path_length, key_usage, extended_key_usage, renewed_from_id, superseded_by_id, not_before, not_after, skid, akid, is_revoked, revocation_reason, revocation_time, invalidity_date, certificate_pem, status, created_at FROM certificates ORDER BY rowid ASC
+`
+
+func (q *Queries) ListCertificateRecords(ctx context.Context) ([]Certificate, error) {
+	rows, err := q.db.QueryContext(ctx, listCertificateRecords)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Certificate
+	for rows.Next() {
+		var i Certificate
+		if err := rows.Scan(
+			&i.ID,
+			&i.SerialNumber,
+			&i.CommonName,
+			&i.Type,
+			&i.KeyID,
+			&i.TemplateID,
+			&i.IssuerSerialNumber,
+			&i.IssuerID,
+			&i.Organization,
+			&i.OrganizationalUnit,
+			&i.Locality,
+			&i.Province,
+			&i.Country,
+			&i.KeyAlgorithm,
+			&i.KeySize,
+			&i.Curve,
+			&i.SignatureAlgorithm,
+			&i.IsCa,
+			&i.PathLength,
+			&i.KeyUsage,
+			&i.ExtendedKeyUsage,
+			&i.RenewedFromID,
+			&i.SupersededByID,
+			&i.NotBefore,
+			&i.NotAfter,
+			&i.Skid,
+			&i.Akid,
+			&i.IsRevoked,
+			&i.RevocationReason,
+			&i.RevocationTime,
+			&i.InvalidityDate,
+			&i.CertificatePem,
+			&i.Status,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listCertificateSANs = `-- name: ListCertificateSANs :many
 SELECT certificate_id, kind, value
 FROM certificate_sans
@@ -2031,7 +2163,7 @@ func (q *Queries) ListCertificateTemplateSANs(ctx context.Context, templateID st
 }
 
 const listCertificateTemplates = `-- name: ListCertificateTemplates :many
-SELECT id, name, description, cert_type, key_algorithm, key_usage, extended_key_usage, validity_hours, path_length, is_ca, created_at, updated_at, common_name, organization, organizational_unit, locality, province, country, crl_distribution_points, ocsp_urls, ca_issuer_urls FROM certificate_templates ORDER BY rowid ASC
+SELECT id, name, description, cert_type, key_algorithm, key_usage, extended_key_usage, validity_hours, path_length, is_ca, created_at, updated_at, common_name, organization, organizational_unit, locality, province, country, crl_distribution_points, ocsp_urls, ca_issuer_urls, permitted_dns_domains, excluded_dns_domains, permitted_ip_ranges, excluded_ip_ranges, permitted_email_addresses, excluded_email_addresses, permitted_uri_domains, excluded_uri_domains, policy_oids, inhibit_any_policy FROM certificate_templates ORDER BY rowid ASC
 `
 
 func (q *Queries) ListCertificateTemplates(ctx context.Context) ([]CertificateTemplate, error) {
@@ -2065,6 +2197,16 @@ func (q *Queries) ListCertificateTemplates(ctx context.Context) ([]CertificateTe
 			&i.CrlDistributionPoints,
 			&i.OcspUrls,
 			&i.CaIssuerUrls,
+			&i.PermittedDnsDomains,
+			&i.ExcludedDnsDomains,
+			&i.PermittedIpRanges,
+			&i.ExcludedIpRanges,
+			&i.PermittedEmailAddresses,
+			&i.ExcludedEmailAddresses,
+			&i.PermittedUriDomains,
+			&i.ExcludedUriDomains,
+			&i.PolicyOids,
+			&i.InhibitAnyPolicy,
 		); err != nil {
 			return nil, err
 		}
@@ -2327,15 +2469,17 @@ SET
     is_revoked = COALESCE(?1, is_revoked),
     revocation_reason = COALESCE(?2, revocation_reason),
     revocation_time = COALESCE(?3, revocation_time),
-    status = COALESCE(?4, status)
-WHERE serial_number = ?5
-RETURNING id, serial_number, common_name, type, key_id, template_id, issuer_serial_number, issuer_id, organization, organizational_unit, locality, province, country, key_algorithm, key_size, curve, signature_algorithm, is_ca, path_length, key_usage, extended_key_usage, renewed_from_id, superseded_by_id, not_before, not_after, skid, akid, is_revoked, revocation_reason, revocation_time, certificate_pem, status, created_at
+    invalidity_date = COALESCE(?4, invalidity_date),
+    status = COALESCE(?5, status)
+WHERE serial_number = ?6
+RETURNING id, serial_number, common_name, type, key_id, template_id, issuer_serial_number, issuer_id, organization, organizational_unit, locality, province, country, key_algorithm, key_size, curve, signature_algorithm, is_ca, path_length, key_usage, extended_key_usage, renewed_from_id, superseded_by_id, not_before, not_after, skid, akid, is_revoked, revocation_reason, revocation_time, invalidity_date, certificate_pem, status, created_at
 `
 
 type RevokeCertificateParams struct {
 	IsRevoked        sql.NullInt64 `json:"is_revoked"`
 	RevocationReason sql.NullInt64 `json:"revocation_reason"`
 	RevocationTime   sql.NullTime  `json:"revocation_time"`
+	InvalidityDate   sql.NullTime  `json:"invalidity_date"`
 	Status           string        `json:"status"`
 	SerialNumber     string        `json:"serial_number"`
 }
@@ -2345,6 +2489,7 @@ func (q *Queries) RevokeCertificate(ctx context.Context, arg RevokeCertificatePa
 		arg.IsRevoked,
 		arg.RevocationReason,
 		arg.RevocationTime,
+		arg.InvalidityDate,
 		arg.Status,
 		arg.SerialNumber,
 	)
@@ -2380,6 +2525,7 @@ func (q *Queries) RevokeCertificate(ctx context.Context, arg RevokeCertificatePa
 		&i.IsRevoked,
 		&i.RevocationReason,
 		&i.RevocationTime,
+		&i.InvalidityDate,
 		&i.CertificatePem,
 		&i.Status,
 		&i.CreatedAt,
@@ -2446,11 +2592,12 @@ SET
   is_revoked = COALESCE(?8, is_revoked),
   revocation_reason = COALESCE(?9, revocation_reason),
   revocation_time = COALESCE(?10, revocation_time),
-  not_before = COALESCE(?11, not_before),
-  not_after = COALESCE(?12, not_after),
-  certificate_pem = COALESCE(?13, certificate_pem)
-WHERE serial_number = ?14
-RETURNING id, serial_number, common_name, type, key_id, template_id, issuer_serial_number, issuer_id, organization, organizational_unit, locality, province, country, key_algorithm, key_size, curve, signature_algorithm, is_ca, path_length, key_usage, extended_key_usage, renewed_from_id, superseded_by_id, not_before, not_after, skid, akid, is_revoked, revocation_reason, revocation_time, certificate_pem, status, created_at
+  invalidity_date = COALESCE(?11, invalidity_date),
+  not_before = COALESCE(?12, not_before),
+  not_after = COALESCE(?13, not_after),
+  certificate_pem = COALESCE(?14, certificate_pem)
+WHERE serial_number = ?15
+RETURNING id, serial_number, common_name, type, key_id, template_id, issuer_serial_number, issuer_id, organization, organizational_unit, locality, province, country, key_algorithm, key_size, curve, signature_algorithm, is_ca, path_length, key_usage, extended_key_usage, renewed_from_id, superseded_by_id, not_before, not_after, skid, akid, is_revoked, revocation_reason, revocation_time, invalidity_date, certificate_pem, status, created_at
 `
 
 type UpdateCertificateParams struct {
@@ -2464,6 +2611,7 @@ type UpdateCertificateParams struct {
 	IsRevoked          sql.NullInt64  `json:"is_revoked"`
 	RevocationReason   sql.NullInt64  `json:"revocation_reason"`
 	RevocationTime     sql.NullTime   `json:"revocation_time"`
+	InvalidityDate     sql.NullTime   `json:"invalidity_date"`
 	NotBefore          sql.NullTime   `json:"not_before"`
 	NotAfter           sql.NullTime   `json:"not_after"`
 	CertificatePem     sql.NullString `json:"certificate_pem"`
@@ -2482,6 +2630,7 @@ func (q *Queries) UpdateCertificate(ctx context.Context, arg UpdateCertificatePa
 		arg.IsRevoked,
 		arg.RevocationReason,
 		arg.RevocationTime,
+		arg.InvalidityDate,
 		arg.NotBefore,
 		arg.NotAfter,
 		arg.CertificatePem,
@@ -2519,6 +2668,7 @@ func (q *Queries) UpdateCertificate(ctx context.Context, arg UpdateCertificatePa
 		&i.IsRevoked,
 		&i.RevocationReason,
 		&i.RevocationTime,
+		&i.InvalidityDate,
 		&i.CertificatePem,
 		&i.Status,
 		&i.CreatedAt,
@@ -2546,31 +2696,51 @@ SET name = ?1,
     crl_distribution_points = ?16,
     ocsp_urls = ?17,
     ca_issuer_urls = ?18,
+    permitted_dns_domains = ?19,
+    excluded_dns_domains = ?20,
+    permitted_ip_ranges = ?21,
+    excluded_ip_ranges = ?22,
+    permitted_email_addresses = ?23,
+    excluded_email_addresses = ?24,
+    permitted_uri_domains = ?25,
+    excluded_uri_domains = ?26,
+    policy_oids = ?27,
+    inhibit_any_policy = ?28,
     updated_at = CURRENT_TIMESTAMP
-WHERE id = ?19
-RETURNING id, name, description, cert_type, key_algorithm, key_usage, extended_key_usage, validity_hours, path_length, is_ca, created_at, updated_at, common_name, organization, organizational_unit, locality, province, country, crl_distribution_points, ocsp_urls, ca_issuer_urls
+WHERE id = ?29
+RETURNING id, name, description, cert_type, key_algorithm, key_usage, extended_key_usage, validity_hours, path_length, is_ca, created_at, updated_at, common_name, organization, organizational_unit, locality, province, country, crl_distribution_points, ocsp_urls, ca_issuer_urls, permitted_dns_domains, excluded_dns_domains, permitted_ip_ranges, excluded_ip_ranges, permitted_email_addresses, excluded_email_addresses, permitted_uri_domains, excluded_uri_domains, policy_oids, inhibit_any_policy
 `
 
 type UpdateCertificateTemplateParams struct {
-	Name                  string         `json:"name"`
-	Description           sql.NullString `json:"description"`
-	CertType              string         `json:"cert_type"`
-	KeyAlgorithm          string         `json:"key_algorithm"`
-	KeyUsage              sql.NullString `json:"key_usage"`
-	ExtendedKeyUsage      sql.NullString `json:"extended_key_usage"`
-	ValidityHours         int64          `json:"validity_hours"`
-	PathLength            sql.NullInt64  `json:"path_length"`
-	IsCa                  int64          `json:"is_ca"`
-	CommonName            sql.NullString `json:"common_name"`
-	Organization          sql.NullString `json:"organization"`
-	OrganizationalUnit    sql.NullString `json:"organizational_unit"`
-	Locality              sql.NullString `json:"locality"`
-	Province              sql.NullString `json:"province"`
-	Country               sql.NullString `json:"country"`
-	CrlDistributionPoints sql.NullString `json:"crl_distribution_points"`
-	OcspUrls              sql.NullString `json:"ocsp_urls"`
-	CaIssuerUrls          sql.NullString `json:"ca_issuer_urls"`
-	ID                    string         `json:"id"`
+	Name                    string         `json:"name"`
+	Description             sql.NullString `json:"description"`
+	CertType                string         `json:"cert_type"`
+	KeyAlgorithm            string         `json:"key_algorithm"`
+	KeyUsage                sql.NullString `json:"key_usage"`
+	ExtendedKeyUsage        sql.NullString `json:"extended_key_usage"`
+	ValidityHours           int64          `json:"validity_hours"`
+	PathLength              sql.NullInt64  `json:"path_length"`
+	IsCa                    int64          `json:"is_ca"`
+	CommonName              sql.NullString `json:"common_name"`
+	Organization            sql.NullString `json:"organization"`
+	OrganizationalUnit      sql.NullString `json:"organizational_unit"`
+	Locality                sql.NullString `json:"locality"`
+	Province                sql.NullString `json:"province"`
+	Country                 sql.NullString `json:"country"`
+	CrlDistributionPoints   sql.NullString `json:"crl_distribution_points"`
+	OcspUrls                sql.NullString `json:"ocsp_urls"`
+	CaIssuerUrls            sql.NullString `json:"ca_issuer_urls"`
+	PermittedDnsDomains     sql.NullString `json:"permitted_dns_domains"`
+	ExcludedDnsDomains      sql.NullString `json:"excluded_dns_domains"`
+	PermittedIpRanges       sql.NullString `json:"permitted_ip_ranges"`
+	ExcludedIpRanges        sql.NullString `json:"excluded_ip_ranges"`
+	PermittedEmailAddresses sql.NullString `json:"permitted_email_addresses"`
+	ExcludedEmailAddresses  sql.NullString `json:"excluded_email_addresses"`
+	PermittedUriDomains     sql.NullString `json:"permitted_uri_domains"`
+	ExcludedUriDomains      sql.NullString `json:"excluded_uri_domains"`
+	PolicyOids              sql.NullString `json:"policy_oids"`
+	InhibitAnyPolicy        sql.NullInt64  `json:"inhibit_any_policy"`
+	ID                      string         `json:"id"`
 }
 
 func (q *Queries) UpdateCertificateTemplate(ctx context.Context, arg UpdateCertificateTemplateParams) (CertificateTemplate, error) {
@@ -2593,6 +2763,16 @@ func (q *Queries) UpdateCertificateTemplate(ctx context.Context, arg UpdateCerti
 		arg.CrlDistributionPoints,
 		arg.OcspUrls,
 		arg.CaIssuerUrls,
+		arg.PermittedDnsDomains,
+		arg.ExcludedDnsDomains,
+		arg.PermittedIpRanges,
+		arg.ExcludedIpRanges,
+		arg.PermittedEmailAddresses,
+		arg.ExcludedEmailAddresses,
+		arg.PermittedUriDomains,
+		arg.ExcludedUriDomains,
+		arg.PolicyOids,
+		arg.InhibitAnyPolicy,
 		arg.ID,
 	)
 	var i CertificateTemplate
@@ -2618,6 +2798,16 @@ func (q *Queries) UpdateCertificateTemplate(ctx context.Context, arg UpdateCerti
 		&i.CrlDistributionPoints,
 		&i.OcspUrls,
 		&i.CaIssuerUrls,
+		&i.PermittedDnsDomains,
+		&i.ExcludedDnsDomains,
+		&i.PermittedIpRanges,
+		&i.ExcludedIpRanges,
+		&i.PermittedEmailAddresses,
+		&i.ExcludedEmailAddresses,
+		&i.PermittedUriDomains,
+		&i.ExcludedUriDomains,
+		&i.PolicyOids,
+		&i.InhibitAnyPolicy,
 	)
 	return i, err
 }

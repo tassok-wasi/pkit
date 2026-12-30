@@ -51,43 +51,54 @@ type KeyDetail struct {
 // CertificateDetail is the GUI-safe certificate representation without heavy
 // PEM payloads.
 type CertificateDetail struct {
-	ID                    string     `json:"id"`
-	SerialNumber          string     `json:"serial_number"`
-	CommonName            string     `json:"common_name"`
-	Type                  string     `json:"type"`
-	Status                string     `json:"status"`
-	KeyID                 string     `json:"key_id"`
-	IsKeyless             bool       `json:"is_keyless"`
-	TemplateID            string     `json:"template_id"`
-	IssuerID              string     `json:"issuer_id"`
-	IssuerSerialNumber    string     `json:"issuer_serial_number"`
-	Organization          string     `json:"organization"`
-	OrganizationalUnit    string     `json:"organizational_unit"`
-	Locality              string     `json:"locality"`
-	Province              string     `json:"province"`
-	Country               string     `json:"country"`
-	KeyAlgorithm          string     `json:"key_algorithm"`
-	KeySize               *int       `json:"key_size,omitempty"`
-	Curve                 string     `json:"curve"`
-	SignatureAlgorithm    string     `json:"signature_algorithm"`
-	IsCA                  bool       `json:"is_ca"`
-	PathLength            *int       `json:"path_length,omitempty"`
-	KeyUsage              []string   `json:"key_usage"`
-	ExtendedKeyUsage      []string   `json:"extended_key_usage"`
-	RenewedFromID         string     `json:"renewed_from_id"`
-	SupersededByID        string     `json:"superseded_by_id"`
-	SKID                  string     `json:"skid"`
-	AKID                  string     `json:"akid"`
-	NotBefore             time.Time  `json:"not_before"`
-	NotAfter              time.Time  `json:"not_after"`
-	IsRevoked             bool       `json:"is_revoked"`
-	RevocationReason      *int       `json:"revocation_reason,omitempty"`
-	RevocationTime        *time.Time `json:"revocation_time,omitempty"`
-	CRLDistributionPoints []string   `json:"crl_distribution_points"`
-	OCSPURLs              []string   `json:"ocsp_urls"`
-	CAIssuerURLs          []string   `json:"ca_issuer_urls"`
-	SANs                  []SAN      `json:"sans"`
-	CreatedAt             time.Time  `json:"created_at"`
+	ID                      string     `json:"id"`
+	SerialNumber            string     `json:"serial_number"`
+	CommonName              string     `json:"common_name"`
+	Type                    string     `json:"type"`
+	Status                  string     `json:"status"`
+	KeyID                   string     `json:"key_id"`
+	IsKeyless               bool       `json:"is_keyless"`
+	TemplateID              string     `json:"template_id"`
+	IssuerID                string     `json:"issuer_id"`
+	IssuerSerialNumber      string     `json:"issuer_serial_number"`
+	Organization            string     `json:"organization"`
+	OrganizationalUnit      string     `json:"organizational_unit"`
+	Locality                string     `json:"locality"`
+	Province                string     `json:"province"`
+	Country                 string     `json:"country"`
+	KeyAlgorithm            string     `json:"key_algorithm"`
+	KeySize                 *int       `json:"key_size,omitempty"`
+	Curve                   string     `json:"curve"`
+	SignatureAlgorithm      string     `json:"signature_algorithm"`
+	IsCA                    bool       `json:"is_ca"`
+	PathLength              *int       `json:"path_length,omitempty"`
+	KeyUsage                []string   `json:"key_usage"`
+	ExtendedKeyUsage        []string   `json:"extended_key_usage"`
+	RenewedFromID           string     `json:"renewed_from_id"`
+	SupersededByID          string     `json:"superseded_by_id"`
+	SKID                    string     `json:"skid"`
+	AKID                    string     `json:"akid"`
+	NotBefore               time.Time  `json:"not_before"`
+	NotAfter                time.Time  `json:"not_after"`
+	IsRevoked               bool       `json:"is_revoked"`
+	RevocationReason        *int       `json:"revocation_reason,omitempty"`
+	RevocationTime          *time.Time `json:"revocation_time,omitempty"`
+	InvalidityDate          *time.Time `json:"invalidity_date,omitempty"`
+	CRLDistributionPoints   []string   `json:"crl_distribution_points"`
+	OCSPURLs                []string   `json:"ocsp_urls"`
+	CAIssuerURLs            []string   `json:"ca_issuer_urls"`
+	PermittedDNSDomains     []string   `json:"permitted_dns_domains"`
+	ExcludedDNSDomains      []string   `json:"excluded_dns_domains"`
+	PermittedIPRanges       []string   `json:"permitted_ip_ranges"`
+	ExcludedIPRanges        []string   `json:"excluded_ip_ranges"`
+	PermittedEmailAddresses []string   `json:"permitted_email_addresses"`
+	ExcludedEmailAddresses  []string   `json:"excluded_email_addresses"`
+	PermittedURIDomains     []string   `json:"permitted_uri_domains"`
+	ExcludedURIDomains      []string   `json:"excluded_uri_domains"`
+	PolicyOIDs              []string   `json:"policy_oids"`
+	InhibitAnyPolicy        *int       `json:"inhibit_any_policy,omitempty"`
+	SANs                    []SAN      `json:"sans"`
+	CreatedAt               time.Time  `json:"created_at"`
 }
 
 // CSRDetail is the GUI-safe CSR representation including SANs and review data,
@@ -150,6 +161,7 @@ type CRLEntryDetail struct {
 	SerialNumber     string     `json:"serial_number"`
 	RevocationReason *int       `json:"revocation_reason,omitempty"`
 	RevocationTime   *time.Time `json:"revocation_time,omitempty"`
+	InvalidityDate   *time.Time `json:"invalidity_date,omitempty"`
 }
 
 // CRLSummary is a GUI-safe CRL list row without PEM payload.
@@ -173,28 +185,38 @@ type CRLDetail struct {
 
 // CertificateTemplateDetail is the GUI-safe certificate template representation.
 type CertificateTemplateDetail struct {
-	ID                    string    `json:"id"`
-	Name                  string    `json:"name"`
-	Description           string    `json:"description"`
-	CertType              string    `json:"cert_type"`
-	KeyAlgorithm          string    `json:"key_algorithm"`
-	KeyUsage              string    `json:"key_usage"`
-	ExtendedKeyUsage      string    `json:"extended_key_usage"`
-	ValidityHours         int64     `json:"validity_hours"`
-	PathLength            *int      `json:"path_length,omitempty"`
-	IsCA                  bool      `json:"is_ca"`
-	CommonName            string    `json:"common_name"`
-	Organization          string    `json:"organization"`
-	OrganizationalUnit    string    `json:"organizational_unit"`
-	Locality              string    `json:"locality"`
-	Province              string    `json:"province"`
-	Country               string    `json:"country"`
-	CRLDistributionPoints string    `json:"crl_distribution_points"`
-	OCSPURLs              string    `json:"ocsp_urls"`
-	CAIssuerURLs          string    `json:"ca_issuer_urls"`
-	SANs                  []SAN     `json:"sans"`
-	CreatedAt             time.Time `json:"created_at"`
-	UpdatedAt             time.Time `json:"updated_at"`
+	ID                      string    `json:"id"`
+	Name                    string    `json:"name"`
+	Description             string    `json:"description"`
+	CertType                string    `json:"cert_type"`
+	KeyAlgorithm            string    `json:"key_algorithm"`
+	KeyUsage                string    `json:"key_usage"`
+	ExtendedKeyUsage        string    `json:"extended_key_usage"`
+	ValidityHours           int64     `json:"validity_hours"`
+	PathLength              *int      `json:"path_length,omitempty"`
+	IsCA                    bool      `json:"is_ca"`
+	CommonName              string    `json:"common_name"`
+	Organization            string    `json:"organization"`
+	OrganizationalUnit      string    `json:"organizational_unit"`
+	Locality                string    `json:"locality"`
+	Province                string    `json:"province"`
+	Country                 string    `json:"country"`
+	CRLDistributionPoints   string    `json:"crl_distribution_points"`
+	OCSPURLs                string    `json:"ocsp_urls"`
+	CAIssuerURLs            string    `json:"ca_issuer_urls"`
+	PermittedDNSDomains     string    `json:"permitted_dns_domains"`
+	ExcludedDNSDomains      string    `json:"excluded_dns_domains"`
+	PermittedIPRanges       string    `json:"permitted_ip_ranges"`
+	ExcludedIPRanges        string    `json:"excluded_ip_ranges"`
+	PermittedEmailAddresses string    `json:"permitted_email_addresses"`
+	ExcludedEmailAddresses  string    `json:"excluded_email_addresses"`
+	PermittedURIDomains     string    `json:"permitted_uri_domains"`
+	ExcludedURIDomains      string    `json:"excluded_uri_domains"`
+	PolicyOIDs              string    `json:"policy_oids"`
+	InhibitAnyPolicy        *int      `json:"inhibit_any_policy,omitempty"`
+	SANs                    []SAN     `json:"sans"`
+	CreatedAt               time.Time `json:"created_at"`
+	UpdatedAt               time.Time `json:"updated_at"`
 }
 
 // SettingDetail is the GUI-safe setting representation with typed metadata.
@@ -298,49 +320,78 @@ func (s *Service) certificateDetailFromRecord(ctx context.Context, rec sqlc.Cert
 		status = "EXPIRED"
 	}
 	var crlDistributionPoints, ocspURLs, caIssuerURLs []string
+	var permittedDNS, excludedDNS, permittedIP, excludedIP, permittedEmail, excludedEmail, permittedURI, excludedURI, policyOIDs []string
+	var inhibitAnyPolicy *int
 	if parsed, err := parseCertificateRecord(rec); err == nil {
 		crlDistributionPoints = nonNilStrings(parsed.CRLDistributionPoints)
 		ocspURLs = nonNilStrings(parsed.OCSPServer)
 		caIssuerURLs = nonNilStrings(parsed.IssuingCertificateURL)
+		permittedDNS = nonNilStrings(parsed.PermittedDNSDomains)
+		excludedDNS = nonNilStrings(parsed.ExcludedDNSDomains)
+		for _, r := range parsed.PermittedIPRanges {
+			permittedIP = append(permittedIP, r.String())
+		}
+		for _, r := range parsed.ExcludedIPRanges {
+			excludedIP = append(excludedIP, r.String())
+		}
+		permittedIP = nonNilStrings(permittedIP)
+		excludedIP = nonNilStrings(excludedIP)
+		permittedEmail = nonNilStrings(parsed.PermittedEmailAddresses)
+		excludedEmail = nonNilStrings(parsed.ExcludedEmailAddresses)
+		permittedURI = nonNilStrings(parsed.PermittedURIDomains)
+		excludedURI = nonNilStrings(parsed.ExcludedURIDomains)
+		policyOIDs = nonNilStrings(policyOIDsFromCert(parsed))
+		inhibitAnyPolicy = inhibitAnyPolicyFromCert(parsed)
 	}
 	return CertificateDetail{
-		ID:                    rec.ID,
-		SerialNumber:          rec.SerialNumber,
-		CommonName:            rec.CommonName,
-		Type:                  rec.Type,
-		Status:                status,
-		KeyID:                 rec.KeyID.String,
-		IsKeyless:             !rec.KeyID.Valid || rec.KeyID.String == "",
-		TemplateID:            rec.TemplateID.String,
-		IssuerID:              rec.IssuerID.String,
-		IssuerSerialNumber:    rec.IssuerSerialNumber.String,
-		Organization:          rec.Organization.String,
-		OrganizationalUnit:    rec.OrganizationalUnit.String,
-		Locality:              rec.Locality.String,
-		Province:              rec.Province.String,
-		Country:               rec.Country.String,
-		KeyAlgorithm:          rec.KeyAlgorithm.String,
-		KeySize:               intPtrFromNullInt64(rec.KeySize),
-		Curve:                 rec.Curve.String,
-		SignatureAlgorithm:    rec.SignatureAlgorithm.String,
-		IsCA:                  rec.IsCa == 1,
-		PathLength:            intPtrFromNullInt64(rec.PathLength),
-		KeyUsage:              splitCSV(rec.KeyUsage.String),
-		ExtendedKeyUsage:      splitCSV(rec.ExtendedKeyUsage.String),
-		RenewedFromID:         rec.RenewedFromID.String,
-		SupersededByID:        rec.SupersededByID.String,
-		SKID:                  rec.Skid,
-		AKID:                  rec.Akid,
-		NotBefore:             rec.NotBefore,
-		NotAfter:              rec.NotAfter,
-		IsRevoked:             rec.IsRevoked.Valid && rec.IsRevoked.Int64 == 1,
-		RevocationReason:      intPtrFromNullInt64(rec.RevocationReason),
-		RevocationTime:        timePtrFromNullTime(rec.RevocationTime),
-		CRLDistributionPoints: crlDistributionPoints,
-		OCSPURLs:              ocspURLs,
-		CAIssuerURLs:          caIssuerURLs,
-		SANs:                  sanDTOs(sans),
-		CreatedAt:             rec.CreatedAt,
+		ID:                      rec.ID,
+		SerialNumber:            rec.SerialNumber,
+		CommonName:              rec.CommonName,
+		Type:                    rec.Type,
+		Status:                  status,
+		KeyID:                   rec.KeyID.String,
+		IsKeyless:               !rec.KeyID.Valid || rec.KeyID.String == "",
+		TemplateID:              rec.TemplateID.String,
+		IssuerID:                rec.IssuerID.String,
+		IssuerSerialNumber:      rec.IssuerSerialNumber.String,
+		Organization:            rec.Organization.String,
+		OrganizationalUnit:      rec.OrganizationalUnit.String,
+		Locality:                rec.Locality.String,
+		Province:                rec.Province.String,
+		Country:                 rec.Country.String,
+		KeyAlgorithm:            rec.KeyAlgorithm.String,
+		KeySize:                 intPtrFromNullInt64(rec.KeySize),
+		Curve:                   rec.Curve.String,
+		SignatureAlgorithm:      rec.SignatureAlgorithm.String,
+		IsCA:                    rec.IsCa == 1,
+		PathLength:              intPtrFromNullInt64(rec.PathLength),
+		KeyUsage:                splitCSV(rec.KeyUsage.String),
+		ExtendedKeyUsage:        splitCSV(rec.ExtendedKeyUsage.String),
+		RenewedFromID:           rec.RenewedFromID.String,
+		SupersededByID:          rec.SupersededByID.String,
+		SKID:                    rec.Skid,
+		AKID:                    rec.Akid,
+		NotBefore:               rec.NotBefore,
+		NotAfter:                rec.NotAfter,
+		IsRevoked:               rec.IsRevoked.Valid && rec.IsRevoked.Int64 == 1,
+		RevocationReason:        intPtrFromNullInt64(rec.RevocationReason),
+		RevocationTime:          timePtrFromNullTime(rec.RevocationTime),
+		InvalidityDate:          timePtrFromNullTime(rec.InvalidityDate),
+		CRLDistributionPoints:   crlDistributionPoints,
+		OCSPURLs:                ocspURLs,
+		CAIssuerURLs:            caIssuerURLs,
+		PermittedDNSDomains:     permittedDNS,
+		ExcludedDNSDomains:      excludedDNS,
+		PermittedIPRanges:       permittedIP,
+		ExcludedIPRanges:        excludedIP,
+		PermittedEmailAddresses: permittedEmail,
+		ExcludedEmailAddresses:  excludedEmail,
+		PermittedURIDomains:     permittedURI,
+		ExcludedURIDomains:      excludedURI,
+		PolicyOIDs:              policyOIDs,
+		InhibitAnyPolicy:        inhibitAnyPolicy,
+		SANs:                    sanDTOs(sans),
+		CreatedAt:               rec.CreatedAt,
 	}, nil
 }
 
@@ -396,6 +447,7 @@ func crlEntryDTOs(rows []sqlc.CrlEntry) []CRLEntryDetail {
 			SerialNumber:     row.SerialNumber,
 			RevocationReason: reason,
 			RevocationTime:   timePtrFromNullTime(row.RevocationTime),
+			InvalidityDate:   timePtrFromNullTime(row.InvalidityDate),
 		})
 	}
 	return out
@@ -411,28 +463,38 @@ func (s *Service) certificateTemplateDetailFromRecord(ctx context.Context, rec s
 		sanList = append(sanList, SAN{Kind: san.Kind, Value: san.Value})
 	}
 	return CertificateTemplateDetail{
-		ID:                    rec.ID,
-		Name:                  rec.Name,
-		Description:           rec.Description.String,
-		CertType:              rec.CertType,
-		KeyAlgorithm:          rec.KeyAlgorithm,
-		KeyUsage:              rec.KeyUsage.String,
-		ExtendedKeyUsage:      rec.ExtendedKeyUsage.String,
-		ValidityHours:         rec.ValidityHours,
-		PathLength:            intPtrFromNullInt64(rec.PathLength),
-		IsCA:                  rec.IsCa == 1,
-		CommonName:            rec.CommonName.String,
-		Organization:          rec.Organization.String,
-		OrganizationalUnit:    rec.OrganizationalUnit.String,
-		Locality:              rec.Locality.String,
-		Province:              rec.Province.String,
-		Country:               rec.Country.String,
-		CRLDistributionPoints: rec.CrlDistributionPoints.String,
-		OCSPURLs:              rec.OcspUrls.String,
-		CAIssuerURLs:          rec.CaIssuerUrls.String,
-		SANs:                  sanList,
-		CreatedAt:             rec.CreatedAt,
-		UpdatedAt:             rec.UpdatedAt,
+		ID:                      rec.ID,
+		Name:                    rec.Name,
+		Description:             rec.Description.String,
+		CertType:                rec.CertType,
+		KeyAlgorithm:            rec.KeyAlgorithm,
+		KeyUsage:                rec.KeyUsage.String,
+		ExtendedKeyUsage:        rec.ExtendedKeyUsage.String,
+		ValidityHours:           rec.ValidityHours,
+		PathLength:              intPtrFromNullInt64(rec.PathLength),
+		IsCA:                    rec.IsCa == 1,
+		CommonName:              rec.CommonName.String,
+		Organization:            rec.Organization.String,
+		OrganizationalUnit:      rec.OrganizationalUnit.String,
+		Locality:                rec.Locality.String,
+		Province:                rec.Province.String,
+		Country:                 rec.Country.String,
+		CRLDistributionPoints:   rec.CrlDistributionPoints.String,
+		OCSPURLs:                rec.OcspUrls.String,
+		CAIssuerURLs:            rec.CaIssuerUrls.String,
+		PermittedDNSDomains:     rec.PermittedDnsDomains.String,
+		ExcludedDNSDomains:      rec.ExcludedDnsDomains.String,
+		PermittedIPRanges:       rec.PermittedIpRanges.String,
+		ExcludedIPRanges:        rec.ExcludedIpRanges.String,
+		PermittedEmailAddresses: rec.PermittedEmailAddresses.String,
+		ExcludedEmailAddresses:  rec.ExcludedEmailAddresses.String,
+		PermittedURIDomains:     rec.PermittedUriDomains.String,
+		ExcludedURIDomains:      rec.ExcludedUriDomains.String,
+		PolicyOIDs:              rec.PolicyOids.String,
+		InhibitAnyPolicy:        intPtrFromNullInt64(rec.InhibitAnyPolicy),
+		SANs:                    sanList,
+		CreatedAt:               rec.CreatedAt,
+		UpdatedAt:               rec.UpdatedAt,
 	}, nil
 }
 

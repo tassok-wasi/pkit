@@ -21,6 +21,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"database/sql"
+	"encoding/asn1"
 	"encoding/pem"
 	"errors"
 	"fmt"
@@ -172,6 +173,7 @@ func (s *Service) generateCRL(ctx context.Context, req GenerateCRLRequest, audit
 				SerialNumber:     rc.SerialNumber,
 				RevocationReason: rc.RevocationReason,
 				RevocationTime:   rc.RevocationTime,
+				InvalidityDate:   rc.InvalidityDate,
 			}); txErr != nil {
 				return pkgerr.Wrap(pkgerr.KindInternal, txErr, "failed to store CRL entry for %s", rc.SerialNumber)
 			}
@@ -374,8 +376,9 @@ func (s *Service) RenderCRL(ctx context.Context, req ExportRequest) (export.Arti
 func mapRevokedCerts(revokedCerts []sqlc.Certificate, now time.Time) ([]pkix.RevokedCertificate, error) {
 	var revokedInputs []pkix.RevokedCertificate
 
-	// Object Identifier (OID) for CRL Reason Code extension.
+	// Object Identifiers for CRL Reason Code and Invalidity Date extensions.
 	oidExtensionReasonCode := []int{2, 5, 29, 21}
+	oidExtensionInvalidityDate := asn1.ObjectIdentifier{2, 5, 29, 24}
 
 	for _, rc := range revokedCerts {
 		serialInt := new(big.Int)
@@ -405,6 +408,14 @@ func mapRevokedCerts(revokedCerts []sqlc.Certificate, now time.Time) ([]pkix.Rev
 			})
 		}
 
+		if rc.InvalidityDate.Valid && !rc.InvalidityDate.Time.IsZero() {
+			extensions = append(extensions, pkix.Extension{
+				Id:       oidExtensionInvalidityDate,
+				Critical: false,
+				Value:    encodeGeneralizedTime(rc.InvalidityDate.Time.UTC()),
+			})
+		}
+
 		revokedInputs = append(revokedInputs, pkix.RevokedCertificate{
 			SerialNumber:   serialInt,
 			RevocationTime: revTime,
@@ -418,4 +429,43 @@ func mapRevokedCerts(revokedCerts []sqlc.Certificate, now time.Time) ([]pkix.Rev
 func formatCRLName(commonName, issuerID string, crlNumber int64) string {
 	sanitizedName := strings.ReplaceAll(commonName, " ", "_")
 	return fmt.Sprintf("%s_%s_crl_%d", sanitizedName, issuerID, crlNumber)
+}
+
+const generalizedTimeFormat = "20060102150405Z"
+
+func encodeGeneralizedTime(t time.Time) []byte {
+	value := t.UTC().Format(generalizedTimeFormat)
+	raw := make([]byte, 0, len(value)+2)
+	raw = append(raw, 0x18)
+	if len(value) < 128 {
+		raw = append(raw, byte(len(value)))
+	} else {
+		raw = append(raw, 0x81, byte(len(value)))
+	}
+	return append(raw, value...)
+}
+
+func decodeGeneralizedTime(raw []byte) (time.Time, error) {
+	var parsed time.Time
+	rest, err := asn1.UnmarshalWithParams(raw, &parsed, "generalized")
+	if err != nil {
+		return time.Time{}, err
+	}
+	if len(rest) != 0 {
+		return time.Time{}, errors.New("trailing data after GeneralizedTime")
+	}
+	return parsed.UTC(), nil
+}
+
+func parseInvalidityDate(extensions []pkix.Extension) sql.NullTime {
+	oid := asn1.ObjectIdentifier{2, 5, 29, 24}
+	for _, ext := range extensions {
+		if !ext.Id.Equal(oid) {
+			continue
+		}
+		if parsed, err := decodeGeneralizedTime(ext.Value); err == nil {
+			return sql.NullTime{Time: parsed, Valid: true}
+		}
+	}
+	return sql.NullTime{}
 }

@@ -80,3 +80,40 @@ func TestInitializeDB(t *testing.T) {
 		}
 	}
 }
+
+func TestInitializeDBPathDoesNotChmodExistingParent(t *testing.T) {
+	parent := t.TempDir()
+	if err := os.Chmod(parent, 0o755); err != nil {
+		t.Fatalf("chmod parent: %v", err)
+	}
+	dbPath := filepath.Join(parent, "custom.db")
+	if err := InitializeDBPath(dbPath); err != nil {
+		t.Fatalf("InitializeDBPath: %v", err)
+	}
+	parentInfo, err := os.Stat(parent)
+	if err != nil {
+		t.Fatalf("stat parent: %v", err)
+	}
+	if parentInfo.Mode().Perm() != 0o755 {
+		t.Fatalf("existing parent permissions = %o, want 755", parentInfo.Mode().Perm())
+	}
+	dbInfo, err := os.Stat(dbPath)
+	if err != nil {
+		t.Fatalf("stat db: %v", err)
+	}
+	if dbInfo.Mode().Perm() != 0o600 {
+		t.Fatalf("db permissions = %o, want 600", dbInfo.Mode().Perm())
+	}
+
+	nested := filepath.Join(parent, "dedicated")
+	if err := InitializeDBPath(filepath.Join(nested, "pkit.db")); err != nil {
+		t.Fatalf("InitializeDBPath nested: %v", err)
+	}
+	nestedInfo, err := os.Stat(nested)
+	if err != nil {
+		t.Fatalf("stat nested: %v", err)
+	}
+	if nestedInfo.Mode().Perm() != 0o700 {
+		t.Fatalf("new database directory permissions = %o, want 700", nestedInfo.Mode().Perm())
+	}
+}

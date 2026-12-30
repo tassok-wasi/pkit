@@ -32,6 +32,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/tassok-wasi/pkit/internal/crypto"
 	pkgerr "github.com/tassok-wasi/pkit/internal/err"
@@ -45,6 +46,11 @@ type Service struct {
 	q           sqlc.Querier
 	auditActor  string
 	auditSource AuditSource
+
+	maintenanceMu       sync.Mutex
+	notifyMu            sync.Mutex
+	healthNotifications []Notification
+	ephemeralNotify     []Notification
 }
 
 // New constructs a Service bound to a database handle and its querier.
@@ -285,10 +291,6 @@ func (s *Service) buildChain(ctx context.Context, current *x509.Certificate) ([]
 		if len(workingCert.AuthorityKeyId) == 0 {
 			return nil, pkgerr.Validation("failed to build chain: %s lacks AKID", workingCert.Subject.CommonName)
 		}
-		if workingCert.Subject.String() != "" && workingCert.Issuer.String() != "" && workingCert.Subject.String() != workingCert.Issuer.String() && len(workingCert.AuthorityKeyId) == len(workingCert.SubjectKeyId) && string(workingCert.AuthorityKeyId) == string(workingCert.SubjectKeyId) {
-			return nil, pkgerr.Validation("failed to build chain: %s has self-referential AKID but is not self-issued", workingCert.Subject.CommonName)
-		}
-
 		parentDBCert, err := s.findIssuerForCertificate(ctx, workingCert)
 		if err != nil {
 			return nil, wrapError(err, "failed to fetch issuer certificate")
@@ -308,6 +310,24 @@ func (s *Service) buildChain(ctx context.Context, current *x509.Certificate) ([]
 		workingCert = parentCert
 	}
 
+	return chain, nil
+}
+
+// issuerAncestors returns the issuer certificate's own parents (closest first)
+// so name constraints can be enforced across the whole chain. Missing ancestors
+// (for example an imported intermediate whose root is not in this keystore) are
+// tolerated; malformed chains are rejected.
+func (s *Service) issuerAncestors(ctx context.Context, issuerCert *x509.Certificate) ([]*x509.Certificate, error) {
+	if issuerCert == nil || issuerCert.Subject.String() == issuerCert.Issuer.String() {
+		return nil, nil
+	}
+	chain, err := s.buildChain(ctx, issuerCert)
+	if err != nil {
+		if pkgerr.IsKind(err, pkgerr.KindNotFound) {
+			return nil, nil
+		}
+		return nil, err
+	}
 	return chain, nil
 }
 

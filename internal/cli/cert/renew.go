@@ -22,20 +22,25 @@ import (
 )
 
 type RenewCmd struct {
-	ID       string `arg:"" help:"ID of the certificate to renew."`
-	IssuerID string `name:"iss" help:"ID of the issuing parent certificate (defaults to the existing issuer)."`
-	KeyID    string `name:"kid" help:"ID of the key pair for the renewed certificate; a new key is generated when omitted."`
-	KeyType  string `name:"key-type" enum:"rsa-2048,rsa-4096,ecdsa-256,ecdsa-384,ecdsa-521,ed25519" default:"ed25519" help:"Algorithm for an automatically generated key pair (ignored when --kid or --keep-key is used)."`
-	KeepKey  bool   `name:"keep-key" help:"Reuse the certificate's existing key pair."`
+	ID         string `arg:"" help:"ID of the certificate to renew."`
+	IssuerID   string `name:"iss" help:"ID of the issuing parent certificate (defaults to the existing issuer)."`
+	KeyID      string `name:"kid" help:"ID of the key pair for the renewed certificate; a new key is generated when omitted."`
+	KeyType    string `name:"key-type" help:"Algorithm for an automatically generated key pair (defaults to the template or existing key algorithm)."`
+	KeepKey    bool   `name:"keep-key" xor:"key-strategy" help:"Reuse the certificate's existing key pair."`
+	RotateKey  bool   `name:"rotate-key" xor:"key-strategy" help:"Generate a fresh key pair (default)."`
+	TTL        string `name:"ttl" help:"Validity duration for the renewed certificate (defaults to template or existing validity)."`
+	TemplateID string `name:"template" help:"Certificate template ID to drive the renewal (defaults to the certificate's template)."`
 }
 
 func (c *RenewCmd) Run(ctx context.Context, svc *service.Service) error {
 	detail, err := svc.RenewCertificate(ctx, service.RenewCertificateRequest{
-		ID:       c.ID,
-		IssuerID: c.IssuerID,
-		KeyID:    c.KeyID,
-		KeyType:  c.KeyType,
-		KeepKey:  c.KeepKey,
+		ID:         c.ID,
+		IssuerID:   c.IssuerID,
+		KeyID:      c.KeyID,
+		KeyType:    c.KeyType,
+		KeepKey:    c.KeepKey,
+		TTL:        c.TTL,
+		TemplateID: c.TemplateID,
 	})
 	if err != nil {
 		return err

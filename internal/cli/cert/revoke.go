@@ -16,15 +16,30 @@ package cert
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/tassok-wasi/pkit/internal/cli/ui"
 	"github.com/tassok-wasi/pkit/internal/service"
 )
 
+func parseOptionalTime(value string) (*time.Time, error) {
+	if value == "" {
+		return nil, nil
+	}
+	if t, err := time.Parse(time.RFC3339, value); err == nil {
+		return &t, nil
+	}
+	if t, err := time.Parse("2006-01-02", value); err == nil {
+		return &t, nil
+	}
+	return nil, fmt.Errorf("invalid time %q: use YYYY-MM-DD or RFC3339", value)
+}
+
 type RevokeCmd struct {
-	ID     string `arg:"" help:"ID of the certificate to revoke."`
-	Reason string `name:"reason" short:"r" required:"" enum:"unspecified,key-compromise,ca-compromise,affiliation-changed,superseded,cessation-of-operation,certificate-hold,privilege-withdrawn,a-a-compromise" help:"Revocation reason code for the certificate."`
-	Yes    bool   `name:"yes" short:"y" help:"Skip confirmation prompt."`
+	ID             string `arg:"" help:"ID of the certificate to revoke."`
+	Reason         string `name:"reason" short:"r" required:"" enum:"unspecified,key-compromise,ca-compromise,affiliation-changed,superseded,cessation-of-operation,certificate-hold,privilege-withdrawn,a-a-compromise" help:"Revocation reason code for the certificate."`
+	InvalidityDate string `name:"invalidity-date" help:"Invalidity date to embed in CRL entries (YYYY-MM-DD or RFC3339)."`
+	Yes            bool   `name:"yes" short:"y" help:"Skip confirmation prompt."`
 }
 
 func (rc *RevokeCmd) Run(ctx context.Context, svc *service.Service) error {
@@ -36,7 +51,11 @@ func (rc *RevokeCmd) Run(ctx context.Context, svc *service.Service) error {
 	if !confirmed {
 		return nil
 	}
-	if err := svc.RevokeCertificate(ctx, rc.ID, rc.Reason); err != nil {
+	invalidity, err := parseOptionalTime(rc.InvalidityDate)
+	if err != nil {
+		return err
+	}
+	if err := svc.RevokeCertificateWithOptions(ctx, rc.ID, service.RevokeOptions{Reason: rc.Reason, InvalidityDate: invalidity}); err != nil {
 		return err
 	}
 

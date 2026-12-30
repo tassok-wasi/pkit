@@ -18,7 +18,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"path/filepath"
 
 	"github.com/tassok-wasi/pkit/internal/cli/auth"
 	"github.com/tassok-wasi/pkit/internal/cli/ui"
@@ -33,13 +32,14 @@ type InitCmd struct{}
 
 func (ic *InitCmd) Run(ctx context.Context) error {
 	p := ui.FromContext(ctx)
-	homDir, err := os.UserHomeDir()
-	if err != nil {
-		return fmt.Errorf("failed to find user home directory: %w", err)
+	dbPath := DBPathFromContext(ctx)
+	if dbPath == "" {
+		resolved, err := ResolveDBPath(DBPathOptions{}, os.Getenv, "")
+		if err != nil {
+			return fmt.Errorf("failed to resolve database path: %w", err)
+		}
+		dbPath = resolved
 	}
-
-	appDataPath := filepath.Join(homDir, ".pkit")
-	dbPath := filepath.Join(appDataPath, "pkit.db")
 	initCtx := context.Background()
 
 	if _, err := os.Stat(dbPath); err == nil {
@@ -72,8 +72,8 @@ func (ic *InitCmd) Run(ctx context.Context) error {
 		return fmt.Errorf("failed to inspect database path: %w", err)
 	}
 
-	p.Info("Initializing database at: %s", appDataPath)
-	if err := store.InitializeDB(appDataPath); err != nil {
+	p.Info("Initializing database at: %s", dbPath)
+	if err := store.InitializeDBPath(dbPath); err != nil {
 		return fmt.Errorf("Initialization failed: %w", err)
 	}
 

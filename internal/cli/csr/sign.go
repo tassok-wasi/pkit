@@ -32,8 +32,18 @@ type SignCmd struct {
 	OCSPURLs              []string `name:"ocsp" help:"OCSP responder URL(s) for Authority Information Access."`
 	CAIssuerURLs          []string `name:"ca-issuer" help:"CA Issuer certificate URL(s) for Authority Information Access."`
 
-	IssuerID   string `name:"iss" help:"ID of the issuing parent certificate."`
-	TemplateID string `name:"template" help:"ID of a certificate template to apply."`
+	IssuerID                string   `name:"iss" help:"ID of the issuing parent certificate."`
+	TemplateID              string   `name:"template" help:"ID of a certificate template to apply."`
+	PermittedDNSDomains     []string `name:"permitted-dns" help:"Permitted DNS name constraint(s) for this CA."`
+	ExcludedDNSDomains      []string `name:"excluded-dns" help:"Excluded DNS name constraint(s) for this CA."`
+	PermittedIPRanges       []string `name:"permitted-ip" help:"Permitted IP/CIDR name constraint(s) for this CA."`
+	ExcludedIPRanges        []string `name:"excluded-ip" help:"Excluded IP/CIDR name constraint(s) for this CA."`
+	PermittedEmailAddresses []string `name:"permitted-email" help:"Permitted email name constraint(s) for this CA."`
+	ExcludedEmailAddresses  []string `name:"excluded-email" help:"Excluded email name constraint(s) for this CA."`
+	PermittedURIDomains     []string `name:"permitted-uri" help:"Permitted URI domain name constraint(s) for this CA."`
+	ExcludedURIDomains      []string `name:"excluded-uri" help:"Excluded URI domain name constraint(s) for this CA."`
+	PolicyOIDs              []string `name:"policy-oid" help:"Certificate policy OID(s) to embed (repeatable)."`
+	InhibitAnyPolicy        *int     `name:"inhibit-any-policy" help:"inhibitAnyPolicy value for a CA certificate (0 or greater)."`
 }
 
 func (sc *SignCmd) Run(ctx context.Context, svc *service.Service) error {
@@ -48,17 +58,27 @@ func (sc *SignCmd) Run(ctx context.Context, svc *service.Service) error {
 		}
 	}
 	detail, err := svc.SignCSRDetail(ctx, service.SignCSRRequest{
-		ID:                    sc.ID,
-		Type:                  certType,
-		TTL:                   ttl,
-		KeyUsages:             sc.KeyUsages,
-		ExtKeyUsages:          sc.ExtKeyUsages,
-		PathLen:               sc.PathLen,
-		IssuerID:              sc.IssuerID,
-		TemplateID:            sc.TemplateID,
-		CRLDistributionPoints: sc.CRLDistributionPoints,
-		OCSPURLs:              sc.OCSPURLs,
-		CAIssuerURLs:          sc.CAIssuerURLs,
+		ID:                      sc.ID,
+		Type:                    certType,
+		TTL:                     ttl,
+		KeyUsages:               sc.KeyUsages,
+		ExtKeyUsages:            sc.ExtKeyUsages,
+		PathLen:                 sc.PathLen,
+		IssuerID:                sc.IssuerID,
+		PermittedDNSDomains:     sc.PermittedDNSDomains,
+		ExcludedDNSDomains:      sc.ExcludedDNSDomains,
+		PermittedIPRanges:       sc.PermittedIPRanges,
+		ExcludedIPRanges:        sc.ExcludedIPRanges,
+		PermittedEmailAddresses: sc.PermittedEmailAddresses,
+		ExcludedEmailAddresses:  sc.ExcludedEmailAddresses,
+		PermittedURIDomains:     sc.PermittedURIDomains,
+		ExcludedURIDomains:      sc.ExcludedURIDomains,
+		PolicyOIDs:              sc.PolicyOIDs,
+		InhibitAnyPolicy:        sc.InhibitAnyPolicy,
+		TemplateID:              sc.TemplateID,
+		CRLDistributionPoints:   sc.CRLDistributionPoints,
+		OCSPURLs:                sc.OCSPURLs,
+		CAIssuerURLs:            sc.CAIssuerURLs,
 	})
 	if err != nil {
 		return err

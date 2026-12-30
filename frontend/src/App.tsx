@@ -22,6 +22,7 @@ function AppContent() {
   const [active, setActive] = useState<PageKey>("overview");
   const [loadError, setLoadError] = useState("");
   const manualLock = useRef(false);
+  const seenNotifications = useRef(new Set<string>());
 
   useEffect(() => {
     void (async () => {
@@ -72,6 +73,34 @@ function AppContent() {
     return () => {
       events.forEach((name) => window.removeEventListener(name, signal));
     };
+  }, [unlocked]);
+
+  // Poll background maintenance notifications while the GUI is unlocked and
+  // show each notification once per session.
+  useEffect(() => {
+    if (!unlocked) return;
+    const check = async () => {
+      try {
+        const items = await gui.GetNotifications();
+        for (const item of items ?? []) {
+          const key = item.key || `${item.kind}:${item.entity_id}:${item.message}`;
+          if (seenNotifications.current.has(key)) continue;
+          seenNotifications.current.add(key);
+          if (item.severity === "error") {
+            toast.error(item.message);
+          } else if (item.severity === "warning") {
+            toast.warning(item.message);
+          } else {
+            toast.info(item.message);
+          }
+        }
+      } catch {
+        // Ignore transient IPC errors while the window is closing.
+      }
+    };
+    void check();
+    const id = window.setInterval(() => void check(), 30000);
+    return () => window.clearInterval(id);
   }, [unlocked]);
 
   // Detect backend auto-lock (or any external lock) and return to KeystoreGate.

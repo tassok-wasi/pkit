@@ -27,6 +27,7 @@ import (
 	"github.com/tassok-wasi/pkit/internal/pki"
 	store "github.com/tassok-wasi/pkit/internal/store"
 	"github.com/tassok-wasi/pkit/internal/store/sqlc"
+	"github.com/tassok-wasi/pkit/internal/util"
 )
 
 // Audit event catalog:
@@ -295,25 +296,35 @@ func (s *Service) ListCRLEntries(ctx context.Context, crlID string) ([]sqlc.CrlE
 
 // CertificateTemplateRequest is the editable template definition.
 type CertificateTemplateRequest struct {
-	Name                  string `json:"name"`
-	Description           string `json:"description"`
-	CertType              string `json:"cert_type"`
-	KeyAlgorithm          string `json:"key_algorithm"`
-	KeyUsage              string `json:"key_usage"`
-	ExtendedKeyUsage      string `json:"extended_key_usage"`
-	ValidityHours         int64  `json:"validity_hours"`
-	PathLength            *int   `json:"path_length"`
-	IsCA                  bool   `json:"is_ca"`
-	CommonName            string `json:"common_name"`
-	Organization          string `json:"organization"`
-	OrganizationalUnit    string `json:"organizational_unit"`
-	Locality              string `json:"locality"`
-	Province              string `json:"province"`
-	Country               string `json:"country"`
-	CRLDistributionPoints string `json:"crl_distribution_points"`
-	OCSPURLs              string `json:"ocsp_urls"`
-	CAIssuerURLs          string `json:"ca_issuer_urls"`
-	SANs                  []SAN  `json:"sans"`
+	Name                    string `json:"name"`
+	Description             string `json:"description"`
+	CertType                string `json:"cert_type"`
+	KeyAlgorithm            string `json:"key_algorithm"`
+	KeyUsage                string `json:"key_usage"`
+	ExtendedKeyUsage        string `json:"extended_key_usage"`
+	ValidityHours           int64  `json:"validity_hours"`
+	PathLength              *int   `json:"path_length"`
+	IsCA                    bool   `json:"is_ca"`
+	CommonName              string `json:"common_name"`
+	Organization            string `json:"organization"`
+	OrganizationalUnit      string `json:"organizational_unit"`
+	Locality                string `json:"locality"`
+	Province                string `json:"province"`
+	Country                 string `json:"country"`
+	CRLDistributionPoints   string `json:"crl_distribution_points"`
+	OCSPURLs                string `json:"ocsp_urls"`
+	CAIssuerURLs            string `json:"ca_issuer_urls"`
+	PermittedDNSDomains     string `json:"permitted_dns_domains"`
+	ExcludedDNSDomains      string `json:"excluded_dns_domains"`
+	PermittedIPRanges       string `json:"permitted_ip_ranges"`
+	ExcludedIPRanges        string `json:"excluded_ip_ranges"`
+	PermittedEmailAddresses string `json:"permitted_email_addresses"`
+	ExcludedEmailAddresses  string `json:"excluded_email_addresses"`
+	PermittedURIDomains     string `json:"permitted_uri_domains"`
+	ExcludedURIDomains      string `json:"excluded_uri_domains"`
+	PolicyOIDs              string `json:"policy_oids"`
+	InhibitAnyPolicy        *int   `json:"inhibit_any_policy,omitempty"`
+	SANs                    []SAN  `json:"sans"`
 }
 
 func (r CertificateTemplateRequest) validate() error {
@@ -339,6 +350,35 @@ func (r CertificateTemplateRequest) validate() error {
 	}
 	if _, err := normalizeURLList("CA issuer", r.CAIssuerURLs); err != nil {
 		return err
+	}
+	if err := pki.ValidateNameConstraints(&pki.NameConstraints{
+		PermittedDNSDomains:     util.SplitCSV(r.PermittedDNSDomains),
+		ExcludedDNSDomains:      util.SplitCSV(r.ExcludedDNSDomains),
+		PermittedIPRanges:       util.SplitCSV(r.PermittedIPRanges),
+		ExcludedIPRanges:        util.SplitCSV(r.ExcludedIPRanges),
+		PermittedEmailAddresses: util.SplitCSV(r.PermittedEmailAddresses),
+		ExcludedEmailAddresses:  util.SplitCSV(r.ExcludedEmailAddresses),
+		PermittedURIDomains:     util.SplitCSV(r.PermittedURIDomains),
+		ExcludedURIDomains:      util.SplitCSV(r.ExcludedURIDomains),
+	}); err != nil {
+		return pkgerr.Validation("invalid name constraints: %v", err)
+	}
+	if r.CertType == "LEAF" && (strings.TrimSpace(r.PermittedDNSDomains) != "" || strings.TrimSpace(r.ExcludedDNSDomains) != "" ||
+		strings.TrimSpace(r.PermittedIPRanges) != "" || strings.TrimSpace(r.ExcludedIPRanges) != "" ||
+		strings.TrimSpace(r.PermittedEmailAddresses) != "" || strings.TrimSpace(r.ExcludedEmailAddresses) != "" ||
+		strings.TrimSpace(r.PermittedURIDomains) != "" || strings.TrimSpace(r.ExcludedURIDomains) != "") {
+		return pkgerr.Validation("name constraints are only valid on CA templates")
+	}
+	if r.InhibitAnyPolicy != nil {
+		if *r.InhibitAnyPolicy < 0 {
+			return pkgerr.Validation("inhibit any policy must not be negative")
+		}
+		if r.CertType == "LEAF" {
+			return pkgerr.Validation("inhibit any policy is only valid on CA templates")
+		}
+	}
+	if _, err := pki.ValidatePolicyOIDs(util.SplitCSV(r.PolicyOIDs)); err != nil {
+		return pkgerr.Validation("invalid policy OID: %v", err)
 	}
 	for _, san := range r.SANs {
 		kind := strings.ToUpper(strings.TrimSpace(san.Kind))
@@ -414,30 +454,47 @@ func (s *Service) CreateCertificateTemplate(ctx context.Context, req Certificate
 	crlDP, _ := normalizeURLList("CRL distribution point", req.CRLDistributionPoints)
 	ocspURLs, _ := normalizeURLList("OCSP", req.OCSPURLs)
 	caIssuerURLs, _ := normalizeURLList("CA issuer", req.CAIssuerURLs)
+	normalizedCSV := func(raw string) string {
+		return strings.Join(util.SplitCSV(raw), ",")
+	}
+	var inhibitAnyPolicy sql.NullInt64
+	if req.InhibitAnyPolicy != nil {
+		inhibitAnyPolicy = sql.NullInt64{Int64: int64(*req.InhibitAnyPolicy), Valid: true}
+	}
 
 	var created sqlc.CertificateTemplate
 	err := store.RunInTx(ctx, s.db, func(txQuerier sqlc.Querier) error {
 		var txErr error
 		created, txErr = createWithIDRetry("certificate_templates", func() (sqlc.CertificateTemplate, error) {
 			return txQuerier.CreateCertificateTemplate(ctx, sqlc.CreateCertificateTemplateParams{
-				Name:                  name,
-				Description:           description,
-				CertType:              certType,
-				KeyAlgorithm:          keyAlgorithm,
-				KeyUsage:              keyUsage,
-				ExtendedKeyUsage:      extKeyUsage,
-				ValidityHours:         validityHours,
-				PathLength:            pathLength,
-				IsCa:                  isCA,
-				CommonName:            commonName,
-				Organization:          organization,
-				OrganizationalUnit:    organizationalUnit,
-				Locality:              locality,
-				Province:              province,
-				Country:               country,
-				CrlDistributionPoints: nullString(crlDP),
-				OcspUrls:              nullString(ocspURLs),
-				CaIssuerUrls:          nullString(caIssuerURLs),
+				Name:                    name,
+				Description:             description,
+				CertType:                certType,
+				KeyAlgorithm:            keyAlgorithm,
+				KeyUsage:                keyUsage,
+				ExtendedKeyUsage:        extKeyUsage,
+				ValidityHours:           validityHours,
+				PathLength:              pathLength,
+				IsCa:                    isCA,
+				CommonName:              commonName,
+				Organization:            organization,
+				OrganizationalUnit:      organizationalUnit,
+				Locality:                locality,
+				Province:                province,
+				Country:                 country,
+				CrlDistributionPoints:   nullString(crlDP),
+				OcspUrls:                nullString(ocspURLs),
+				CaIssuerUrls:            nullString(caIssuerURLs),
+				PermittedDnsDomains:     nullString(normalizedCSV(req.PermittedDNSDomains)),
+				ExcludedDnsDomains:      nullString(normalizedCSV(req.ExcludedDNSDomains)),
+				PermittedIpRanges:       nullString(normalizedCSV(req.PermittedIPRanges)),
+				ExcludedIpRanges:        nullString(normalizedCSV(req.ExcludedIPRanges)),
+				PermittedEmailAddresses: nullString(normalizedCSV(req.PermittedEmailAddresses)),
+				ExcludedEmailAddresses:  nullString(normalizedCSV(req.ExcludedEmailAddresses)),
+				PermittedUriDomains:     nullString(normalizedCSV(req.PermittedURIDomains)),
+				ExcludedUriDomains:      nullString(normalizedCSV(req.ExcludedURIDomains)),
+				PolicyOids:              nullString(normalizedCSV(req.PolicyOIDs)),
+				InhibitAnyPolicy:        inhibitAnyPolicy,
 			})
 		})
 		if txErr != nil {
@@ -477,30 +534,47 @@ func (s *Service) UpdateCertificateTemplate(ctx context.Context, id string, req 
 	crlDP, _ := normalizeURLList("CRL distribution point", req.CRLDistributionPoints)
 	ocspURLs, _ := normalizeURLList("OCSP", req.OCSPURLs)
 	caIssuerURLs, _ := normalizeURLList("CA issuer", req.CAIssuerURLs)
+	normalizedCSV := func(raw string) string {
+		return strings.Join(util.SplitCSV(raw), ",")
+	}
+	var inhibitAnyPolicy sql.NullInt64
+	if req.InhibitAnyPolicy != nil {
+		inhibitAnyPolicy = sql.NullInt64{Int64: int64(*req.InhibitAnyPolicy), Valid: true}
+	}
 
 	var updated sqlc.CertificateTemplate
 	err := store.RunInTx(ctx, s.db, func(txQuerier sqlc.Querier) error {
 		var txErr error
 		updated, txErr = txQuerier.UpdateCertificateTemplate(ctx, sqlc.UpdateCertificateTemplateParams{
-			Name:                  name,
-			Description:           description,
-			CertType:              certType,
-			KeyAlgorithm:          keyAlgorithm,
-			KeyUsage:              keyUsage,
-			ExtendedKeyUsage:      extKeyUsage,
-			ValidityHours:         validityHours,
-			PathLength:            pathLength,
-			IsCa:                  isCA,
-			CommonName:            commonName,
-			Organization:          organization,
-			OrganizationalUnit:    organizationalUnit,
-			Locality:              locality,
-			Province:              province,
-			Country:               country,
-			CrlDistributionPoints: nullString(crlDP),
-			OcspUrls:              nullString(ocspURLs),
-			CaIssuerUrls:          nullString(caIssuerURLs),
-			ID:                    id,
+			Name:                    name,
+			Description:             description,
+			CertType:                certType,
+			KeyAlgorithm:            keyAlgorithm,
+			KeyUsage:                keyUsage,
+			ExtendedKeyUsage:        extKeyUsage,
+			ValidityHours:           validityHours,
+			PathLength:              pathLength,
+			IsCa:                    isCA,
+			CommonName:              commonName,
+			Organization:            organization,
+			OrganizationalUnit:      organizationalUnit,
+			Locality:                locality,
+			Province:                province,
+			Country:                 country,
+			CrlDistributionPoints:   nullString(crlDP),
+			OcspUrls:                nullString(ocspURLs),
+			CaIssuerUrls:            nullString(caIssuerURLs),
+			PermittedDnsDomains:     nullString(normalizedCSV(req.PermittedDNSDomains)),
+			ExcludedDnsDomains:      nullString(normalizedCSV(req.ExcludedDNSDomains)),
+			PermittedIpRanges:       nullString(normalizedCSV(req.PermittedIPRanges)),
+			ExcludedIpRanges:        nullString(normalizedCSV(req.ExcludedIPRanges)),
+			PermittedEmailAddresses: nullString(normalizedCSV(req.PermittedEmailAddresses)),
+			ExcludedEmailAddresses:  nullString(normalizedCSV(req.ExcludedEmailAddresses)),
+			PermittedUriDomains:     nullString(normalizedCSV(req.PermittedURIDomains)),
+			ExcludedUriDomains:      nullString(normalizedCSV(req.ExcludedURIDomains)),
+			PolicyOids:              nullString(normalizedCSV(req.PolicyOIDs)),
+			InhibitAnyPolicy:        inhibitAnyPolicy,
+			ID:                      id,
 		})
 		if txErr != nil {
 			return txErr

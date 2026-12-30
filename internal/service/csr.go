@@ -81,6 +81,17 @@ type SignCSRRequest struct {
 	CRLDistributionPoints []string `json:"crl_distribution_points"`
 	OCSPURLs              []string `json:"ocsp_urls"`
 	CAIssuerURLs          []string `json:"ca_issuer_urls"`
+
+	PermittedDNSDomains     []string `json:"permitted_dns_domains"`
+	ExcludedDNSDomains      []string `json:"excluded_dns_domains"`
+	PermittedIPRanges       []string `json:"permitted_ip_ranges"`
+	ExcludedIPRanges        []string `json:"excluded_ip_ranges"`
+	PermittedEmailAddresses []string `json:"permitted_email_addresses"`
+	ExcludedEmailAddresses  []string `json:"excluded_email_addresses"`
+	PermittedURIDomains     []string `json:"permitted_uri_domains"`
+	ExcludedURIDomains      []string `json:"excluded_uri_domains"`
+	PolicyOIDs              []string `json:"policy_oids"`
+	InhibitAnyPolicy        *int     `json:"inhibit_any_policy,omitempty"`
 }
 
 // CSRVerifyResult carries the outcome of a CSR integrity check.
@@ -437,7 +448,7 @@ func (s *Service) DiffCSRs(ctx context.Context, id1, id2 string) (DiffResult, er
 
 // SignCSR issues a certificate from a pending CSR and marks the CSR as signed.
 func (s *Service) SignCSR(ctx context.Context, req SignCSRRequest) (sqlc.Certificate, error) {
-	tpl, _, err := s.loadTemplate(ctx, req.TemplateID)
+	tpl, tplSANs, err := s.loadTemplate(ctx, req.TemplateID)
 	if err != nil {
 		return sqlc.Certificate{}, err
 	}
@@ -467,6 +478,9 @@ func (s *Service) SignCSR(ctx context.Context, req SignCSRRequest) (sqlc.Certifi
 	if err := csr.CheckSignature(); err != nil {
 		return sqlc.Certificate{}, pkgerr.Validation("CSR signature verification failed: %v", err)
 	}
+	if err := validateCSRTemplatePolicy(&req, tpl, tplSANs, csr, hours); err != nil {
+		return sqlc.Certificate{}, err
+	}
 
 	if dbCsr.KeyID.Valid && dbCsr.KeyID.String != "" {
 		keyRecord, err := s.q.GetKeyByID(ctx, dbCsr.KeyID.String)
@@ -491,6 +505,10 @@ func (s *Service) SignCSR(ctx context.Context, req SignCSRRequest) (sqlc.Certifi
 	if err != nil {
 		return sqlc.Certificate{}, err
 	}
+	issuerAncestors, err := s.issuerAncestors(ctx, issuerCert)
+	if err != nil {
+		return sqlc.Certificate{}, err
+	}
 
 	keyUsages, err := crypto.ParseKeyUsages(req.KeyUsages)
 	if err != nil {
@@ -501,21 +519,28 @@ func (s *Service) SignCSR(ctx context.Context, req SignCSRRequest) (sqlc.Certifi
 		return sqlc.Certificate{}, pkgerr.Validation("invalid extended key usage: %v", err)
 	}
 
+	signSANs := pki.SANs{
+		DNSNames:       csr.DNSNames,
+		IPAddresses:    csr.IPAddresses,
+		EmailAddresses: csr.EmailAddresses,
+		URIs:           csr.URIs,
+	}
+	if len(signSANs.DNSNames) == 0 && len(signSANs.IPAddresses) == 0 && len(signSANs.EmailAddresses) == 0 && len(signSANs.URIs) == 0 && len(tplSANs) > 0 {
+		if err := applyTemplateSANs(&signSANs, tplSANs); err != nil {
+			return sqlc.Certificate{}, err
+		}
+	}
 	cert, err := pki.IssueCertificate(pki.CertOptions{
-		Type:    certType,
-		Subject: csr.Subject,
-		SANs: pki.SANs{
-			DNSNames:       csr.DNSNames,
-			IPAddresses:    csr.IPAddresses,
-			EmailAddresses: csr.EmailAddresses,
-			URIs:           csr.URIs,
-		},
+		Type:       certType,
+		Subject:    csr.Subject,
+		SANs:       signSANs,
 		TTLInHours: hours,
 		KeyPair: &pki.KeyPair{
 			PublicKey: csr.PublicKey,
 		},
-		ParentCert: issuerCert,
-		ParentKey:  issuerPrivateKey,
+		ParentCert:      issuerCert,
+		ParentKey:       issuerPrivateKey,
+		IssuerAncestors: issuerAncestors,
 		Usages: &pki.KeyUsageConfig{
 			KeyUsages:    keyUsages,
 			ExtKeyUsages: extKeyUsages,
@@ -524,6 +549,18 @@ func (s *Service) SignCSR(ctx context.Context, req SignCSRRequest) (sqlc.Certifi
 		CRLDistributionPoints: req.CRLDistributionPoints,
 		OCSPURLs:              req.OCSPURLs,
 		CAIssuerURLs:          req.CAIssuerURLs,
+		NameConstraints: &pki.NameConstraints{
+			PermittedDNSDomains:     req.PermittedDNSDomains,
+			ExcludedDNSDomains:      req.ExcludedDNSDomains,
+			PermittedIPRanges:       req.PermittedIPRanges,
+			ExcludedIPRanges:        req.ExcludedIPRanges,
+			PermittedEmailAddresses: req.PermittedEmailAddresses,
+			ExcludedEmailAddresses:  req.ExcludedEmailAddresses,
+			PermittedURIDomains:     req.PermittedURIDomains,
+			ExcludedURIDomains:      req.ExcludedURIDomains,
+		},
+		PolicyOIDs:       req.PolicyOIDs,
+		InhibitAnyPolicy: req.InhibitAnyPolicy,
 	})
 	if err != nil {
 		return sqlc.Certificate{}, pkgerr.Validation("failed to issue certificate: %v", err)

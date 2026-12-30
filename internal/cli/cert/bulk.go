@@ -46,9 +46,10 @@ func printBulkResult(ctx context.Context, result service.BulkResult) {
 }
 
 type BulkRevokeCmd struct {
-	IDs    []string `arg:"" help:"IDs of the certificates to revoke."`
-	Reason string   `name:"reason" short:"r" required:"" enum:"unspecified,key-compromise,ca-compromise,affiliation-changed,superseded,cessation-of-operation,certificate-hold,privilege-withdrawn,a-a-compromise" help:"Revocation reason code."`
-	Yes    bool     `name:"yes" short:"y" help:"Skip confirmation prompt."`
+	IDs            []string `arg:"" help:"IDs of the certificates to revoke."`
+	Reason         string   `name:"reason" short:"r" required:"" enum:"unspecified,key-compromise,ca-compromise,affiliation-changed,superseded,cessation-of-operation,certificate-hold,privilege-withdrawn,a-a-compromise" help:"Revocation reason code."`
+	InvalidityDate string   `name:"invalidity-date" help:"Invalidity date to embed in CRL entries (YYYY-MM-DD or RFC3339)."`
+	Yes            bool     `name:"yes" short:"y" help:"Skip confirmation prompt."`
 }
 
 func (c *BulkRevokeCmd) Run(ctx context.Context, svc *service.Service) error {
@@ -59,7 +60,11 @@ func (c *BulkRevokeCmd) Run(ctx context.Context, svc *service.Service) error {
 	if !confirmed {
 		return nil
 	}
-	result, err := svc.BulkRevokeCertificates(ctx, service.BulkRequest{IDs: c.IDs, Reason: c.Reason})
+	invalidity, err := parseOptionalTime(c.InvalidityDate)
+	if err != nil {
+		return err
+	}
+	result, err := svc.BulkRevokeCertificates(ctx, service.BulkRequest{IDs: c.IDs, Reason: c.Reason, InvalidityDate: invalidity})
 	if err != nil {
 		return err
 	}
@@ -89,11 +94,14 @@ func (c *BulkDeleteCmd) Run(ctx context.Context, svc *service.Service) error {
 }
 
 type BulkRenewCmd struct {
-	IDs []string `arg:"" help:"IDs of the certificates to renew."`
+	IDs       []string `arg:"" help:"IDs of the certificates to renew."`
+	KeepKey   bool     `name:"keep-key" xor:"key-strategy" help:"Reuse each certificate's existing key pair."`
+	RotateKey bool     `name:"rotate-key" xor:"key-strategy" help:"Generate a fresh key pair for each certificate (default from setting)."`
+	KeyType   string   `name:"key-type" help:"Algorithm for newly generated key pairs."`
 }
 
 func (c *BulkRenewCmd) Run(ctx context.Context, svc *service.Service) error {
-	result, err := svc.BulkRenewCertificates(ctx, service.BulkRequest{IDs: c.IDs})
+	result, err := svc.BulkRenewCertificates(ctx, service.BulkRequest{IDs: c.IDs, KeepKey: c.KeepKey, RotateKey: c.RotateKey, KeyType: c.KeyType})
 	if err != nil {
 		return err
 	}

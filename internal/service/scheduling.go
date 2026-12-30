@@ -25,11 +25,13 @@ import (
 // RenewCertificateRequest describes a certificate renewal. By default a fresh
 // key pair is generated; set KeepKey to reuse the certificate's stored key.
 type RenewCertificateRequest struct {
-	ID       string `json:"id"`
-	IssuerID string `json:"issuer_id"`
-	KeyID    string `json:"key_id"`
-	KeyType  string `json:"key_type"`
-	KeepKey  bool   `json:"keep_key"`
+	ID         string `json:"id"`
+	IssuerID   string `json:"issuer_id"`
+	KeyID      string `json:"key_id"`
+	KeyType    string `json:"key_type"`
+	KeepKey    bool   `json:"keep_key"`
+	TTL        string `json:"ttl,omitempty"`
+	TemplateID string `json:"template_id,omitempty"`
 }
 
 // RenewCertificate rotates a certificate while preserving its subject, SANs,
@@ -48,11 +50,17 @@ func (s *Service) RenewCertificate(ctx context.Context, req RenewCertificateRequ
 		}
 		req.KeyID = dbCert.KeyID.String
 	}
+	templateID := req.TemplateID
+	if templateID == "" && dbCert.TemplateID.Valid {
+		templateID = dbCert.TemplateID.String
+	}
 	return s.RotateCertificateDetail(ctx, RotateRequest{
-		ID:       req.ID,
-		IssuerID: req.IssuerID,
-		KeyID:    req.KeyID,
-		KeyType:  req.KeyType,
+		ID:         req.ID,
+		IssuerID:   req.IssuerID,
+		KeyID:      req.KeyID,
+		KeyType:    req.KeyType,
+		TTL:        req.TTL,
+		TemplateID: templateID,
 	})
 }
 

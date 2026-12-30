@@ -330,6 +330,7 @@ func (s *Service) ImportCRL(ctx context.Context, req ImportCRLRequest) (sqlc.Crl
 				SerialNumber:     fmt.Sprintf("%x", entry.SerialNumber),
 				RevocationReason: reason,
 				RevocationTime:   revTime,
+				InvalidityDate:   parseInvalidityDate(entry.Extensions),
 			}); txErr != nil {
 				return pkgerr.Wrap(pkgerr.KindInternal, txErr, "failed to store CRL entry for %s", entry.SerialNumber.Text(16))
 			}

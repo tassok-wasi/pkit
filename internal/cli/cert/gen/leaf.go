@@ -44,10 +44,11 @@ type LeafCmd struct {
 	OCSPURLs              []string `name:"ocsp" help:"OCSP responder URL(s) for Authority Information Access."`
 	CAIssuerURLs          []string `name:"ca-issuer" help:"CA Issuer certificate URL(s) for Authority Information Access."`
 
-	IssuerID   string `name:"iss" help:"ID of the issuing parent certificate."`
-	KeyID      string `name:"kid" short:"k" help:"ID of the key pair; a new key is generated automatically when omitted."`
-	KeyType    string `name:"key-type" help:"Algorithm for the automatically generated key pair (default: ed25519, unless a template supplies it)."`
-	TemplateID string `name:"template" help:"ID of a certificate template to apply."`
+	IssuerID   string   `name:"iss" help:"ID of the issuing parent certificate."`
+	KeyID      string   `name:"kid" short:"k" help:"ID of the key pair; a new key is generated automatically when omitted."`
+	KeyType    string   `name:"key-type" help:"Algorithm for the automatically generated key pair (default: ed25519, unless a template supplies it)."`
+	TemplateID string   `name:"template" help:"ID of a certificate template to apply."`
+	PolicyOIDs []string `name:"policy-oid" help:"Certificate policy OID(s) to embed (repeatable)."`
 }
 
 func (lc *LeafCmd) Run(ctx context.Context, svc *service.Service) error {
@@ -88,6 +89,7 @@ func (lc *LeafCmd) Run(ctx context.Context, svc *service.Service) error {
 		IssuerID:              lc.IssuerID,
 		KeyUsages:             lc.KeyUsages,
 		ExtKeyUsages:          lc.ExtKeyUsages,
+		PolicyOIDs:            lc.PolicyOIDs,
 		TemplateID:            lc.TemplateID,
 		CRLDistributionPoints: lc.CRLDistributionPoints,
 		OCSPURLs:              lc.OCSPURLs,

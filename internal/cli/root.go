@@ -16,6 +16,7 @@ package cli
 
 import (
 	"github.com/tassok-wasi/pkit/internal/cli/audit"
+	"github.com/tassok-wasi/pkit/internal/cli/ceremony"
 	"github.com/tassok-wasi/pkit/internal/cli/cert"
 	"github.com/tassok-wasi/pkit/internal/cli/crl"
 	"github.com/tassok-wasi/pkit/internal/cli/csr"
@@ -31,17 +32,24 @@ import (
 type CLI struct {
 	Color   string `name:"color" enum:"auto,always,never" default:"auto" help:"Color output mode (auto, always, never)."`
 	NoColor bool   `name:"no-color" help:"Disable colored output."`
+	DB      string `name:"db" env:"PKIT_DB" help:"Path to the pkit database file (overrides --home and PKIT_HOME)."`
+	Home    string `name:"home" env:"PKIT_HOME" help:"Base directory for pkit data (default ~/.pkit)."`
+	Profile string `name:"profile" env:"PKIT_PROFILE" help:"Named profile stored under <home>/profiles/<name>."`
 
-	Init     InitCmd              `cmd:"" help:"Initialize the application, environment configuration, and database storage."`
-	Shell    ShellCmd             `cmd:"" help:"Start an interactive session, unlocking the keystore once."`
-	Cert     cert.CertCmd         `cmd:"" help:"Manage X.509 certificates (generate, inspect, verify, renew, revoke, rotate, export)."`
-	Key      key.KeyCmd           `cmd:"" help:"Manage cryptographic key pairs (list, inspect, verify, export, lifecycle)."`
-	CSR      csr.CSRCmd           `cmd:"" help:"Manage Certificate Signing Requests (generate, import, inspect, sign, reject, export)."`
-	CRL      crl.CrlCmd           `cmd:"" help:"Manage Certificate Revocation Lists (generate, inspect, verify, export)."`
-	Keystore keystore.KeystoreCmd `cmd:"" help:"Manage keystore encryption, backups, restore, and integrity checks."`
-	Settings settings.SettingsCmd `cmd:"" help:"View and manage typed keystore settings."`
-	Template template.TemplateCmd `cmd:"" help:"Manage reusable certificate templates."`
-	Audit    audit.AuditCmd       `cmd:"" help:"Query or prune audit events."`
+	Init       InitCmd              `cmd:"" help:"Initialize the application, environment configuration, and database storage."`
+	Shell      ShellCmd             `cmd:"" help:"Start an interactive session, unlocking the keystore once."`
+	Doctor     DoctorCmd            `cmd:"" help:"Check keystore integrity, audit chain, certificates, keys, and CRLs for issues."`
+	Ceremony   ceremony.CeremonyCmd `cmd:"" help:"Run offline CA ceremony steps: request, sign, and accept certificates."`
+	Completion CompletionCmd        `cmd:"" help:"Generate shell completion scripts (bash, zsh, fish)."`
+	Man        ManCmd               `cmd:"" help:"Generate a roff man page for pkit."`
+	Cert       cert.CertCmd         `cmd:"" help:"Manage X.509 certificates (generate, inspect, verify, renew, revoke, rotate, export)."`
+	Key        key.KeyCmd           `cmd:"" help:"Manage cryptographic key pairs (list, inspect, verify, export, lifecycle)."`
+	CSR        csr.CSRCmd           `cmd:"" help:"Manage Certificate Signing Requests (generate, import, inspect, sign, reject, export)."`
+	CRL        crl.CrlCmd           `cmd:"" help:"Manage Certificate Revocation Lists (generate, inspect, verify, export)."`
+	Keystore   keystore.KeystoreCmd `cmd:"" help:"Manage keystore encryption, backups, restore, and integrity checks."`
+	Settings   settings.SettingsCmd `cmd:"" help:"View and manage typed keystore settings."`
+	Template   template.TemplateCmd `cmd:"" help:"Manage reusable certificate templates."`
+	Audit      audit.AuditCmd       `cmd:"" help:"Query or prune audit events."`
 }
 
 // ApplyUI applies the global color flags to the UI package.

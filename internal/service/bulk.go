@@ -34,8 +34,12 @@ const (
 
 // BulkRequest describes a set of entity IDs to act on and an optional reason.
 type BulkRequest struct {
-	IDs    []string `json:"ids"`
-	Reason string   `json:"reason,omitempty"`
+	IDs            []string   `json:"ids"`
+	Reason         string     `json:"reason,omitempty"`
+	InvalidityDate *time.Time `json:"invalidity_date,omitempty"`
+	KeepKey        bool       `json:"keep_key,omitempty"`
+	RotateKey      bool       `json:"rotate_key,omitempty"`
+	KeyType        string     `json:"key_type,omitempty"`
 }
 
 // BulkItemResult reports the outcome for a single bulk item.
@@ -102,7 +106,7 @@ func (s *Service) BulkRevokeCertificates(ctx context.Context, req BulkRequest) (
 		if getErr != nil {
 			return "", "", dbError("certificate", getErr)
 		}
-		return rec.CommonName, "", s.RevokeCertificate(ctx, id, req.Reason)
+		return rec.CommonName, "", s.RevokeCertificateWithOptions(ctx, id, RevokeOptions{Reason: req.Reason, InvalidityDate: req.InvalidityDate})
 	}), nil
 }
 
@@ -136,10 +140,15 @@ func (s *Service) BulkDeleteCRLs(ctx context.Context, req BulkRequest) (BulkResu
 	}), nil
 }
 
-// BulkRenewCertificates renews each certificate independently, generating a new
-// key and revoking the previous certificate for each success.
+// BulkRenewCertificates renews each certificate independently and revokes the
+// previous certificate for each success. Key reuse follows explicit request
+// flags or the configured certificate.renewal_key_strategy setting.
 func (s *Service) BulkRenewCertificates(ctx context.Context, req BulkRequest) (BulkResult, error) {
 	ids, err := normalizeBulkIDs(req.IDs)
+	if err != nil {
+		return BulkResult{}, err
+	}
+	keepKey, err := s.resolveKeyStrategy(ctx, req.KeepKey, req.RotateKey)
 	if err != nil {
 		return BulkResult{}, err
 	}
@@ -148,12 +157,38 @@ func (s *Service) BulkRenewCertificates(ctx context.Context, req BulkRequest) (B
 		if getErr != nil {
 			return "", "", dbError("certificate", getErr)
 		}
-		detail, renewErr := s.RenewCertificate(ctx, RenewCertificateRequest{ID: id})
+		detail, renewErr := s.RenewCertificate(ctx, RenewCertificateRequest{ID: id, KeepKey: keepKey, KeyType: req.KeyType})
 		if renewErr != nil {
 			return rec.CommonName, "", renewErr
 		}
 		return detail.CommonName, detail.ID, nil
 	}), nil
+}
+
+// resolveKeyStrategy applies explicit keep/rotate flags or falls back to the
+// configured renewal key strategy setting.
+func (s *Service) resolveKeyStrategy(ctx context.Context, keepKey, rotateKey bool) (bool, error) {
+	if keepKey && rotateKey {
+		return false, pkgerr.Validation("keep-key and rotate-key are mutually exclusive")
+	}
+	if keepKey {
+		return true, nil
+	}
+	if rotateKey {
+		return false, nil
+	}
+	raw, err := s.GetSetting(ctx, SettingRenewalKeyStrategy)
+	if err != nil {
+		return false, err
+	}
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "reuse":
+		return true, nil
+	case "rotate", "":
+		return false, nil
+	default:
+		return false, pkgerr.Validation("certificate.renewal_key_strategy setting %q must be rotate or reuse", raw)
+	}
 }
 
 // BulkRejectCSRs rejects each pending CSR independently.
@@ -189,7 +224,10 @@ func (s *Service) BulkDeleteKeys(ctx context.Context, req BulkRequest) (BulkResu
 // RenewExpiringRequest configures bulk renewal; WithinDays <= 0 uses the
 // certificate.renewal_window_days setting.
 type RenewExpiringRequest struct {
-	WithinDays int `json:"within_days"`
+	WithinDays int    `json:"within_days"`
+	KeepKey    bool   `json:"keep_key,omitempty"`
+	RotateKey  bool   `json:"rotate_key,omitempty"`
+	KeyType    string `json:"key_type,omitempty"`
 }
 
 // RenewExpiringCertificates renews all certificates inside the renewal window.
@@ -209,6 +247,10 @@ func (s *Service) RenewExpiringCertificates(ctx context.Context, req RenewExpiri
 		days = parsed
 	}
 
+	keepKey, err := s.resolveKeyStrategy(ctx, req.KeepKey, req.RotateKey)
+	if err != nil {
+		return BulkResult{}, err
+	}
 	expiring, err := s.ListExpiringCertificates(ctx, time.Duration(days)*24*time.Hour)
 	if err != nil {
 		return BulkResult{}, err
@@ -223,7 +265,7 @@ func (s *Service) RenewExpiringCertificates(ctx context.Context, req RenewExpiri
 			result.Items = append(result.Items, item)
 			continue
 		}
-		detail, renewErr := s.RenewCertificate(ctx, RenewCertificateRequest{ID: cert.ID})
+		detail, renewErr := s.RenewCertificate(ctx, RenewCertificateRequest{ID: cert.ID, KeepKey: keepKey, KeyType: req.KeyType})
 		if renewErr != nil {
 			item.Status = BulkStatusFailed
 			item.Message = renewErr.Error()

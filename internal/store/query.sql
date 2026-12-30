@@ -251,6 +251,7 @@ SET
   is_revoked = COALESCE(sqlc.narg('is_revoked'), is_revoked),
   revocation_reason = COALESCE(sqlc.narg('revocation_reason'), revocation_reason),
   revocation_time = COALESCE(sqlc.narg('revocation_time'), revocation_time),
+  invalidity_date = COALESCE(sqlc.narg('invalidity_date'), invalidity_date),
   not_before = COALESCE(sqlc.narg('not_before'), not_before),
   not_after = COALESCE(sqlc.narg('not_after'), not_after),
   certificate_pem = COALESCE(sqlc.narg('certificate_pem'), certificate_pem)
@@ -263,6 +264,7 @@ SET
     is_revoked = COALESCE(sqlc.arg('is_revoked'), is_revoked),
     revocation_reason = COALESCE(sqlc.arg('revocation_reason'), revocation_reason),
     revocation_time = COALESCE(sqlc.arg('revocation_time'), revocation_time),
+    invalidity_date = COALESCE(sqlc.arg('invalidity_date'), invalidity_date),
     status = COALESCE(sqlc.arg('status'), status)
 WHERE serial_number = sqlc.arg('serial_number')
 RETURNING *;
@@ -425,13 +427,15 @@ INSERT INTO crl_entries (
     certificate_id,
     serial_number,
     revocation_reason,
-    revocation_time
+    revocation_time,
+    invalidity_date
 ) VALUES (
     sqlc.arg('crl_id'),
     sqlc.arg('certificate_id'),
     sqlc.arg('serial_number'),
     sqlc.arg('revocation_reason'),
-    sqlc.arg('revocation_time')
+    sqlc.arg('revocation_time'),
+    sqlc.arg('invalidity_date')
 );
 
 -- name: CountCRLEntriesByCRL :many
@@ -440,7 +444,7 @@ FROM crl_entries
 GROUP BY crl_id;
 
 -- name: ListCRLEntries :many
-SELECT crl_id, certificate_id, serial_number, revocation_reason, revocation_time
+SELECT crl_id, certificate_id, serial_number, revocation_reason, revocation_time, invalidity_date
 FROM crl_entries
 WHERE crl_id = sqlc.arg('crl_id')
 ORDER BY serial_number ASC;
@@ -470,7 +474,17 @@ INSERT INTO certificate_templates (
     country,
     crl_distribution_points,
     ocsp_urls,
-    ca_issuer_urls
+    ca_issuer_urls,
+    permitted_dns_domains,
+    excluded_dns_domains,
+    permitted_ip_ranges,
+    excluded_ip_ranges,
+    permitted_email_addresses,
+    excluded_email_addresses,
+    permitted_uri_domains,
+    excluded_uri_domains,
+    policy_oids,
+    inhibit_any_policy
 ) VALUES (
     sqlc.arg('name'),
     sqlc.arg('description'),
@@ -489,7 +503,17 @@ INSERT INTO certificate_templates (
     sqlc.arg('country'),
     sqlc.arg('crl_distribution_points'),
     sqlc.arg('ocsp_urls'),
-    sqlc.arg('ca_issuer_urls')
+    sqlc.arg('ca_issuer_urls'),
+    sqlc.arg('permitted_dns_domains'),
+    sqlc.arg('excluded_dns_domains'),
+    sqlc.arg('permitted_ip_ranges'),
+    sqlc.arg('excluded_ip_ranges'),
+    sqlc.arg('permitted_email_addresses'),
+    sqlc.arg('excluded_email_addresses'),
+    sqlc.arg('permitted_uri_domains'),
+    sqlc.arg('excluded_uri_domains'),
+    sqlc.arg('policy_oids'),
+    sqlc.arg('inhibit_any_policy')
 )
 RETURNING *;
 
@@ -513,6 +537,16 @@ SET name = sqlc.arg('name'),
     crl_distribution_points = sqlc.arg('crl_distribution_points'),
     ocsp_urls = sqlc.arg('ocsp_urls'),
     ca_issuer_urls = sqlc.arg('ca_issuer_urls'),
+    permitted_dns_domains = sqlc.arg('permitted_dns_domains'),
+    excluded_dns_domains = sqlc.arg('excluded_dns_domains'),
+    permitted_ip_ranges = sqlc.arg('permitted_ip_ranges'),
+    excluded_ip_ranges = sqlc.arg('excluded_ip_ranges'),
+    permitted_email_addresses = sqlc.arg('permitted_email_addresses'),
+    excluded_email_addresses = sqlc.arg('excluded_email_addresses'),
+    permitted_uri_domains = sqlc.arg('permitted_uri_domains'),
+    excluded_uri_domains = sqlc.arg('excluded_uri_domains'),
+    policy_oids = sqlc.arg('policy_oids'),
+    inhibit_any_policy = sqlc.arg('inhibit_any_policy'),
     updated_at = CURRENT_TIMESTAMP
 WHERE id = sqlc.arg('id')
 RETURNING *;
@@ -625,3 +659,6 @@ WHERE id NOT IN (
     ORDER BY occurred_at DESC, rowid DESC
     LIMIT sqlc.arg('keep')
 );
+
+-- name: ListCertificateRecords :many
+SELECT * FROM certificates ORDER BY rowid ASC;

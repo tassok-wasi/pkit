@@ -39,9 +39,19 @@ type CACmd struct {
 	OCSPURLs              []string `name:"ocsp" help:"OCSP responder URL(s) for Authority Information Access."`
 	CAIssuerURLs          []string `name:"ca-issuer" help:"CA Issuer certificate URL(s) for Authority Information Access."`
 
-	KeyID      string `name:"kid" short:"k" help:"ID of the key pair; a new key is generated automatically when omitted."`
-	KeyType    string `name:"key-type" help:"Algorithm for the automatically generated key pair (default: ed25519, unless a template supplies it)."`
-	TemplateID string `name:"template" help:"ID of a certificate template to apply."`
+	KeyID                   string   `name:"kid" short:"k" help:"ID of the key pair; a new key is generated automatically when omitted."`
+	KeyType                 string   `name:"key-type" help:"Algorithm for the automatically generated key pair (default: ed25519, unless a template supplies it)."`
+	TemplateID              string   `name:"template" help:"ID of a certificate template to apply."`
+	PermittedDNSDomains     []string `name:"permitted-dns" help:"Permitted DNS name constraint(s) for this CA."`
+	ExcludedDNSDomains      []string `name:"excluded-dns" help:"Excluded DNS name constraint(s) for this CA."`
+	PermittedIPRanges       []string `name:"permitted-ip" help:"Permitted IP/CIDR name constraint(s) for this CA."`
+	ExcludedIPRanges        []string `name:"excluded-ip" help:"Excluded IP/CIDR name constraint(s) for this CA."`
+	PermittedEmailAddresses []string `name:"permitted-email" help:"Permitted email name constraint(s) for this CA."`
+	ExcludedEmailAddresses  []string `name:"excluded-email" help:"Excluded email name constraint(s) for this CA."`
+	PermittedURIDomains     []string `name:"permitted-uri" help:"Permitted URI domain name constraint(s) for this CA."`
+	ExcludedURIDomains      []string `name:"excluded-uri" help:"Excluded URI domain name constraint(s) for this CA."`
+	PolicyOIDs              []string `name:"policy-oid" help:"Certificate policy OID(s) to embed (repeatable)."`
+	InhibitAnyPolicy        *int     `name:"inhibit-any-policy" help:"inhibitAnyPolicy value for a CA certificate (0 or greater)."`
 }
 
 func (cc *CACmd) Run(ctx context.Context, svc *service.Service) error {
@@ -61,14 +71,24 @@ func (cc *CACmd) Run(ctx context.Context, svc *service.Service) error {
 			PostalCode:         cc.PostalCode,
 			CommonName:         cc.CommonName,
 		},
-		TTL:                   ttl,
-		KeyID:                 cc.KeyID,
-		KeyType:               cc.KeyType,
-		KeyUsages:             cc.KeyUsages,
-		TemplateID:            cc.TemplateID,
-		CRLDistributionPoints: cc.CRLDistributionPoints,
-		OCSPURLs:              cc.OCSPURLs,
-		CAIssuerURLs:          cc.CAIssuerURLs,
+		TTL:                     ttl,
+		KeyID:                   cc.KeyID,
+		KeyType:                 cc.KeyType,
+		KeyUsages:               cc.KeyUsages,
+		PermittedDNSDomains:     cc.PermittedDNSDomains,
+		ExcludedDNSDomains:      cc.ExcludedDNSDomains,
+		PermittedIPRanges:       cc.PermittedIPRanges,
+		ExcludedIPRanges:        cc.ExcludedIPRanges,
+		PermittedEmailAddresses: cc.PermittedEmailAddresses,
+		ExcludedEmailAddresses:  cc.ExcludedEmailAddresses,
+		PermittedURIDomains:     cc.PermittedURIDomains,
+		ExcludedURIDomains:      cc.ExcludedURIDomains,
+		PolicyOIDs:              cc.PolicyOIDs,
+		InhibitAnyPolicy:        cc.InhibitAnyPolicy,
+		TemplateID:              cc.TemplateID,
+		CRLDistributionPoints:   cc.CRLDistributionPoints,
+		OCSPURLs:                cc.OCSPURLs,
+		CAIssuerURLs:            cc.CAIssuerURLs,
 	})
 	if err != nil {
 		return err

@@ -62,6 +62,7 @@ type Querier interface {
 	ListCRLs(ctx context.Context, arg ListCRLsParams) ([]Crl, error)
 	ListCSRSANs(ctx context.Context, csrID string) ([]CsrSan, error)
 	ListCSRs(ctx context.Context, arg ListCSRsParams) ([]ListCSRsRow, error)
+	ListCertificateRecords(ctx context.Context) ([]Certificate, error)
 	ListCertificateSANs(ctx context.Context, certificateID string) ([]CertificateSan, error)
 	ListCertificateTemplateSANs(ctx context.Context, templateID string) ([]CertificateTemplateSan, error)
 	ListCertificateTemplates(ctx context.Context) ([]CertificateTemplate, error)

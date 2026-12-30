@@ -46,6 +46,7 @@ CREATE TABLE IF NOT EXISTS certificates (
     is_revoked INTEGER DEFAULT 0,
     revocation_reason INTEGER,
     revocation_time DATETIME,
+    invalidity_date DATETIME,
     certificate_pem TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'ACTIVE',
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -126,6 +127,7 @@ CREATE TABLE IF NOT EXISTS crl_entries (
     serial_number TEXT NOT NULL,
     revocation_reason INTEGER,
     revocation_time DATETIME,
+    invalidity_date DATETIME,
     PRIMARY KEY (crl_id, serial_number),
     FOREIGN KEY (crl_id) REFERENCES crls(id) ON DELETE CASCADE,
     FOREIGN KEY (certificate_id) REFERENCES certificates(id) ON DELETE SET NULL
@@ -153,6 +155,16 @@ CREATE TABLE IF NOT EXISTS certificate_templates (
     crl_distribution_points TEXT,
     ocsp_urls TEXT,
     ca_issuer_urls TEXT,
+    permitted_dns_domains TEXT,
+    excluded_dns_domains TEXT,
+    permitted_ip_ranges TEXT,
+    excluded_ip_ranges TEXT,
+    permitted_email_addresses TEXT,
+    excluded_email_addresses TEXT,
+    permitted_uri_domains TEXT,
+    excluded_uri_domains TEXT,
+    policy_oids TEXT,
+    inhibit_any_policy INTEGER,
     CHECK (cert_type IN ('CA', 'INTERMEDIATE', 'LEAF'))
 );
 
@@ -228,4 +240,4 @@ CREATE INDEX IF NOT EXISTS idx_audit_event_type ON audit_events(event_type);
 CREATE INDEX IF NOT EXISTS idx_audit_actor ON audit_events(actor);
 CREATE INDEX IF NOT EXISTS idx_audit_source ON audit_events(source);
 
-PRAGMA user_version = 8;
+PRAGMA user_version = 9;

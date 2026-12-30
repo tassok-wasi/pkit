@@ -65,6 +65,12 @@ func (g *GUIService) AuditCatalog() AuditCatalog {
 	return AuditCatalogValues()
 }
 
+// GetNotifications returns current expiry, CRL, pending-CSR, health, and
+// maintenance notifications for GUI display.
+func (g *GUIService) GetNotifications(ctx context.Context) ([]Notification, error) {
+	return g.svc.GetNotifications(ctx)
+}
+
 // Keystore lifecycle and backups.
 
 func (g *GUIService) IsKeystoreInitialized(ctx context.Context) (bool, error) {

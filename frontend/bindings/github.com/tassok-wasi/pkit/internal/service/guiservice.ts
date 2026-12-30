@@ -171,6 +171,14 @@ export function GetKeyDetail(id: string): $CancellablePromise<$models.KeyDetail>
     return $Call.ByID(3126017599, id);
 }
 
+/**
+ * GetNotifications returns current expiry, CRL, pending-CSR, health, and
+ * maintenance notifications for GUI display.
+ */
+export function GetNotifications(): $CancellablePromise<$models.Notification[] | null> {
+    return $Call.ByID(1571908849);
+}
+
 export function GetSetting(key: string): $CancellablePromise<string> {
     return $Call.ByID(772758797, key);
 }

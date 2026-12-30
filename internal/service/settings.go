@@ -31,8 +31,10 @@ import (
 type SettingType string
 
 const (
-	SettingTypeInt  SettingType = "int"
-	SettingTypeBool SettingType = "bool"
+	SettingTypeInt    SettingType = "int"
+	SettingTypeBool   SettingType = "bool"
+	SettingTypeString SettingType = "string"
+	SettingTypeEnum   SettingType = "enum"
 )
 
 // Typed setting keys. Unknown non-reserved keys remain available as raw
@@ -43,6 +45,16 @@ const (
 	SettingRenewalWindowDays       = "certificate.renewal_window_days"
 	SettingExpiryWarningDays       = "notifications.expiry_warning_days"
 	SettingAutoLockMinutes         = "security.auto_lock_minutes"
+	SettingRenewalKeyStrategy      = "certificate.renewal_key_strategy"
+
+	SettingBackgroundTickSeconds          = "background.tick_interval_seconds"
+	SettingBackgroundCRLRefreshMinutes    = "background.crl_refresh_interval_minutes"
+	SettingBackgroundRenewalMinutes       = "background.renewal_interval_minutes"
+	SettingBackgroundNotificationsMinutes = "background.notifications_interval_minutes"
+	SettingBackgroundBackupMinutes        = "background.backup_interval_minutes"
+	SettingBackgroundHealthCheckMinutes   = "background.health_check_interval_minutes"
+	SettingBackgroundAutoBackupKeepCount  = "background.auto_backup_keep_count"
+	SettingPendingCSRAgeDays              = "notifications.pending_csr_age_days"
 )
 
 // SettingDefinition describes a known typed setting.
@@ -51,6 +63,7 @@ type SettingDefinition struct {
 	Type        SettingType `json:"type"`
 	Default     string      `json:"default"`
 	Description string      `json:"description"`
+	Allowed     []string    `json:"allowed,omitempty"`
 	allowZero   bool
 }
 
@@ -77,13 +90,77 @@ var settingDefinitions = map[string]SettingDefinition{
 		Key:         SettingExpiryWarningDays,
 		Type:        SettingTypeInt,
 		Default:     "7",
-		Description: "Days before expiry to show certificate expiry warnings.",
+		Description: "Days before expiry to show certificate expiry warnings (0 disables expiry warnings).",
+		allowZero:   true,
 	},
 	SettingAutoLockMinutes: {
 		Key:         SettingAutoLockMinutes,
 		Type:        SettingTypeInt,
 		Default:     "15",
 		Description: "Minutes of GUI inactivity before the keystore locks automatically (0 disables auto-lock).",
+		allowZero:   true,
+	},
+	SettingRenewalKeyStrategy: {
+		Key:         SettingRenewalKeyStrategy,
+		Type:        SettingTypeEnum,
+		Default:     "rotate",
+		Allowed:     []string{"rotate", "reuse"},
+		Description: "Default key strategy for bulk and expiring certificate renewals (rotate or reuse).",
+	},
+	SettingBackgroundTickSeconds: {
+		Key:         SettingBackgroundTickSeconds,
+		Type:        SettingTypeInt,
+		Default:     "30",
+		Description: "Background maintenance loop tick interval in seconds (0 stops the loop until process restart).",
+		allowZero:   true,
+	},
+	SettingBackgroundCRLRefreshMinutes: {
+		Key:         SettingBackgroundCRLRefreshMinutes,
+		Type:        SettingTypeInt,
+		Default:     "60",
+		Description: "Minutes between automatic refreshes of expired CRLs (0 disables).",
+		allowZero:   true,
+	},
+	SettingBackgroundRenewalMinutes: {
+		Key:         SettingBackgroundRenewalMinutes,
+		Type:        SettingTypeInt,
+		Default:     "0",
+		Description: "Minutes between automatic certificate renewal checks (0 disables, opt-in).",
+		allowZero:   true,
+	},
+	SettingBackgroundNotificationsMinutes: {
+		Key:         SettingBackgroundNotificationsMinutes,
+		Type:        SettingTypeInt,
+		Default:     "15",
+		Description: "Minutes between notification scans (0 disables).",
+		allowZero:   true,
+	},
+	SettingBackgroundBackupMinutes: {
+		Key:         SettingBackgroundBackupMinutes,
+		Type:        SettingTypeInt,
+		Default:     "0",
+		Description: "Minutes between automatic keystore backups (0 disables, opt-in).",
+		allowZero:   true,
+	},
+	SettingBackgroundHealthCheckMinutes: {
+		Key:         SettingBackgroundHealthCheckMinutes,
+		Type:        SettingTypeInt,
+		Default:     "360",
+		Description: "Minutes between periodic health checks (0 disables).",
+		allowZero:   true,
+	},
+	SettingBackgroundAutoBackupKeepCount: {
+		Key:         SettingBackgroundAutoBackupKeepCount,
+		Type:        SettingTypeInt,
+		Default:     "10",
+		Description: "Number of newest keystore backups to keep after automatic backup (0 keeps all).",
+		allowZero:   true,
+	},
+	SettingPendingCSRAgeDays: {
+		Key:         SettingPendingCSRAgeDays,
+		Type:        SettingTypeInt,
+		Default:     "7",
+		Description: "Days a CSR must remain pending before it triggers a notification (0 disables).",
 		allowZero:   true,
 	},
 }
@@ -131,6 +208,16 @@ func normalizeSettingValue(def SettingDefinition, value string) (string, error) 
 			return "", pkgerr.Validation("setting %q must be true or false", def.Key)
 		}
 		return strconv.FormatBool(parsed), nil
+	case SettingTypeString:
+		return strings.TrimSpace(value), nil
+	case SettingTypeEnum:
+		normalized := strings.ToLower(strings.TrimSpace(value))
+		for _, allowed := range def.Allowed {
+			if normalized == strings.ToLower(allowed) {
+				return normalized, nil
+			}
+		}
+		return "", pkgerr.Validation("setting %q must be one of %s", def.Key, strings.Join(def.Allowed, ", "))
 	default:
 		return value, nil
 	}
