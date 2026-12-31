@@ -40,7 +40,6 @@ func TestServiceErrorKindMapping(t *testing.T) {
 		}
 	}
 
-	// not_found
 	_, err := svc.GetKey(testCtx, "missing-"+suffix)
 	assertKind("GetKey missing", err, pkgerr.KindNotFound)
 	_, err = svc.GetCertificate(testCtx, "missing-"+suffix)
@@ -50,7 +49,6 @@ func TestServiceErrorKindMapping(t *testing.T) {
 	_, err = svc.GetCRL(testCtx, "missing-"+suffix)
 	assertKind("GetCRL missing", err, pkgerr.KindNotFound)
 
-	// validation
 	_, err = svc.GenerateKey(testCtx, GenerateKeyRequest{Name: " "})
 	assertKind("GenerateKey empty name", err, pkgerr.KindValidation)
 	_, err = svc.IssueCertificate(testCtx, IssueRequest{NotBefore: time.Now(), NotAfter: time.Now().Add(-time.Hour)})
@@ -59,7 +57,6 @@ func TestServiceErrorKindMapping(t *testing.T) {
 	_, err = svc.SetSetting(testCtx, WrappedDEKSettingKey, "tampered")
 	assertKind("SetSetting reserved", err, pkgerr.KindValidation)
 
-	// conflict
 	keyName := "error-kind-key-" + suffix
 	key, err := svc.GenerateKey(testCtx, GenerateKeyRequest{KeyType: "ed25519", Name: keyName})
 	if err != nil {
@@ -68,7 +65,6 @@ func TestServiceErrorKindMapping(t *testing.T) {
 	_, err = svc.GenerateKey(testCtx, GenerateKeyRequest{KeyType: "ed25519", Name: keyName})
 	assertKind("GenerateKey duplicate", err, pkgerr.KindConflict)
 
-	// in_use
 	cert, err := svc.IssueCertificate(testCtx, IssueRequest{
 		Type:      pki.TypeRootCA,
 		Subject:   pkix.Name{CommonName: "Error Kind Root " + suffix},
@@ -82,13 +78,11 @@ func TestServiceErrorKindMapping(t *testing.T) {
 	}
 	assertKind("DeleteKey in use", svc.DeleteKey(testCtx, key.ID), pkgerr.KindInUse)
 
-	// unsupported
 	_, err = svc.RenderCertificate(testCtx, ExportRequest{ID: cert.ID, Format: "jpeg"})
 	assertKind("RenderCertificate unsupported format", err, pkgerr.KindUnsupported)
 	_, _, err = svc.RenderKey(testCtx, ExportKeyRequest{ID: key.ID, Format: "jpeg"})
 	assertKind("RenderKey unsupported format", err, pkgerr.KindUnsupported)
 
-	// internal (closed database)
 	closedDB, err := testutil.InitializeTestDB(fmt.Sprintf("closed-db-%s", suffix), store.Schema)
 	if err != nil {
 		t.Fatalf("InitializeTestDB: %v", err)

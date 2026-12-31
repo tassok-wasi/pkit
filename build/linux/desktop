@@ -1,13 +1,13 @@
 [Desktop Entry]
-Version=1.0
-Name=My Product
-Comment=A pkit application
-# The Exec line includes %u to pass the URL to the application
-Exec=/usr/local/bin/pkit %u
-Terminal=false
 Type=Application
+Name=pkit
+Exec=pkit
 Icon=pkit
-Categories=Utility;
-StartupWMClass=pkit
-
- 
+Categories=Development;
+Comment=Local PKI management toolkit
+Terminal=false
+Keywords=pkit;PKI;certificate;X.509;CSR;CRL;
+Version=1.0
+GenericName=PKI Manager
+StartupNotify=true
+StartupWMClass=io.github.tassok_wasi.pkit

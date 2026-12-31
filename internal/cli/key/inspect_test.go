@@ -22,8 +22,7 @@ import (
 	"github.com/tassok-wasi/pkit/internal/store/sqlc"
 )
 
-func TestInspectCmd_Run(t *testing.T) {
-	// Seed keys for each supported type
+func TestInspectCmd(t *testing.T) {
 	algos := []string{"ed25519", "ecdsa-256", "rsa-2048"}
 	keyIDs := make(map[string]string)
 

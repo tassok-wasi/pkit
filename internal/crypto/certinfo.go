@@ -63,14 +63,13 @@ func GetKeyDetails(key any) (algoType string, sizeInfo string) {
 	return algoType, sizeInfo
 }
 
-// Structural definition for parsing RFC 5280 Authority Key Identifier
+// authKeyIdentifier mirrors the RFC 5280 AuthorityKeyIdentifier structure.
 type authKeyIdentifier struct {
 	KeyIdentifier []byte `asn1:"optional,tag:0"`
 }
 
 // ExtractAuthorityKeyID extracts the raw AKID bytes from a certificate extensions block.
 func ExtractAuthorityKeyID(cert *x509.Certificate) ([]byte, error) {
-	// OID 2.5.29.35 represents Authority Key Identifier
 	for _, ext := range cert.Extensions {
 		if ext.Id.Equal([]int{2, 5, 29, 35}) {
 			var akid authKeyIdentifier
@@ -84,7 +83,7 @@ func ExtractAuthorityKeyID(cert *x509.Certificate) ([]byte, error) {
 	return nil, fmt.Errorf("authority key identifier extension not found")
 }
 
-// IsSelfSigned checks if a certificate's subject matches its issuer (Self-signed Root CA check).
+// IsSelfSigned reports whether the certificate's issuer matches its subject.
 func IsSelfSigned(cert *x509.Certificate) bool {
 	return cert.Subject.String() == cert.Issuer.String()
 }

@@ -104,7 +104,6 @@ func TestQueryAuditEventsAndPrune(t *testing.T) {
 	if err != nil {
 		t.Fatalf("QueryAuditEvents after prune: %v", err)
 	}
-	// Two kept events plus the prune event itself.
 	if all.Total != 3 {
 		t.Fatalf("total after keep latest = %d, want 3", all.Total)
 	}

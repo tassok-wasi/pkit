@@ -26,7 +26,7 @@ import (
 	"github.com/tassok-wasi/pkit/internal/store/sqlc"
 )
 
-func TestInspectCmd_Run(t *testing.T) {
+func TestInspectCmd(t *testing.T) {
 	kp, _ := pki.GetKey(pki.ED25519)
 	privKeyPem, pubKeyPem, err := crypto.MarshalKeys(kp.PrivateKey, kp.PublicKey)
 	if err != nil {

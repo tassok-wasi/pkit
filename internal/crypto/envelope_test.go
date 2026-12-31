@@ -116,7 +116,6 @@ func TestActiveDEKLifecycle(t *testing.T) {
 	if !bytes.Equal(got, dek) {
 		t.Fatal("active DEK mismatch")
 	}
-	// Mutating the returned copy must not affect the active key.
 	got[0] ^= 0xff
 	again, err := GetActiveDEK()
 	if err != nil {

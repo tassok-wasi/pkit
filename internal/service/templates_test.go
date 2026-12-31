@@ -76,7 +76,6 @@ func TestTemplateApplicationDuringIssuanceAndSigning(t *testing.T) {
 		t.Fatalf("CreateCertificateTemplateDetail: %v", err)
 	}
 
-	// Template fills omitted type, TTL, algorithm, and usages.
 	cert, err := svc.IssueCertificateDetail(ctx, IssueRequest{
 		Subject:    pkix.Name{CommonName: "templated-" + suffix + ".example.test"},
 		IssuerID:   root.ID,
@@ -98,7 +97,6 @@ func TestTemplateApplicationDuringIssuanceAndSigning(t *testing.T) {
 		t.Fatalf("templated validity = %v, want ~24h", got)
 	}
 
-	// Explicit values override template defaults.
 	override, err := svc.IssueCertificateDetail(ctx, IssueRequest{
 		Type:       pki.TypeLeaf,
 		Subject:    pkix.Name{CommonName: "override-" + suffix + ".example.test"},
@@ -118,7 +116,6 @@ func TestTemplateApplicationDuringIssuanceAndSigning(t *testing.T) {
 		t.Fatalf("override validity = %v, want ~1h", got)
 	}
 
-	// Unsafe explicit override is rejected by PKI rules.
 	if _, err := svc.IssueCertificate(ctx, IssueRequest{
 		Subject:    pkix.Name{CommonName: "unsafe-" + suffix},
 		IssuerID:   root.ID,
@@ -128,7 +125,6 @@ func TestTemplateApplicationDuringIssuanceAndSigning(t *testing.T) {
 		t.Fatalf("unsafe leaf key usage kind error = %v, want validation", err)
 	}
 
-	// CSR signing applies the template and records its ID.
 	csr, err := svc.GenerateCSRDetail(ctx, GenerateCSRRequest{
 		Subject: pkix.Name{CommonName: "csr-template-" + suffix},
 		KeyType: "ecdsa-256",
@@ -151,7 +147,6 @@ func TestTemplateApplicationDuringIssuanceAndSigning(t *testing.T) {
 		t.Fatalf("signed validity = %v, want ~24h", got)
 	}
 
-	// Deleting the template sets template_id to NULL without affecting certs.
 	if err := svc.DeleteCertificateTemplate(ctx, tpl.ID); err != nil {
 		t.Fatalf("DeleteCertificateTemplate: %v", err)
 	}
@@ -210,7 +205,6 @@ func TestKeylessExternalCSRFlows(t *testing.T) {
 
 	cert := externalCert("external-" + suffix + ".example.test")
 
-	// Summary and detail expose keyless flag; verify chain still works.
 	page, err := svc.QueryCertificates(ctx, ListCertificatesRequest{Search: cert.CommonName})
 	if err != nil || len(page.Items) != 1 || !page.Items[0].IsKeyless {
 		t.Fatalf("QueryCertificates keyless flag = %+v, err=%v", page, err)
@@ -219,12 +213,10 @@ func TestKeylessExternalCSRFlows(t *testing.T) {
 		t.Fatalf("VerifyCertificateChain keyless: %v", err)
 	}
 
-	// Bundle export refuses keyless certs.
 	if _, err := svc.RenderCertificateBundle(ctx, ExportBundleRequest{ID: cert.ID}); !pkgerr.IsKind(err, pkgerr.KindUnsupported) {
 		t.Fatalf("RenderCertificateBundle keyless kind error = %v, want unsupported", err)
 	}
 
-	// Renewing keyless cert with same key is rejected; new key succeeds.
 	if _, err := svc.RenewCertificate(ctx, RenewCertificateRequest{ID: cert.ID, KeepKey: true}); !pkgerr.IsKind(err, pkgerr.KindValidation) {
 		t.Fatalf("RenewCertificate keyless KeepKey kind error = %v, want validation", err)
 	}
@@ -236,7 +228,6 @@ func TestKeylessExternalCSRFlows(t *testing.T) {
 		t.Fatalf("rotated keyless detail = %+v", rotated)
 	}
 
-	// CSR-signed certificates have a typed in-use dependency on deletion.
 	toDelete := externalCert("delete-" + suffix + ".example.test")
 	if err := svc.DeleteCertificate(ctx, toDelete.ID); !pkgerr.IsKind(err, pkgerr.KindInUse) {
 		t.Fatalf("DeleteCertificate CSR-signed kind error = %v, want in_use", err)
@@ -245,7 +236,6 @@ func TestKeylessExternalCSRFlows(t *testing.T) {
 		t.Fatalf("certificate should remain after rejected delete: %v", err)
 	}
 
-	// Ensure no private-key PEM leaked in DTO JSON.
 	encoded := mustJSON(t, rotated)
 	if strings.Contains(encoded, "PRIVATE KEY") || strings.Contains(encoded, "PKIT ENCRYPTED") {
 		t.Fatalf("certificate detail leaked private key material: %s", encoded)
@@ -286,7 +276,6 @@ func TestTemplateSubjectAndSANDefaults(t *testing.T) {
 		t.Fatalf("unexpected template detail: %+v", tpl)
 	}
 
-	// Issuance with an empty subject and SANs inherits all template profile defaults.
 	cert, err := svc.IssueCertificateDetail(ctx, IssueRequest{
 		IssuerID:   root.ID,
 		TemplateID: tpl.ID,
@@ -315,7 +304,6 @@ func TestTemplateSubjectAndSANDefaults(t *testing.T) {
 		}
 	}
 
-	// Explicit subject/SAN values override template defaults per field/kind.
 	override, err := svc.IssueCertificateDetail(ctx, IssueRequest{
 		IssuerID:   root.ID,
 		TemplateID: tpl.ID,
@@ -341,7 +329,6 @@ func TestTemplateSubjectAndSANDefaults(t *testing.T) {
 		t.Fatalf("expected explicit DNS and template email, got %+v", override.SANs)
 	}
 
-	// Updating the template replaces SANs instead of appending duplicates.
 	tpl.SANs = []SAN{{Kind: "DNS", Value: "updated-" + suffix + ".example.test"}}
 	updated, err := svc.UpdateCertificateTemplateDetail(ctx, tpl.ID, CertificateTemplateRequest{
 		Name:               tpl.Name,

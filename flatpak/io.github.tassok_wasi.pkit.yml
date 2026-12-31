@@ -1,0 +1,69 @@
+# Flatpak manifest for pkit.
+#
+# Local test:
+#   flatpak-builder --user --install --force-clean build-dir flatpak/io.github.tassok_wasi.pkit.yml
+#   flatpak run io.github.tassok_wasi.pkit
+#
+# Before submitting to Flathub, replace the local `dir` source below with the
+# release git (or archive) source pinned to a commit, and keep go.mod.yml,
+# modules.txt, and node-sources.json next to this manifest file.
+app-id: io.github.tassok_wasi.pkit
+runtime: org.gnome.Platform
+runtime-version: "51"
+sdk: org.gnome.Sdk
+command: pkit
+
+finish-args:
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.golang
+  - org.freedesktop.Sdk.Extension.node24
+
+modules:
+  - name: pkit
+    buildsystem: simple
+    build-options:
+      append-path: /usr/lib/sdk/golang/bin:/usr/lib/sdk/node24/bin
+      env:
+        GOROOT: /usr/lib/sdk/golang
+        GOTOOLCHAIN: local
+        GOPROXY: "off"
+        GOPATH: /run/build/pkit/gopath
+        GOCACHE: /run/build/pkit/go-cache
+        npm_config_offline: "true"
+        npm_config_cache: /run/build/pkit/flatpak-node/npm-cache
+        XDG_CACHE_HOME: /run/build/pkit/flatpak-node/cache
+    build-commands:
+      - cd frontend && npm ci --offline && npm run build
+      - go build -mod=vendor -tags production -trimpath -buildvcs=false -ldflags="-s -w" -o pkit .
+      - install -Dm755 pkit /app/bin/pkit
+      - install -Dm644 build/icons/pkit-stable-icon.png /app/share/icons/hicolor/512x512/apps/io.github.tassok_wasi.pkit.png
+      - install -Dm644 flatpak/io.github.tassok_wasi.pkit.desktop /app/share/applications/io.github.tassok_wasi.pkit.desktop
+      - install -Dm644 flatpak/io.github.tassok_wasi.pkit.metainfo.xml /app/share/metainfo/io.github.tassok_wasi.pkit.metainfo.xml
+    sources:
+      # Local testing source. For Flathub, replace with:
+      # - type: git
+      #   url: https://github.com/tassok-wasi/pkit.git
+      #   commit: <release-commit-sha>
+      - type: dir
+        path: ..
+        skip:
+          - .git
+          - .github
+          - .flatpak-builder
+          - .task
+          - bin
+          - vendor
+          - dist
+          - coverage.out
+          - "*.syso"
+          - frontend/dist
+          - frontend/node_modules
+          - flatpak/build
+          - build-dir
+      - go.mod.yml
+      - node-sources.json

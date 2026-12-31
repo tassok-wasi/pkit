@@ -22,8 +22,7 @@ import (
 	"github.com/tassok-wasi/pkit/internal/store/sqlc"
 )
 
-func TestCACmd_Run(t *testing.T) {
-	// Seed key pair for signing Root CA
+func TestCACmd(t *testing.T) {
 	kp, err := pki.GetKey(pki.ED25519)
 	if err != nil {
 		t.Fatalf("failed to generate key: %v", err)
@@ -94,7 +93,7 @@ func TestCACmd_Run(t *testing.T) {
 	}
 }
 
-func TestCACmd_AutoGeneratesKey(t *testing.T) {
+func TestCACmdAutoGeneratesKey(t *testing.T) {
 	cmd := CACmd{
 		CommonName: "Auto Key Root CA",
 		TTL:        "8760h",

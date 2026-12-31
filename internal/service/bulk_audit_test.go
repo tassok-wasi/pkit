@@ -51,7 +51,6 @@ func TestRenewExpiringAndRegenerateExpiredCRLs(t *testing.T) {
 		t.Fatalf("old leaf was not superseded: %+v", oldCert)
 	}
 
-	// Build a manually signed expired CRL and import it.
 	issuerCert, err := svc.GetParsedCertificate(ctx, root.ID)
 	if err != nil {
 		t.Fatalf("GetParsedCertificate root: %v", err)
@@ -302,7 +301,6 @@ func TestAuditHashChainAndExport(t *testing.T) {
 		t.Fatalf("unsupported audit export err = %v, want unsupported", err)
 	}
 
-	// Pruning must re-anchor the surviving chain so it still verifies.
 	if _, err := svc.PruneAuditEvents(ctx, AuditRetentionRequest{KeepLatest: 1}); err != nil {
 		t.Fatalf("PruneAuditEvents: %v", err)
 	}

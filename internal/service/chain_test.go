@@ -65,7 +65,6 @@ func TestMain(m *testing.M) {
 func TestBuildChain(t *testing.T) {
 	svc := New(testDB, testQuerier)
 
-	// Root CA Key & Cert
 	rootKp, _ := pki.GetKey(pki.ED25519)
 	rootPrivPem, rootPubPem, _ := crypto.ReturnPrivPubPem(rootKp.PrivateKey, rootKp.PublicKey)
 	dbRootKey, _ := testQuerier.CreateKeyPair(testCtx, sqlc.CreateKeyPairParams{
@@ -104,7 +103,6 @@ func TestBuildChain(t *testing.T) {
 		CertificatePem: string(pemRoot),
 	})
 
-	// Leaf Cert signed by Root
 	leafKp, _ := pki.GetKey(pki.ED25519)
 	leafSkid := []byte("leaf-skid-67890")
 	leafTmpl := &x509.Certificate{
@@ -121,7 +119,6 @@ func TestBuildChain(t *testing.T) {
 	derLeaf, _ := x509.CreateCertificate(rand.Reader, leafTmpl, rootTmpl, leafKp.PublicKey, rootKp.PrivateKey)
 	parsedLeaf, _ := x509.ParseCertificate(derLeaf)
 
-	// Invalid Cert lacking AKID
 	noAkidTmpl := &x509.Certificate{
 		SerialNumber:          big.NewInt(1003),
 		Subject:               pkix.Name{CommonName: "No AKID Cert"},

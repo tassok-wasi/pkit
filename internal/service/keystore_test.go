@@ -91,7 +91,6 @@ func TestKeystoreEnvelopeLifecycle(t *testing.T) {
 		t.Fatalf("unlocked DEK mismatch: err=%v", err)
 	}
 
-	// Generate data encrypted with the DEK before changing the password.
 	key, err := svc.GenerateKey(ctx, GenerateKeyRequest{Name: "keystore-key-" + t.Name(), KeyType: "ed25519"})
 	if err != nil {
 		t.Fatalf("GenerateKey: %v", err)
@@ -126,7 +125,6 @@ func TestKeystoreEnvelopeLifecycle(t *testing.T) {
 	if err != nil || !bytes.Equal(afterChangeDEK, firstDEK) {
 		t.Fatalf("DEK changed after rewrap: err=%v", err)
 	}
-	// Existing ciphertext still decrypts because the DEK itself was not changed.
 	if _, _, err := crypto.ParseKeys([]byte(key.PrivateKeyPem), []byte(key.PublicKeyPem)); err != nil {
 		t.Fatalf("ParseKeys after password change: %v", err)
 	}

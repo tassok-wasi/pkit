@@ -69,6 +69,21 @@ type MaintenanceLoopOptions struct {
 // skips private-key jobs while the keystore is locked, and blocks until ctx is
 // cancelled.
 func RunMaintenanceLoop(ctx context.Context, svc *Service, opts MaintenanceLoopOptions) {
+	runMaintenanceLoop(ctx, func() *Service { return svc }, opts)
+}
+
+// RunMaintenanceLoopForGUI runs background maintenance against whichever
+// database is currently active in the GUI, so switching databases takes effect
+// without restarting the process.
+func RunMaintenanceLoopForGUI(ctx context.Context, gui *GUIService, opts MaintenanceLoopOptions) {
+	runMaintenanceLoop(ctx, gui.service, opts)
+}
+
+func runMaintenanceLoop(ctx context.Context, provider func() *Service, opts MaintenanceLoopOptions) {
+	svc := provider()
+	if svc == nil {
+		return
+	}
 	interval := opts.TickInterval
 	if interval <= 0 {
 		interval = svc.backgroundDuration(ctx, SettingBackgroundTickSeconds, 30, time.Second)
@@ -83,6 +98,31 @@ func RunMaintenanceLoop(ctx context.Context, svc *Service, opts MaintenanceLoopO
 	// opening the GUI or CLI shell instead of waiting one full interval).
 	svc.runDueMaintenance(ctx, lastRuns)
 	for {
+		timer := time.NewTimer(interval)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return
+		case <-timer.C:
+		}
+		next := provider()
+		if next == nil {
+			continue
+		}
+		if next != svc {
+			svc = next
+			lastRuns = make(map[string]time.Time)
+			// Re-read the tick setting for the newly selected database.
+			if opts.TickInterval <= 0 {
+				interval = svc.backgroundDuration(ctx, SettingBackgroundTickSeconds, 30, time.Second)
+				if interval <= 0 {
+					logger.Info("background maintenance stopped (tick interval is 0)")
+					return
+				}
+			}
+			svc.runDueMaintenance(ctx, lastRuns)
+			continue
+		}
 		// Re-read the tick setting each cycle so tuning applies without a
 		// restart. A zero value stops the loop completely; re-enabling it takes
 		// effect after the GUI/session is restarted.
@@ -93,14 +133,7 @@ func RunMaintenanceLoop(ctx context.Context, svc *Service, opts MaintenanceLoopO
 				return
 			}
 		}
-		timer := time.NewTimer(interval)
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-			return
-		case <-timer.C:
-			svc.runDueMaintenance(ctx, lastRuns)
-		}
+		svc.runDueMaintenance(ctx, lastRuns)
 	}
 }
 

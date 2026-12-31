@@ -148,6 +148,7 @@ function AppContent() {
       <>
         <KeystoreGate
           initialized={initialized}
+          onInitializedChange={setInitialized}
           onUnlocked={() => {
             manualLock.current = false;
             setInitialized(true);

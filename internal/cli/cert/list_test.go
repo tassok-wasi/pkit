@@ -24,8 +24,7 @@ import (
 	"github.com/tassok-wasi/pkit/internal/store/sqlc"
 )
 
-func TestListCmd_Run(t *testing.T) {
-	// Seed dummy key and certs for testing list and filters
+func TestListCmd(t *testing.T) {
 	dbKey, err := testQuerier.CreateKeyPair(testCtx, sqlc.CreateKeyPairParams{
 		Name:          "list-test-key",
 		Algorithm:     "ed25519",

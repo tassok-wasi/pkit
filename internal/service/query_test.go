@@ -38,7 +38,6 @@ func TestQueryListsFiltersSortingAndPagination(t *testing.T) {
 	ctx := context.Background()
 	suffix := fmt.Sprintf("%d", time.Now().UnixNano())
 
-	// Keys: sorting + pagination + total.
 	for _, name := range []string{"zeta-" + suffix, "alpha-" + suffix, "middle-" + suffix} {
 		if _, err := svc.GenerateKey(ctx, GenerateKeyRequest{KeyType: "ed25519", Name: name}); err != nil {
 			t.Fatalf("GenerateKey %s: %v", name, err)
@@ -59,7 +58,6 @@ func TestQueryListsFiltersSortingAndPagination(t *testing.T) {
 		t.Fatalf("QueryKeys invalid sort kind error = %v", err)
 	}
 
-	// Certificates: issuer/algorithm/expiry filters, sorting, pagination, total.
 	rootKey, err := svc.GenerateKey(ctx, GenerateKeyRequest{KeyType: "ed25519", Name: "root-key-" + suffix})
 	if err != nil {
 		t.Fatalf("GenerateKey root: %v", err)
@@ -128,7 +126,6 @@ func TestQueryListsFiltersSortingAndPagination(t *testing.T) {
 		t.Fatalf("cert expiry filter = %+v, err=%v", expiringPage, err)
 	}
 
-	// CSRs: sorting + pagination + total.
 	for _, cn := range []string{"csr-b-" + suffix, "csr-a-" + suffix} {
 		if _, err := svc.GenerateCSR(ctx, GenerateCSRRequest{
 			Subject: pkix.Name{CommonName: cn},
@@ -145,7 +142,6 @@ func TestQueryListsFiltersSortingAndPagination(t *testing.T) {
 		t.Fatalf("csr page = %+v", csrPage)
 	}
 
-	// CRLs: sorting + entry counts + total.
 	crl1, err := svc.GenerateCRL(ctx, GenerateCRLRequest{IssuerID: root.ID, TTL: "24h"})
 	if err != nil {
 		t.Fatalf("GenerateCRL 1: %v", err)

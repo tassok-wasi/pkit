@@ -20,8 +20,7 @@ import (
 	"github.com/tassok-wasi/pkit/internal/store/sqlc"
 )
 
-func TestListCmd_Run(t *testing.T) {
-	// Seed multiple keys to test pagination
+func TestListCmd(t *testing.T) {
 	for i := 1; i <= 3; i++ {
 		_, _ = testQuerier.CreateKeyPair(testCtx, sqlc.CreateKeyPairParams{
 			Name:          "list-key-" + string(rune('0'+i)),

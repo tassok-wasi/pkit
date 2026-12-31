@@ -1,0 +1,267 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      build_type:
+        description: "Build channel (selects build/icons/pkit-<type>-icon.png)"
+        type: choice
+        options:
+          - stable
+          - dev
+        default: stable
+      dry_run:
+        description: "Build and checksum artifacts without creating a GitHub Release"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  WAILS_VERSION: v3.2.0
+  TASK_VERSION: v3.55.0
+
+jobs:
+  prepare:
+    name: Prepare release metadata
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      tag: ${{ steps.meta.outputs.tag }}
+      build_type: ${{ steps.meta.outputs.build_type }}
+      publish: ${{ steps.meta.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Resolve and validate version
+        id: meta
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_BUILD_TYPE: ${{ inputs.build_type }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          set -euo pipefail
+
+          repo_version="$(tr -d '[:space:]' < VERSION)"
+
+          if [ "$EVENT_NAME" = "push" ]; then
+            tag="$REF_NAME"
+            version="${tag#v}"
+            build_type="stable"
+            if [ "$tag" = "$version" ]; then
+              echo "Release tag must start with 'v' (got '$tag')." >&2
+              exit 1
+            fi
+            if [ "$version" != "$repo_version" ]; then
+              echo "Tag $tag does not match VERSION ($repo_version)." >&2
+              echo "Run 'make version VERSION=$version', commit the result, then tag again." >&2
+              exit 1
+            fi
+          else
+            version="$repo_version"
+            tag="v${version}"
+            build_type="${INPUT_BUILD_TYPE:-stable}"
+          fi
+
+          case "$build_type" in
+            dev|stable) ;;
+            *)
+              echo "Unsupported build_type '$build_type' (expected dev or stable)." >&2
+              exit 1
+              ;;
+          esac
+
+          bash scripts/version.sh -check
+
+          {
+            echo "version=$version"
+            echo "tag=$tag"
+            echo "build_type=$build_type"
+            if [ "$build_type" = "stable" ] && { [ "$EVENT_NAME" = "push" ] || [ "$DRY_RUN" != "true" ]; }; then
+              echo "publish=true"
+            else
+              echo "publish=false"
+            fi
+          } >> "$GITHUB_OUTPUT"
+
+  test:
+    name: Test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Vet Go packages
+        run: go vet ./cmd/... ./internal/... ./testutil/...
+
+      - name: Run Go tests
+        run: go test -race ./...
+
+  cli:
+    name: Build CLI (${{ matrix.goos }}/${{ matrix.goarch }})
+    needs: [prepare, test]
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { goos: linux, goarch: amd64 }
+          - { goos: linux, goarch: arm64 }
+          - { goos: darwin, goarch: amd64 }
+          - { goos: darwin, goarch: arm64 }
+          - { goos: windows, goarch: amd64, ext: ".exe" }
+          - { goos: freebsd, goarch: amd64 }
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Build CLI binary
+        env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+          EXT: ${{ matrix.ext }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" \
+            -o "dist/pkit-${VERSION}-${GOOS}-${GOARCH}${EXT}" ./cmd/pkit
+
+      - name: Smoke test version flag
+        if: matrix.goos == 'linux' && matrix.goarch == 'amd64'
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          set -euo pipefail
+          got="$(./dist/pkit-${VERSION}-linux-amd64 --version)"
+          test "$got" = "pkit ${VERSION}"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cli-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: dist/*
+          if-no-files-found: error
+
+  gui-linux:
+    name: Build GUI (Linux amd64)
+    needs: [prepare, test]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install Linux build dependencies
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config \
+            libgtk-4-dev libwebkitgtk-6.0-dev libx11-dev \
+            libgtk-3-dev libwebkit2gtk-4.1-dev
+          pkg-config --exists gtk4
+          pkg-config --exists webkitgtk-6.0
+
+      - name: Install Wails and Task CLIs
+        run: |
+          set -euo pipefail
+          go install "github.com/wailsapp/wails/v3/cmd/wails3@${WAILS_VERSION}"
+          go install "github.com/go-task/task/v3/cmd/task@${TASK_VERSION}"
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      - name: Build and package GUI
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          BUILD_TYPE: ${{ needs.prepare.outputs.build_type }}
+          GIT_COMMITTER_NAME: ${{ github.actor }}
+          GIT_COMMITTER_EMAIL: ${{ github.actor_id }}+${{ github.actor }}@users.noreply.github.com
+        run: |
+          set -euo pipefail
+          task linux:package "BUILD_TYPE=${BUILD_TYPE}"
+
+          artifact_version="${VERSION}"
+          if [ "$BUILD_TYPE" != "stable" ]; then
+            artifact_version="${artifact_version}-${BUILD_TYPE}"
+          fi
+
+          mkdir -p dist/linux
+          cp bin/ui/pkit-x86_64.AppImage "dist/linux/pkit-${artifact_version}-linux-amd64.AppImage"
+          cp bin/ui/pkit.deb "dist/linux/pkit-${artifact_version}-linux-amd64.deb"
+          cp bin/ui/pkit.rpm "dist/linux/pkit-${artifact_version}-linux-amd64.rpm"
+          cp bin/ui/pkit.pkg.tar.zst "dist/linux/pkit-${artifact_version}-linux-amd64.pkg.tar.zst"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gui-linux
+          path: dist/linux/*
+          if-no-files-found: error
+
+  release:
+    name: Publish GitHub Release
+    if: needs.prepare.outputs.publish == 'true'
+    needs: [prepare, test, cli, gui-linux]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS
+        run: |
+          set -euo pipefail
+          cd dist
+          find . -maxdepth 1 -type f ! -name SHA256SUMS -printf '%f\n' | sort | while read -r file; do
+            sha256sum "$file"
+          done > SHA256SUMS
+          cat SHA256SUMS
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --clobber
+          else
+            gh release create "$TAG" dist/* \
+              --target "$GITHUB_SHA" \
+              --title "pkit ${TAG}" \
+              --generate-notes
+          fi

@@ -26,7 +26,7 @@ import (
 	"github.com/tassok-wasi/pkit/internal/store/sqlc"
 )
 
-func TestVerifyCmd_Run(t *testing.T) {
+func TestVerifyCmd(t *testing.T) {
 	kp, _ := pki.GetKey(pki.ED25519)
 	privPem, pubPem, err := crypto.ReturnPrivPubPem(kp.PrivateKey, kp.PublicKey)
 	if err != nil {

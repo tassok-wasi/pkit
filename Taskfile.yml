@@ -21,6 +21,17 @@ includes:
   android: ./build/android/Taskfile.yml
 
 tasks:
+  version:
+    summary: Set the application version and sync version references (usage task version VERSION=x.y.z)
+    cmds:
+      - 'test -n "{{.VERSION}}" || (echo "Usage: task version VERSION=x.y.z" >&2; exit 1)'
+      - 'bash scripts/version.sh -set "{{.VERSION}}"'
+
+  version:check:
+    summary: Fail if version references drift from VERSION
+    cmds:
+      - bash scripts/version.sh -check
+
   build:
     summary: Builds the application (set BUILD_TYPE=dev|nightly|staging|stable to pick the icon)
     cmds:

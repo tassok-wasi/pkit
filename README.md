@@ -38,6 +38,27 @@ pkit init
 
 This creates the database (`~/.pkit/pkit.db`), asks for a keystore password, and generates a random data encryption key (DEK). The DEK is wrapped with a key derived from your password using Argon2id and stored in the `settings` table. The password itself is never stored. Commands prompt for the password to unwrap the DEK; set `PKIT_PASSWORD` to supply it non-interactively.
 
+### Database Location
+
+Native CLI and desktop builds default to `~/.pkit/pkit.db`. Override the location explicitly with global flags or environment variables:
+
+```bash
+pkit --db /path/to/pkit.db key list
+pkit --home /path/to/data key list      # uses <home>/pkit.db
+pkit --profile lab key list             # uses <home>/profiles/lab/pkit.db
+PKIT_DB=/path/to/pkit.db pkit key list
+```
+
+The desktop GUI also has a **Database → Change** control on the keystore screen. It can open an existing database or create a new one at a chosen path, and remembers the selection in the GUI config directory (`~/.config/pkit/gui.json` on Linux). CLI flags and `PKIT_*` variables still take precedence when launching the GUI.
+
+Flatpak builds default to `$XDG_DATA_HOME/pkit/pkit.db` (`~/.var/app/io.github.tassok_wasi.pkit/data/pkit/pkit.db`). The Flatpak manifest intentionally does not grant access to the host home directory. To share the native CLI database with the Flatpak GUI, grant the directory outside the app (not in the manifest), restart the app, then choose that path in the GUI:
+
+```bash
+flatpak override --user --filesystem=~/.pkit:create io.github.tassok_wasi.pkit
+```
+
+Then select `~/.pkit/pkit.db` (or `/home/<user>/.pkit/pkit.db`).
+
 ### Interactive Session and Headless Usage
 
 Run `pkit` with no arguments (or `pkit shell`) to unlock the keystore once and enter an interactive session. Type `help` to list commands, `help <command>` for details, `unlock`/`lock` to manage the active keystore key, and `exit` or `quit` to leave.
@@ -486,6 +507,7 @@ The Wails desktop app (`task dev` / `task build`) exposes the same service layer
 ## Database Schema
 
 `pkit` uses SQLite with the following tables:
+
 - `keys` - Cryptographic key pairs (private keys stored encrypted)
 - `certificates`, `certificate_sans` - X.509 certificates and their SANs
 - `csrs`, `csr_sans` - Certificate Signing Requests and their SANs
@@ -498,8 +520,8 @@ The Wails desktop app (`task dev` / `task build`) exposes the same service layer
 
 ## Global Flags
 
-| Flag | Description |
-|------|-------------|
+| Flag     | Description               |
+| -------- | ------------------------- |
 | `--help` | Show help for any command |
 
 ---

@@ -48,7 +48,8 @@ type DBPathOptions struct {
 
 // ResolveDBPath resolves the database path from flags, environment, and the
 // user's home directory. Precedence: DB > Home/Profile > PKIT_DB > PKIT_HOME >
-// ~/.pkit/pkit.db.
+// default. The default is ~/.pkit/pkit.db for native builds and
+// $XDG_DATA_HOME/pkit/pkit.db inside Flatpak.
 func ResolveDBPath(opts DBPathOptions, getenv func(string) string, userHome string) (string, error) {
 	if getenv == nil {
 		getenv = os.Getenv
@@ -71,14 +72,27 @@ func ResolveDBPath(opts DBPathOptions, getenv func(string) string, userHome stri
 		home = strings.TrimSpace(getenv("PKIT_HOME"))
 	}
 	if home == "" {
-		if strings.TrimSpace(userHome) == "" {
-			var err error
-			userHome, err = os.UserHomeDir()
-			if err != nil {
-				return "", err
+		flatpakID := strings.TrimSpace(getenv("FLATPAK_ID"))
+		dataHome := ""
+		if flatpakID != "" {
+			dataHome = strings.TrimSpace(getenv("XDG_DATA_HOME"))
+		}
+		if flatpakID != "" && dataHome != "" {
+			home = filepath.Join(dataHome, "pkit")
+		} else {
+			if strings.TrimSpace(userHome) == "" {
+				var err error
+				userHome, err = os.UserHomeDir()
+				if err != nil {
+					return "", err
+				}
+			}
+			if flatpakID != "" {
+				home = filepath.Join(userHome, ".var", "app", flatpakID, "data", "pkit")
+			} else {
+				home = filepath.Join(userHome, ".pkit")
 			}
 		}
-		home = filepath.Join(userHome, ".pkit")
 	}
 	resolvedHome, err := util.JoinHomeDir(home)
 	if err != nil {
@@ -103,9 +117,55 @@ func (e *invalidProfileError) Error() string {
 	return "invalid profile name " + e.profile + ": use a simple name without path separators"
 }
 
+// ResolveDBPathWithFallback resolves the database path like ResolveDBPath,
+// but uses fallback when no explicit flag or environment variable selects a
+// location. The GUI uses this to honor its saved database selection while
+// still letting CLI flags and PKIT_* environment variables override it.
+func ResolveDBPathWithFallback(opts DBPathOptions, getenv func(string) string, userHome, fallback string) (string, error) {
+	if getenv == nil {
+		getenv = os.Getenv
+	}
+	fallback = strings.TrimSpace(fallback)
+	if fallback != "" && !hasExplicitDBPath(opts, getenv) {
+		resolved, err := util.JoinHomeDir(fallback)
+		if err != nil {
+			return "", err
+		}
+		if !filepath.IsAbs(resolved) {
+			resolved, err = filepath.Abs(resolved)
+			if err != nil {
+				return "", err
+			}
+		}
+		return filepath.Clean(resolved), nil
+	}
+	return ResolveDBPath(opts, getenv, userHome)
+}
+
+func hasExplicitDBPath(opts DBPathOptions, getenv func(string) string) bool {
+	if strings.TrimSpace(opts.DB) != "" || strings.TrimSpace(opts.Home) != "" || strings.TrimSpace(opts.Profile) != "" {
+		return true
+	}
+	return strings.TrimSpace(getenv("PKIT_DB")) != "" ||
+		strings.TrimSpace(getenv("PKIT_HOME")) != "" ||
+		strings.TrimSpace(getenv("PKIT_PROFILE")) != ""
+}
+
 // ResolveDBPathFromArgs pre-scans command-line arguments for --db, --home, and
 // --profile so the database can be opened before kong dispatches a command.
 func ResolveDBPathFromArgs(args []string) (string, error) {
+	opts := parseDBPathArgs(args)
+	return ResolveDBPath(opts, os.Getenv, "")
+}
+
+// ResolveDBPathFromArgsWithFallback pre-scans command-line arguments and uses
+// fallback only when no explicit flag or environment variable selects a path.
+func ResolveDBPathFromArgsWithFallback(args []string, fallback string) (string, error) {
+	opts := parseDBPathArgs(args)
+	return ResolveDBPathWithFallback(opts, os.Getenv, "", fallback)
+}
+
+func parseDBPathArgs(args []string) DBPathOptions {
 	var opts DBPathOptions
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
@@ -133,5 +193,5 @@ func ResolveDBPathFromArgs(args []string) (string, error) {
 			opts.Profile = strings.TrimPrefix(arg, "--profile=")
 		}
 	}
-	return ResolveDBPath(opts, os.Getenv, "")
+	return opts
 }

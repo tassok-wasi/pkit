@@ -141,9 +141,9 @@ func EncryptPKCS8PrivateKeyDER(priv any, passphrase string) ([]byte, error) {
 	if passphrase == "" {
 		return nil, errors.New("passphrase cannot be empty")
 	}
-	plainDER, err := x509.MarshalPKCS8PrivateKey(priv)
+	plainDER, err := marshalPrivateKey(priv)
 	if err != nil {
-		return nil, fmt.Errorf("failed to marshal private key: %w", err)
+		return nil, err
 	}
 
 	salt := make([]byte, 16)

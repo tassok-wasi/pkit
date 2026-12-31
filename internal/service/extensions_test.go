@@ -141,7 +141,6 @@ func TestTemplateConstraintValidationAndCSRPolicyEnforcement(t *testing.T) {
 		t.Fatalf("leaf template with name constraints err = %v, want validation", err)
 	}
 
-	// Create a template with allowed SAN and sign a conforming CSR.
 	sanTpl, err := svc.CreateCertificateTemplateDetail(ctx, CertificateTemplateRequest{
 		Name:             "san-policy-" + suffix,
 		CertType:         "LEAF",
@@ -247,7 +246,6 @@ func TestCrossSignCeremonyAndBundleImport(t *testing.T) {
 		t.Fatalf("cross-signed subject/issuer mismatch: %+v", crossed)
 	}
 
-	// Multi-PEM chain import in leaf-first order binds issuer before leaf.
 	leaf := issueTestLeaf(t, svc, ctx, rootA.ID, "bundle-"+suffix+".example.com", "24h")
 	leafPEM, _ := svc.RenderCertificate(ctx, ExportRequest{ID: leaf.ID, Format: "pem"})
 	rootPEM, _ := svc.RenderCertificate(ctx, ExportRequest{ID: rootA.ID, Format: "pem"})
@@ -276,7 +274,6 @@ func TestCrossSignCeremonyAndBundleImport(t *testing.T) {
 		t.Fatalf("idempotent import = %+v, err=%v", again, err)
 	}
 
-	// PKCS#12 round trip with private key import.
 	p12, err := svc.RenderCertificateBundle(ctx, ExportBundleRequest{ID: leaf.ID, Format: "pkcs12", PassPhrase: "secret"})
 	if err != nil {
 		t.Fatalf("RenderCertificateBundle pkcs12: %v", err)
@@ -299,7 +296,6 @@ func TestCrossSignCeremonyAndBundleImport(t *testing.T) {
 		t.Fatalf("p12 imported cert not bound to imported key: %+v", p12Result)
 	}
 
-	// Trust bundle export includes CAs in PEM and PKCS#7.
 	trust, err := svc.RenderTrustBundle(ctx, TrustBundleRequest{Format: "pem"})
 	if err != nil {
 		t.Fatalf("RenderTrustBundle pem: %v", err)
@@ -343,7 +339,6 @@ func TestRenewalKeyStrategyAndTemplateDrivenRenewal(t *testing.T) {
 	if err != nil {
 		t.Fatalf("IssueCertificateDetail: %v", err)
 	}
-	// Default rotation keeps original algorithm and applies template validity.
 	rotated, err := svc.RenewCertificate(ctx, RenewCertificateRequest{ID: leaf.ID})
 	if err != nil {
 		t.Fatalf("RenewCertificate rotate: %v", err)
@@ -354,7 +349,6 @@ func TestRenewalKeyStrategyAndTemplateDrivenRenewal(t *testing.T) {
 	if got := rotated.NotAfter.Sub(rotated.NotBefore); got < 47*time.Hour || got > 49*time.Hour {
 		t.Fatalf("template-driven renewal validity = %v, want ~48h", got)
 	}
-	// Reuse key explicitly.
 	reused, err := svc.RenewCertificate(ctx, RenewCertificateRequest{ID: rotated.ID, KeepKey: true})
 	if err != nil {
 		t.Fatalf("RenewCertificate keep key: %v", err)
@@ -362,7 +356,6 @@ func TestRenewalKeyStrategyAndTemplateDrivenRenewal(t *testing.T) {
 	if reused.KeyID != rotated.KeyID {
 		t.Fatalf("expected key reuse: got %s want %s", reused.KeyID, rotated.KeyID)
 	}
-	// Renewal setting drives bulk/expiring defaults.
 	if _, err := svc.SetSetting(ctx, SettingRenewalKeyStrategy, "reuse"); err != nil {
 		t.Fatalf("SetSetting renewal strategy: %v", err)
 	}
@@ -401,7 +394,6 @@ func TestDoctorReportDetectsProblems(t *testing.T) {
 	if len(report.Warnings) == 0 {
 		t.Fatalf("expected CA missing CRL warning")
 	}
-	// Corrupt audit chain through direct SQL, then confirm Doctor flags it.
 	if _, err := svc.db.ExecContext(ctx, "UPDATE audit_events SET details = '{}' WHERE rowid = 1"); err != nil {
 		t.Fatalf("corrupt audit event: %v", err)
 	}

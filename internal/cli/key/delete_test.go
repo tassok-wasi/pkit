@@ -22,7 +22,7 @@ import (
 	"github.com/tassok-wasi/pkit/internal/store/sqlc"
 )
 
-func TestDeleteCmd_Run(t *testing.T) {
+func TestDeleteCmd(t *testing.T) {
 	deletableKey, err := testQuerier.CreateKeyPair(testCtx, sqlc.CreateKeyPairParams{
 		Name:          "delete-free-key",
 		Algorithm:     "ed25519",

@@ -34,7 +34,7 @@ import (
 	"github.com/tassok-wasi/pkit/internal/store/sqlc"
 )
 
-func TestExportCmd_Run(t *testing.T) {
+func TestExportCmd(t *testing.T) {
 	kp, _ := pki.GetKey(pki.ED25519)
 	privPem, pubPem, _ := crypto.ReturnPrivPubPem(kp.PrivateKey, kp.PublicKey)
 

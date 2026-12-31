@@ -61,10 +61,8 @@ type CertOptions struct {
 	// first) so inherited name constraints can be enforced across the chain.
 	IssuerAncestors []*x509.Certificate
 
-	// PathLen controls intermediate CA path constraints.
-	// - Use a pointer (*int) so nil means "no constraint specified".
-	// - Pass a pointer to 0 for MaxPathLen = 0 (leaf signing only).
-	// - Pass a pointer to >0 for nested intermediate depth limits.
+	// PathLen controls CA path constraints; nil means unconstrained and 0
+	// permits signing only leaf certificates.
 	PathLen *int
 
 	// CRLDistributionPoints, OCSPURLs, and CAIssuerURLs populate the
@@ -174,6 +172,9 @@ func ValidatePolicyOIDs(values []string) ([]asn1.ObjectIdentifier, error) {
 				return nil, fmt.Errorf("invalid policy OID %q: invalid component %q", raw, part)
 			}
 			oid[i] = n
+		}
+		if oid[0] > 2 || (oid[0] < 2 && oid[1] > 39) {
+			return nil, fmt.Errorf("invalid policy OID %q: invalid leading arcs", raw)
 		}
 		seen[value] = true
 		out = append(out, oid)
@@ -390,7 +391,7 @@ func checkNameConstraintsAgainst(parent *x509.Certificate, sans SANs) error {
 	return nil
 }
 
-func checkNameConstraints(parent *x509.Certificate, ancestors []*x509.Certificate, sans SANs, subject pkix.Name) error {
+func checkNameConstraints(parent *x509.Certificate, ancestors []*x509.Certificate, sans SANs) error {
 	if parent != nil {
 		if err := checkNameConstraintsAgainst(parent, sans); err != nil {
 			return err
@@ -404,9 +405,6 @@ func checkNameConstraints(parent *x509.Certificate, ancestors []*x509.Certificat
 			return err
 		}
 	}
-	// A CA subtree certificate carrying DNS names in the subject CN is not
-	// constrained here; SANs are the authoritative names in modern X.509.
-	_ = subject
 	return nil
 }
 
@@ -478,18 +476,32 @@ func emailConstraintsOverlap(a, b emailConstraint) bool {
 	return emailConstraintCovers(a, b) || emailConstraintCovers(b, a)
 }
 
+func ipNetLast(network *net.IPNet) net.IP {
+	ip := network.IP.Mask(network.Mask)
+	last := make(net.IP, len(ip))
+	for i := range ip {
+		last[i] = ip[i] | ^network.Mask[i]
+	}
+	return last
+}
+
 func ipNetContainsNet(outer, inner *net.IPNet) bool {
 	if outer == nil || inner == nil {
 		return false
 	}
-	return outer.Contains(inner.IP)
+	outerOnes, outerBits := outer.Mask.Size()
+	innerOnes, innerBits := inner.Mask.Size()
+	if outerBits != innerBits || outerOnes > innerOnes {
+		return false
+	}
+	return outer.Contains(inner.IP) && outer.Contains(ipNetLast(inner))
 }
 
 func ipNetsOverlap(a, b *net.IPNet) bool {
 	if a == nil || b == nil {
 		return false
 	}
-	return a.Contains(b.IP) || b.Contains(a.IP)
+	return ipNetContainsNet(a, b) || ipNetContainsNet(b, a)
 }
 
 func checkNameConstraintsNesting(parent *x509.Certificate, child *NameConstraints) error {
@@ -677,7 +689,10 @@ func IssueCertificate(opts CertOptions) (*x509.Certificate, error) {
 		template.URIs = opts.SANs.URIs
 	}
 
-	if opts.Type == TypeIntermediate && opts.PathLen != nil {
+	if opts.PathLen != nil {
+		if !isCA {
+			return nil, errors.New("path length is only valid on CA certificates")
+		}
 		if *opts.PathLen < 0 {
 			return nil, errors.New("path length must not be negative")
 		}
@@ -757,7 +772,7 @@ func IssueCertificate(opts CertOptions) (*x509.Certificate, error) {
 		if template.NotAfter.After(opts.ParentCert.NotAfter) {
 			return nil, fmt.Errorf("certificate validity exceeds issuer expiry (%s)", opts.ParentCert.NotAfter.Format(time.RFC3339))
 		}
-		if err := checkNameConstraints(opts.ParentCert, opts.IssuerAncestors, opts.SANs, opts.Subject); err != nil {
+		if err := checkNameConstraints(opts.ParentCert, opts.IssuerAncestors, opts.SANs); err != nil {
 			return nil, err
 		}
 		if !opts.NameConstraints.IsEmpty() {
@@ -803,11 +818,11 @@ func GetBaseTemplate(subject pkix.Name, serialNumber *big.Int, ttlInHour int, is
 		NotBefore:             time.Now(),
 		NotAfter:              time.Now().Add(time.Duration(ttlInHour) * time.Hour),
 		IsCA:                  isCA,
-		BasicConstraintsValid: true, // Crucial for CA validation
+		BasicConstraintsValid: true,
 	}
 }
 
-// Internal helper to apply key usages dynamically or fall back to standard defaults.
+// applyKeyUsages sets explicit usages or standard defaults for the certificate tier.
 func applyKeyUsages(template *x509.Certificate, opts CertOptions) error {
 	if opts.Usages != nil && len(opts.Usages.KeyUsages) > 0 {
 		template.KeyUsage = 0

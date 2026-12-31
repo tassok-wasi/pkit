@@ -20,11 +20,10 @@ import (
 	"testing"
 )
 
-func TestEncryptAndDecrypt_Success(t *testing.T) {
-	// Generate valid test keys of different AES sizes
-	key128 := make([]byte, 16) // AES-128
-	key192 := make([]byte, 24) // AES-192
-	key256 := make([]byte, 32) // AES-256
+func TestEncryptDecryptSuccess(t *testing.T) {
+	key128 := make([]byte, 16)
+	key192 := make([]byte, 24)
+	key256 := make([]byte, 32)
 
 	for _, k := range [][]byte{key128, key192, key256} {
 		if _, err := rand.Read(k); err != nil {
@@ -56,7 +55,6 @@ func TestEncryptAndDecrypt_Success(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			// Encrypt
 			ciphertext, err := Encrypt(tt.plaintext, tt.masterKey, nil)
 			if err != nil {
 				t.Fatalf("Encrypt() unexpected error: %v", err)
@@ -66,13 +64,11 @@ func TestEncryptAndDecrypt_Success(t *testing.T) {
 				t.Error("Encrypt() returned empty ciphertext for non-empty plaintext")
 			}
 
-			// Decrypt
 			decrypted, err := Decrypt(ciphertext, tt.masterKey, nil)
 			if err != nil {
 				t.Fatalf("Decrypt() unexpected error: %v", err)
 			}
 
-			// Compare results
 			if !bytes.Equal(decrypted, tt.plaintext) {
 				t.Errorf("Decrypt() got = %q, want %q", decrypted, tt.plaintext)
 			}
@@ -80,7 +76,7 @@ func TestEncryptAndDecrypt_Success(t *testing.T) {
 	}
 }
 
-func TestEncryptAndDecrypt_Errors(t *testing.T) {
+func TestEncryptDecryptErrors(t *testing.T) {
 	validKey := make([]byte, 32)
 	rand.Read(validKey)
 
@@ -116,7 +112,6 @@ func TestEncryptAndDecrypt_Errors(t *testing.T) {
 			t.Fatalf("Setup encryption failed: %v", err)
 		}
 
-		// Create a separate wrong key
 		wrongKey := make([]byte, 32)
 		rand.Read(wrongKey)
 
@@ -138,7 +133,7 @@ func TestEncryptAndDecrypt_Errors(t *testing.T) {
 			{
 				name:       "Tampered Ciphertext payload",
 				key:        validKey,
-				ciphertext: append(ciphertext[:len(ciphertext)-1], ciphertext[len(ciphertext)-1]^0xFF), // Flip last bit
+				ciphertext: append(ciphertext[:len(ciphertext)-1], ciphertext[len(ciphertext)-1]^0xFF),
 			},
 		}
 

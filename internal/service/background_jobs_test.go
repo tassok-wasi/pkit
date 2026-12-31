@@ -110,7 +110,6 @@ func TestBackgroundAutoRenewalHealthAndBackupJobs(t *testing.T) {
 	root := issueTestRoot(t, svc, ctx, suffix)
 	leaf := issueTestLeaf(t, svc, ctx, root.ID, "auto-renew-"+suffix+".example.com", "48h")
 
-	// Auto-renewal is opt-in.
 	report := svc.RunMaintenanceOnce(ctx)
 	if report.Renewal != nil {
 		t.Fatalf("auto-renewal ran while disabled: %+v", report.Renewal)
@@ -131,7 +130,6 @@ func TestBackgroundAutoRenewalHealthAndBackupJobs(t *testing.T) {
 		t.Fatalf("old leaf not superseded: %+v err=%v", oldLeaf, err)
 	}
 
-	// Health check issues become notifications.
 	if _, err := svc.SetSetting(ctx, SettingBackgroundRenewalMinutes, "0"); err != nil {
 		t.Fatalf("disable auto renewal: %v", err)
 	}
@@ -156,7 +154,6 @@ func TestBackgroundAutoRenewalHealthAndBackupJobs(t *testing.T) {
 		t.Fatalf("health findings were not surfaced as notifications: %+v", items)
 	}
 
-	// Validation for ticker settings.
 	if setting, err := svc.SetSetting(ctx, SettingBackgroundTickSeconds, "0"); err != nil || setting.Value != "0" {
 		t.Fatalf("tick 0 setting = %+v, err=%v", setting, err)
 	}
@@ -167,7 +164,6 @@ func TestBackgroundAutoRenewalHealthAndBackupJobs(t *testing.T) {
 		t.Fatalf("restore tick setting: %v", err)
 	}
 
-	// Automatic backup + retention needs a file-backed database.
 	tmpDir := t.TempDir()
 	if err := store.InitializeDB(tmpDir); err != nil {
 		t.Fatalf("InitializeDB: %v", err)

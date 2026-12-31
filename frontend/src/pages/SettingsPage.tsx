@@ -352,7 +352,7 @@ function SettingRow({
             </SelectContent>
           </Select>
         ) : (
-          <div className={unit ? "relative w-44" : "relative w-56"}>
+          <div className={type === "int" ? "relative w-44" : "relative w-56"}>
             <Input
               className={unit ? "pr-24 text-right tabular-nums" : undefined}
               type={type === "int" ? "number" : "text"}

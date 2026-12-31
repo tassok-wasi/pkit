@@ -29,13 +29,11 @@ func TestInitializeDB(t *testing.T) {
 		t.Fatalf("InitializeDB failed: %v", err)
 	}
 
-	// Verify database file exists
 	dbPath := filepath.Join(tmpDir, "pkit.db")
 	if _, err := os.Stat(dbPath); os.IsNotExist(err) {
 		t.Fatal("db file not created")
 	}
 
-	// Try to open it and check schema
 	db, err := sql.Open("sqlite", dbPath)
 	if err != nil {
 		t.Fatalf("open test db failed: %v", err)
@@ -70,7 +68,6 @@ func TestInitializeDB(t *testing.T) {
 		t.Fatalf("schema version = %d, want %d", version, SchemaVersion)
 	}
 
-	// Verify tables are present
 	tables := []string{"keys", "certificates", "certificate_sans", "csrs", "csr_sans", "crls", "crl_entries", "certificate_templates", "settings", "audit_events", "goose_db_version"}
 	for _, table := range tables {
 		var name string

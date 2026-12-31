@@ -15,6 +15,7 @@
 package cli
 
 import (
+	"github.com/alecthomas/kong"
 	"github.com/tassok-wasi/pkit/internal/cli/audit"
 	"github.com/tassok-wasi/pkit/internal/cli/ceremony"
 	"github.com/tassok-wasi/pkit/internal/cli/cert"
@@ -30,10 +31,12 @@ import (
 // CLI is the root command grammar shared by one-shot invocations and the
 // interactive session mode.
 type CLI struct {
+	Version kong.VersionFlag `name:"version" help:"Print version information."`
+
 	Color   string `name:"color" enum:"auto,always,never" default:"auto" help:"Color output mode (auto, always, never)."`
 	NoColor bool   `name:"no-color" help:"Disable colored output."`
 	DB      string `name:"db" env:"PKIT_DB" help:"Path to the pkit database file (overrides --home and PKIT_HOME)."`
-	Home    string `name:"home" env:"PKIT_HOME" help:"Base directory for pkit data (default ~/.pkit)."`
+	Home    string `name:"home" env:"PKIT_HOME" help:"Base directory for pkit data (default ~/.pkit; Flatpak uses XDG_DATA_HOME/pkit)."`
 	Profile string `name:"profile" env:"PKIT_PROFILE" help:"Named profile stored under <home>/profiles/<name>."`
 
 	Init       InitCmd              `cmd:"" help:"Initialize the application, environment configuration, and database storage."`

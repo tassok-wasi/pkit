@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/tassok-wasi/pkit/internal/cli"
+	"github.com/tassok-wasi/pkit/internal/guiconfig"
 	"github.com/tassok-wasi/pkit/internal/logger"
 	"github.com/tassok-wasi/pkit/internal/service"
 	"github.com/tassok-wasi/pkit/internal/store"
@@ -26,9 +27,18 @@ var assets embed.FS
 func main() {
 	logger.SetLevel(logger.LevelInfo)
 
-	dbPath, err := cli.ResolveDBPathFromArgs(os.Args[1:])
+	guiCfg, configPath, err := guiconfig.LoadDefault()
+	if err != nil {
+		logger.Warn("failed to load GUI config; using defaults", "error", err)
+		guiCfg = guiconfig.Config{}
+	}
+	dbPath, err := cli.ResolveDBPathFromArgsWithFallback(os.Args[1:], guiCfg.DBPath)
 	if err != nil {
 		log.Fatalf("failed to resolve database path: %v", err)
+	}
+	defaultDBPath, err := cli.ResolveDBPathFromArgs(os.Args[1:])
+	if err != nil {
+		log.Fatalf("failed to resolve default database path: %v", err)
 	}
 
 	if _, err := os.Stat(dbPath); os.IsNotExist(err) {
@@ -50,14 +60,17 @@ func main() {
 
 	svc := service.New(conn, sqlc.New(conn))
 	svc.SetAuditContext(service.AuditSourceGUI, "")
-	gui := service.NewGUIService(svc)
+	gui := service.NewGUIServiceWithOptions(svc, service.GUIOptions{
+		ConfigPath:    configPath,
+		DefaultDBPath: defaultDBPath,
+	})
 
 	lifecycleCtx, stopLifecycle := context.WithCancel(context.Background())
 	var lifecycleWG sync.WaitGroup
 	lifecycleWG.Add(2)
 	go func() {
 		defer lifecycleWG.Done()
-		service.RunMaintenanceLoop(lifecycleCtx, svc, service.MaintenanceLoopOptions{})
+		service.RunMaintenanceLoopForGUI(lifecycleCtx, gui, service.MaintenanceLoopOptions{})
 	}()
 	go func() {
 		defer lifecycleWG.Done()
@@ -72,6 +85,9 @@ func main() {
 		},
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),
+		},
+		Linux: application.LinuxOptions{
+			ApplicationID: "io.github.tassok_wasi.pkit",
 		},
 		Mac: application.MacOptions{
 			ApplicationShouldTerminateAfterLastWindowClosed: true,
@@ -96,12 +112,12 @@ func main() {
 	if err := app.Run(); err != nil {
 		stopLifecycle()
 		lifecycleWG.Wait()
-		_ = conn.Close()
+		service.CloseGUIService(gui)
 		log.Fatal(err)
 	}
 
 	stopLifecycle()
 	lifecycleWG.Wait()
-	svc.LockKeystore()
-	_ = conn.Close()
+	gui.LockKeystore()
+	service.CloseGUIService(gui)
 }

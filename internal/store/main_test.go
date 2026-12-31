@@ -22,7 +22,6 @@ import (
 	"github.com/tassok-wasi/pkit/testutil"
 )
 
-// testDB will hold our in-memory database connection for all db package tests
 var testDB *sql.DB
 
 func TestMain(m *testing.M) {
@@ -32,10 +31,8 @@ func TestMain(m *testing.M) {
 		panic(err)
 	}
 
-	// Run the tests
 	code := m.Run()
 
-	// Cleanup
 	if err := testDB.Close(); err != nil {
 		panic(err)
 	}

@@ -19,6 +19,7 @@ package util
 import (
 	"encoding/hex"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -40,15 +41,15 @@ func SplitCSV(in string) []string {
 	return out
 }
 
+var (
+	snakeSeparators = regexp.MustCompile(`[\s\-_]+`)
+	unsafeFilename  = regexp.MustCompile(`[^a-zA-Z0-9_\-\. ]+`)
+)
+
 // ToSnakeCase converts a string to lowercase and replaces spaces/special characters with underscores.
 func ToSnakeCase(str string) string {
 	lower := strings.ToLower(strings.TrimSpace(str))
-
-	// 2. Replace one or more consecutive spaces, hyphens, or special chars with a single underscore
-	reg := regexp.MustCompile(`[\s\-_]+`)
-	snake := reg.ReplaceAllString(lower, "_")
-
-	return snake
+	return snakeSeparators.ReplaceAllString(lower, "_")
 }
 
 // SanitizeFilename safely truncates path operators and filters malicious special characters.
@@ -56,9 +57,7 @@ func SanitizeFilename(input string, fallback string) string {
 	cleaned := strings.ReplaceAll(input, "..", "")
 	cleaned = strings.ReplaceAll(cleaned, "/", "")
 	cleaned = strings.ReplaceAll(cleaned, "\\", "")
-
-	reg := regexp.MustCompile(`[^a-zA-Z0-9_\-\. ]+`)
-	cleaned = reg.ReplaceAllString(cleaned, "")
+	cleaned = unsafeFilename.ReplaceAllString(cleaned, "")
 
 	cleaned = strings.TrimSpace(cleaned)
 
@@ -91,17 +90,21 @@ func ParseTTLToHours(ttlStr string) (int, error) {
 	}
 
 	unit := matches[2]
+	var multiplier int
 	switch unit {
 	case "h":
-		return value, nil
+		multiplier = 1
 	case "d":
-		return value * 24, nil
+		multiplier = 24
 	case "y":
-		// Approximating a year as 365 days (8760 hours)
-		return value * 24 * 365, nil
+		multiplier = 24 * 365
 	default:
 		return 0, fmt.Errorf("unsupported time unit: %s", unit)
 	}
+	if value > math.MaxInt/multiplier {
+		return 0, fmt.Errorf("duration %q is too large", ttlStr)
+	}
+	return value * multiplier, nil
 }
 
 // JoinHomeDir expands a leading "~/" into the user's home directory.

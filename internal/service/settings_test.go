@@ -37,7 +37,6 @@ func TestTypedSettingsDefaultsAndValidation(t *testing.T) {
 	svc := New(db, sqlc.New(db))
 	ctx := context.Background()
 
-	// Typed defaults are available even before rows are seeded.
 	value, err := svc.GetSetting(ctx, SettingCRLDefaultValidityHours)
 	if err != nil || value != "168" {
 		t.Fatalf("default CRL validity = %q, err=%v, want 168", value, err)
@@ -60,7 +59,6 @@ func TestTypedSettingsDefaultsAndValidation(t *testing.T) {
 		t.Fatalf("restore auto-lock setting: %v", err)
 	}
 
-	// ListSettings exposes defaults for missing typed keys.
 	settings, err := svc.ListSettings(ctx)
 	if err != nil {
 		t.Fatalf("ListSettings: %v", err)
@@ -75,7 +73,6 @@ func TestTypedSettingsDefaultsAndValidation(t *testing.T) {
 		}
 	}
 
-	// Invalid typed values are rejected.
 	for _, tc := range []struct {
 		key   string
 		value string
@@ -89,7 +86,6 @@ func TestTypedSettingsDefaultsAndValidation(t *testing.T) {
 		}
 	}
 
-	// Valid typed values are normalized.
 	setting, err := svc.SetSetting(ctx, SettingCRLDefaultValidityHours, " 24 ")
 	if err != nil || setting.Value != "24" {
 		t.Fatalf("SetSetting int = %+v, err=%v", setting, err)
@@ -99,7 +95,6 @@ func TestTypedSettingsDefaultsAndValidation(t *testing.T) {
 		t.Fatalf("SetSetting bool = %+v, err=%v", setting, err)
 	}
 
-	// EnsureDefaultSettings is idempotent and preserves overrides.
 	if err := svc.EnsureDefaultSettings(ctx); err != nil {
 		t.Fatalf("EnsureDefaultSettings: %v", err)
 	}
@@ -113,7 +108,6 @@ func TestTypedSettingsDefaultsAndValidation(t *testing.T) {
 		t.Fatalf("seeded default renewal window = %q, err=%v, want 30", value, err)
 	}
 
-	// Deleting a typed override reverts to its default.
 	if err := svc.DeleteSetting(ctx, SettingCRLDefaultValidityHours); err != nil {
 		t.Fatalf("DeleteSetting typed override: %v", err)
 	}
@@ -121,7 +115,6 @@ func TestTypedSettingsDefaultsAndValidation(t *testing.T) {
 		t.Fatalf("value after delete = %q, err=%v, want default 168", value, err)
 	}
 
-	// Unknown non-reserved keys remain supported as raw extensible settings.
 	if _, err := svc.SetSetting(ctx, "ui.theme", "dark"); err != nil {
 		t.Fatalf("SetSetting raw key: %v", err)
 	}
@@ -172,7 +165,6 @@ func TestReservedSettingsProtected(t *testing.T) {
 		}
 	}
 
-	// Sanity: raw query still sees the reserved row (internal keystore path).
 	if _, err := q.GetSetting(ctx, WrappedDEKSettingKey); errors.Is(err, sql.ErrNoRows) {
 		t.Fatal("reserved row missing from raw query")
 	}

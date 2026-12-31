@@ -29,7 +29,7 @@ import (
 	"github.com/tassok-wasi/pkit/internal/store/sqlc"
 )
 
-func TestValidateCmd_Run(t *testing.T) {
+func TestValidateCmd(t *testing.T) {
 	ctx := context.Background()
 
 	kp, _ := pki.GetKey(pki.ED25519)
@@ -47,7 +47,6 @@ func TestValidateCmd_Run(t *testing.T) {
 
 	now := time.Now()
 
-	// 1. Valid CRL
 	validTmpl := &x509.RevocationList{
 		Number:     big.NewInt(1),
 		ThisUpdate: now.Add(-1 * time.Hour),
@@ -65,7 +64,6 @@ func TestValidateCmd_Run(t *testing.T) {
 		CrlPem:     string(validPEM),
 	})
 
-	// 2. Expired CRL
 	expiredTmpl := &x509.RevocationList{
 		Number:     big.NewInt(2),
 		ThisUpdate: now.Add(-48 * time.Hour),

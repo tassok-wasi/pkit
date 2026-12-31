@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=pkit
+Comment=Local PKI management toolkit
+Exec=pkit
+Icon=io.github.tassok_wasi.pkit
+Terminal=false
+Categories=Development;
+Keywords=pkit;PKI;certificate;X.509;CSR;CRL;
+StartupNotify=true
+StartupWMClass=io.github.tassok_wasi.pkit

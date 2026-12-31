@@ -28,8 +28,7 @@ import (
 	"github.com/tassok-wasi/pkit/internal/store/sqlc"
 )
 
-func TestVerifyCmd_Run(t *testing.T) {
-	// Generate matching KeyPair + Certificate
+func TestVerifyCmd(t *testing.T) {
 	keyPair, err := pki.GetKey(pki.ED25519)
 	if err != nil {
 		t.Fatalf("failed to generate key: %v", err)
@@ -50,7 +49,6 @@ func TestVerifyCmd_Run(t *testing.T) {
 		t.Fatalf("failed to insert key into DB: %v", err)
 	}
 
-	// Create self-signed x509 Cert using generated key
 	template := &x509.Certificate{
 		SerialNumber: big.NewInt(1001),
 		Subject:      pkix.Name{CommonName: "Verify Test Cert"},

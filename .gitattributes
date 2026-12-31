@@ -5,4 +5,4 @@
 
 # Keep generated Wails bindings and build outputs excluded
 frontend/dist/** linguist-generated=true
-frontend/wailsjs/** linguist-vendored=true
+frontend/bindings/** linguist-generated=true

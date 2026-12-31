@@ -86,13 +86,11 @@ func TestCRLDefaultTTLAndAutoGenerateOnRevoke(t *testing.T) {
 		t.Fatalf("auto CRL entries = %+v", autoCRL.Entries)
 	}
 
-	// Auto-generated CRL audit events have source system.
 	events, err := svc.QueryAuditEvents(ctx, AuditEventFilter{EventType: "CRL_GENERATED", Source: "system"})
 	if err != nil || events.Total < 1 {
 		t.Fatalf("system CRL_GENERATED audit total=%d err=%v", events.Total, err)
 	}
 
-	// With auto disabled, revoking another leaf does not add a CRL.
 	if _, err := svc.SetSetting(ctx, SettingCRLAutoGenerateOnRevoke, "false"); err != nil {
 		t.Fatalf("SetSetting auto CRL false: %v", err)
 	}
@@ -115,7 +113,6 @@ func TestAutoCRLFailureDoesNotFailRevocation(t *testing.T) {
 	if _, err := svc.SetSetting(ctx, SettingCRLAutoGenerateOnRevoke, "true"); err != nil {
 		t.Fatalf("SetSetting auto CRL: %v", err)
 	}
-	// Compromising the issuer key makes auto-CRL generation fail.
 	if _, err := svc.UpdateKeyStatus(ctx, root.KeyID, KeyStatusCompromised); err != nil {
 		t.Fatalf("UpdateKeyStatus compromised: %v", err)
 	}
@@ -160,7 +157,6 @@ func TestRenewCertificateAndSchedulingQueries(t *testing.T) {
 
 	leaf := issueTestLeaf(t, svc, ctx, root.ID, "renew-"+suffix+".example.test", "2h")
 
-	// KeepKey renewal reuses the key and links renewal metadata.
 	sameKey, err := svc.RenewCertificate(ctx, RenewCertificateRequest{ID: leaf.ID, KeepKey: true})
 	if err != nil {
 		t.Fatalf("RenewCertificate keep key: %v", err)
@@ -173,7 +169,6 @@ func TestRenewCertificateAndSchedulingQueries(t *testing.T) {
 		t.Fatalf("old cert after renewal = %+v, err=%v", oldDetail, err)
 	}
 
-	// New-key renewal generates a new key.
 	newKey, err := svc.RenewCertificate(ctx, RenewCertificateRequest{ID: sameKey.ID, KeepKey: false})
 	if err != nil {
 		t.Fatalf("RenewCertificate new key: %v", err)
@@ -182,7 +177,6 @@ func TestRenewCertificateAndSchedulingQueries(t *testing.T) {
 		t.Fatalf("new-key renewal did not rotate key: %+v", newKey)
 	}
 
-	// Expiring certificate query.
 	shortLived := issueTestLeaf(t, svc, ctx, root.ID, "short-"+suffix+".example.test", "1h")
 	longLived := issueTestLeaf(t, svc, ctx, root.ID, "long-"+suffix+".example.test", "48h")
 	expiring, err := svc.ListExpiringCertificates(ctx, 2*time.Hour)
@@ -205,7 +199,6 @@ func TestRenewCertificateAndSchedulingQueries(t *testing.T) {
 		t.Fatalf("ListExpiringCertificates zero window kind error = %v", err)
 	}
 
-	// Expired CRL query.
 	crl, err := svc.GenerateCRLDetail(ctx, GenerateCRLRequest{IssuerID: root.ID, TTL: "24h"})
 	if err != nil {
 		t.Fatalf("GenerateCRLDetail: %v", err)

@@ -21,7 +21,7 @@ import (
 	"github.com/tassok-wasi/pkit/internal/store/sqlc"
 )
 
-func TestReadCmd_Run(t *testing.T) {
+func TestReadCmd(t *testing.T) {
 	now := time.Now()
 
 	const issuerID = "crl-read-issuer"

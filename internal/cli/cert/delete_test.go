@@ -24,8 +24,7 @@ import (
 	"github.com/tassok-wasi/pkit/internal/store/sqlc"
 )
 
-func TestDeleteCmd_Run(t *testing.T) {
-	// Seed key
+func TestDeleteCmd(t *testing.T) {
 	kp, err := pki.GetKey(pki.ED25519)
 	if err != nil {
 		t.Fatalf("failed to generate key: %v", err)
@@ -42,7 +41,6 @@ func TestDeleteCmd_Run(t *testing.T) {
 		t.Fatalf("failed to seed key: %v", err)
 	}
 
-	// Seed free-standing cert (no foreign-key references pointing to it)
 	dbFreeCert, err := testQuerier.CreateCertificate(testCtx, sqlc.CreateCertificateParams{
 		SerialNumber:   "cert-delete-free",
 		CommonName:     "Delete Free Cert",
@@ -60,7 +58,6 @@ func TestDeleteCmd_Run(t *testing.T) {
 		t.Fatalf("failed to seed free cert: %v", err)
 	}
 
-	// Seed referenced cert (referenced by a CRL)
 	dbRefCert, err := testQuerier.CreateCertificate(testCtx, sqlc.CreateCertificateParams{
 		SerialNumber:   "cert-delete-ref",
 		CommonName:     "Delete Ref Cert",
@@ -78,7 +75,6 @@ func TestDeleteCmd_Run(t *testing.T) {
 		t.Fatalf("failed to seed ref cert: %v", err)
 	}
 
-	// Create a CRL referencing the issuer cert
 	_, err = testQuerier.CreateCRL(testCtx, sqlc.CreateCRLParams{
 		Name:       "blocking-crl",
 		CrlNumber:  1,
@@ -91,7 +87,6 @@ func TestDeleteCmd_Run(t *testing.T) {
 		t.Fatalf("failed to seed blocking CRL: %v", err)
 	}
 
-	// Seed a cert referenced by another cert's issuer_serial_number
 	dbIssuerCert, err := testQuerier.CreateCertificate(testCtx, sqlc.CreateCertificateParams{
 		SerialNumber:   "cert-issuer-ref-sn",
 		CommonName:     "Issuer Ref Cert",

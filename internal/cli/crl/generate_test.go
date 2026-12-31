@@ -30,8 +30,7 @@ import (
 	"github.com/tassok-wasi/pkit/internal/store/sqlc"
 )
 
-func TestGenerateCmd_Run(t *testing.T) {
-	// Seed Issuer CA Key and Certificate
+func TestGenerateCmd(t *testing.T) {
 	kp, err := pki.GetKey(pki.ED25519)
 	if err != nil {
 		t.Fatalf("failed to generate key: %v", err)
@@ -76,7 +75,6 @@ func TestGenerateCmd_Run(t *testing.T) {
 		t.Fatalf("failed to seed issuer cert: %v", err)
 	}
 
-	// Seed a Revoked Certificate belonging to this Issuer
 	_, err = testQuerier.CreateCertificate(testCtx, sqlc.CreateCertificateParams{
 		SerialNumber:       "7002",
 		CommonName:         "Revoked Leaf Cert",
@@ -96,7 +94,6 @@ func TestGenerateCmd_Run(t *testing.T) {
 		t.Fatalf("failed to seed revoked cert: %v", err)
 	}
 
-	// Seed an Issuer CA that has no revoked certs
 	dbCleanIssuer, _ := testQuerier.CreateCertificate(testCtx, sqlc.CreateCertificateParams{
 		SerialNumber:   "7003",
 		CommonName:     "Clean Issuer CA",
@@ -159,7 +156,7 @@ func TestGenerateCmd_Run(t *testing.T) {
 	}
 }
 
-func TestGenerateCRL_CrossAlgorithmAndRepeatedName(t *testing.T) {
+func TestGenerateCRLCrossAlgorithmAndRepeatedName(t *testing.T) {
 	rsaKp, err := pki.GetKey(pki.RSA_2048)
 	if err != nil {
 		t.Fatalf("failed to generate RSA key: %v", err)

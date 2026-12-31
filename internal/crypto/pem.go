@@ -23,6 +23,9 @@ import (
 
 // EncodeToPem wraps raw DER bytes in a PEM block of the given type.
 func EncodeToPem(bytes []byte, blockType string) ([]byte, error) {
+	if blockType == "" {
+		return nil, errors.New("PEM block type is required")
+	}
 	pemBytes := pem.EncodeToMemory(&pem.Block{
 		Type:  blockType,
 		Bytes: bytes,
@@ -46,6 +49,9 @@ func DecodeToPem(pemBytes []byte) ([]byte, error) {
 
 // MarshalCertificate encodes an X.509 certificate as PEM.
 func MarshalCertificate(cert *x509.Certificate) ([]byte, error) {
+	if cert == nil {
+		return nil, errors.New("certificate is required")
+	}
 	certBytes := cert.Raw
 
 	certPem, err := EncodeToPem(certBytes, "CERTIFICATE")

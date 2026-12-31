@@ -36,6 +36,7 @@ export type {
     CertificateSummary,
     CertificateTemplateDetail,
     CertificateTemplateRequest,
+    DatabaseInfo,
     DiffResult,
     ExportBundleRequest,
     ExportKeyRequest,

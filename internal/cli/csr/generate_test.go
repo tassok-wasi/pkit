@@ -22,8 +22,7 @@ import (
 	"github.com/tassok-wasi/pkit/internal/store/sqlc"
 )
 
-func TestGenerateCmd_Run(t *testing.T) {
-	// Seed Key Pair
+func TestGenerateCmd(t *testing.T) {
 	kp, err := pki.GetKey(pki.ED25519)
 	if err != nil {
 		t.Fatalf("failed to generate key: %v", err)
@@ -84,7 +83,7 @@ func TestGenerateCmd_Run(t *testing.T) {
 	}
 }
 
-func TestGenerateCmd_AutoGeneratesKey(t *testing.T) {
+func TestGenerateCmdAutoGeneratesKey(t *testing.T) {
 	cmd := GenerateCmd{
 		CommonName: "auto-csr.example.com",
 		KeyType:    "ed25519",

@@ -19,7 +19,6 @@ import (
 	"testing"
 )
 
-// TestMain activates a test DEK so crypto tests do not depend on user input.
 func TestMain(m *testing.M) {
 	if dek, err := GenerateDEK(); err != nil {
 		panic(err)

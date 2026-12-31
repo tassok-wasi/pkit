@@ -28,8 +28,7 @@ import (
 	"github.com/tassok-wasi/pkit/internal/store/sqlc"
 )
 
-func TestSignCmd_Run(t *testing.T) {
-	// 1. Seed Issuer CA Key and Certificate
+func TestSignCmd(t *testing.T) {
 	issuerKp, _ := pki.GetKey(pki.ED25519)
 	issuerPrivPem, issuerPubPem, _ := crypto.ReturnPrivPubPem(issuerKp.PrivateKey, issuerKp.PublicKey)
 
@@ -67,7 +66,6 @@ func TestSignCmd_Run(t *testing.T) {
 		t.Fatalf("failed to seed issuer cert: %v", err)
 	}
 
-	// 2. Seed Target CSR
 	targetKp, _ := pki.GetKey(pki.ED25519)
 	privKeyPem, pubKeyPem, err := crypto.MarshalKeys(targetKp.PrivateKey, targetKp.PublicKey)
 	if err != nil {

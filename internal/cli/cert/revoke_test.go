@@ -28,7 +28,7 @@ import (
 	"github.com/tassok-wasi/pkit/internal/store/sqlc"
 )
 
-func TestRevokeCmd_Run(t *testing.T) {
+func TestRevokeCmd(t *testing.T) {
 	kp, err := pki.GetKey(pki.ED25519)
 	if err != nil {
 		t.Fatalf("failed to generate key: %v", err)

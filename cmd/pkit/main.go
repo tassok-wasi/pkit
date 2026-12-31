@@ -27,6 +27,7 @@ import (
 	"github.com/tassok-wasi/pkit/internal/service"
 	"github.com/tassok-wasi/pkit/internal/store"
 	"github.com/tassok-wasi/pkit/internal/store/sqlc"
+	"github.com/tassok-wasi/pkit/internal/version"
 
 	"github.com/alecthomas/kong"
 )
@@ -57,6 +58,7 @@ func main() {
 		kong.Description("A complete internal PKI lifecycle management toolkit."),
 		kong.ConfigureHelp(kong.HelpOptions{NoExpandSubcommands: true}),
 		kong.Help(cli.StyledHelp),
+		kong.Vars{"version": "pkit " + version.Version},
 		kong.BindTo(ctx, (*context.Context)(nil)),
 	)
 	app.ApplyUI()

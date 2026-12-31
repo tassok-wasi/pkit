@@ -10,24 +10,24 @@
     <Installer
         Path="pkit"
         Arguments=""
-        InstallLocation="C:\Program Files\My Company\My Product">
+        InstallLocation="C:\Program Files\Tassok Imam Wasi\pkit">
     </Installer>
     <PackageInformation
-        PackageName="My Product"
-        PackageDisplayName="My Product"
-        PublisherName="CN=My Company"
-        PublisherDisplayName="My Company"
-        Version="0.1.0.0"
-        PackageDescription="A pkit application">
+        PackageName="io.github.tassok-wasi.pkit"
+        PackageDisplayName="pkit"
+        PublisherName="CN=Tassok Imam Wasi"
+        PublisherDisplayName="Tassok Imam Wasi"
+        Version="0.2.0.0"
+        PackageDescription="Local PKI management toolkit">
         <Capabilities>
             <Capability Name="runFullTrust" />
             
         </Capabilities>
         <Applications>
             <Application
-                Id="com.example.pkit"
-                Description="A pkit application"
-                DisplayName="My Product"
+                Id="pkit"
+                Description="Local PKI management toolkit"
+                DisplayName="pkit"
                 ExecutableName="pkit"
                 EntryPoint="Windows.FullTrustApplication">
                 
@@ -41,9 +41,9 @@
         </Dependencies>
         <Properties>
             <Framework>false</Framework>
-            <DisplayName>My Product</DisplayName>
-            <PublisherDisplayName>My Company</PublisherDisplayName>
-            <Description>A pkit application</Description>
+            <DisplayName>pkit</DisplayName>
+            <PublisherDisplayName>Tassok Imam Wasi</PublisherDisplayName>
+            <Description>Local PKI management toolkit</Description>
             <Logo>Assets\AppIcon.png</Logo>
         </Properties>
     </PackageInformation>

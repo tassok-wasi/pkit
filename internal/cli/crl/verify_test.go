@@ -30,8 +30,7 @@ import (
 	"github.com/tassok-wasi/pkit/internal/store/sqlc"
 )
 
-func TestVerifyCmd_Run(t *testing.T) {
-	// Seed Issuer Key and Certificate
+func TestVerifyCmd(t *testing.T) {
 	kp, _ := pki.GetKey(pki.ED25519)
 	privPem, pubPem, _ := crypto.ReturnPrivPubPem(kp.PrivateKey, kp.PublicKey)
 
@@ -72,7 +71,6 @@ func TestVerifyCmd_Run(t *testing.T) {
 		t.Fatalf("failed to seed issuer cert: %v", err)
 	}
 
-	// Generate and seed signed CRL
 	now := time.Now()
 	crlTmpl := &x509.RevocationList{
 		Number:     big.NewInt(1),

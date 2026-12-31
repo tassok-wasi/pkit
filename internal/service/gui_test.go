@@ -39,7 +39,6 @@ func TestGUIServiceHidesRawMethodsAndForwardsDTOs(t *testing.T) {
 			t.Fatalf("GUIService unexpectedly exposes raw method %s", hidden)
 		}
 	}
-	// Ensure no exported method returns sqlc or raw PEM-bearing model types.
 	sqlcType := reflect.TypeOf(sqlc.Key{})
 	for i := 0; i < guiType.NumMethod(); i++ {
 		method := guiType.Method(i)

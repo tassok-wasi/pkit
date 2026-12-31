@@ -131,21 +131,6 @@ func TestPublicKeysEqual(t *testing.T) {
 	}
 }
 
-// randReaderShim helps satisfy crypto/rand reader without global state mutation
-type randReaderShim struct{}
-
-func (randReaderShim) Read(b []byte) (int, error) {
-	return rand.Reader.Read(b)
-}
-
-// requireMasterKey skips a test when no active DEK is available.
-func requireMasterKey(t *testing.T) {
-	t.Helper()
-	if _, err := GetActiveDEK(); err != nil {
-		t.Skipf("active data encryption key unavailable, skipping: %v", err)
-	}
-}
-
 func TestGenerateKeyName(t *testing.T) {
 	before := time.Now().Unix()
 	name := GenerateKeyName("mykey")
@@ -166,8 +151,6 @@ func TestGenerateKeyName(t *testing.T) {
 }
 
 func TestMarshalKeysRoundTrip(t *testing.T) {
-	requireMasterKey(t)
-
 	priv, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
 		t.Fatalf("failed to generate key: %v", err)
@@ -204,8 +187,6 @@ func TestMarshalKeysRoundTrip(t *testing.T) {
 }
 
 func TestReturnPrivPubPemRoundTrip(t *testing.T) {
-	requireMasterKey(t)
-
 	pub, priv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatalf("failed to generate key: %v", err)
@@ -250,8 +231,6 @@ func TestReturnPrivPubPemRoundTrip(t *testing.T) {
 }
 
 func TestEncryptDecryptPrivateKeyRoundTrip(t *testing.T) {
-	requireMasterKey(t)
-
 	priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		t.Fatalf("failed to generate key: %v", err)
@@ -281,7 +260,6 @@ func TestEncryptDecryptPrivateKeyRoundTrip(t *testing.T) {
 }
 
 func TestDecryptPrivateKeyInvalidPEM(t *testing.T) {
-	// Decoding fails before the master key is needed, so no skip guard here.
 	if _, err := DecryptPrivateKey([]byte("not a pem"), nil); err == nil {
 		t.Fatal("expected error for invalid PEM input")
 	}
@@ -307,8 +285,6 @@ func mustPublicPEMForTest(t *testing.T, pub any) []byte {
 }
 
 func TestDecryptPrivateKeyRejectsWrongPublicKey(t *testing.T) {
-	requireMasterKey(t)
-
 	priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		t.Fatalf("failed to generate key: %v", err)

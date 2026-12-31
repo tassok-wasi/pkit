@@ -100,7 +100,6 @@ func validateKeyMaterial(privateKey, publicKey any) keyValidation {
 			return keyValidation{Valid: false, Message: err.Error()}
 		}
 	case ed25519.PrivateKey:
-		// Ed25519 private keys are validated by construction.
 	default:
 		return keyValidation{Valid: false, Message: fmt.Sprintf("unknown private key type %T", k)}
 	}

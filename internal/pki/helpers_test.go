@@ -106,7 +106,6 @@ func TestGetKey(t *testing.T) {
 				t.Fatal("Returned KeyPair is nil")
 			}
 
-			// Validate concrete private and public key type structures
 			if reflect.TypeOf(keyPair.PrivateKey) != tt.wantPrivType {
 				t.Errorf("PrivateKey type = %v, want %v", reflect.TypeOf(keyPair.PrivateKey), tt.wantPrivType)
 			}
@@ -114,7 +113,6 @@ func TestGetKey(t *testing.T) {
 				t.Errorf("PublicKey type = %v, want %v", reflect.TypeOf(keyPair.PublicKey), tt.wantPubType)
 			}
 
-			// Perform sanity check depending on the generated structures
 			switch k := keyPair.PrivateKey.(type) {
 			case *rsa.PrivateKey:
 				if err := k.Validate(); err != nil {
@@ -139,7 +137,6 @@ func TestGetKey(t *testing.T) {
 }
 
 func TestGenerateSKID(t *testing.T) {
-	// Generate valid RSA keys to extract public key
 	rsaKeyPair, err := GetKey(RSA_2048)
 	if err != nil {
 		t.Fatalf("Failed to generate RSA KeyPair for SKID test: %v", err)
@@ -184,7 +181,6 @@ func TestGenerateSKID(t *testing.T) {
 				t.Fatalf("generateSKID() error = %v, expectErr %v", err, tt.expectErr)
 			}
 			if !tt.expectErr {
-				// RFC 5280 method 1 produces a 160-bit (20-byte) SHA-1 hash
 				if len(skid) != 20 {
 					t.Errorf("Expected 20-byte SKID (SHA-1), got %d bytes", len(skid))
 				}

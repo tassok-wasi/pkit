@@ -32,13 +32,11 @@ func TestDiffCmdStructure(t *testing.T) {
 }
 
 func TestCompareCRLs(t *testing.T) {
-	// Generate a test CA
 	priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	// Create a self-signed CA certificate
 	caTemplate := &x509.Certificate{
 		SerialNumber: big.NewInt(1),
 		Subject: pkix.Name{
@@ -61,7 +59,6 @@ func TestCompareCRLs(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Generate first CRL
 	now := time.Now()
 	crlTemplate1 := &x509.RevocationList{
 		Number:     big.NewInt(1),
@@ -78,7 +75,6 @@ func TestCompareCRLs(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Generate second CRL (identical)
 	crlTemplate2 := &x509.RevocationList{
 		Number:     big.NewInt(1),
 		ThisUpdate: now,
@@ -93,13 +89,11 @@ func TestCompareCRLs(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Test identical CRLs
 	diffs := pki.CompareCRLs(crl1, crl2)
 	if len(diffs) != 0 {
 		t.Errorf("Expected 0 diffs for identical CRLs, got %d", len(diffs))
 	}
 
-	// Generate third CRL (different number)
 	crlTemplate3 := &x509.RevocationList{
 		Number:     big.NewInt(2),
 		ThisUpdate: now,

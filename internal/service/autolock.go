@@ -37,10 +37,11 @@ func RunAutoLockLoop(ctx context.Context, gui *GUIService, interval time.Duratio
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			if !gui.svc.IsKeystoreUnlocked() {
+			svc := gui.service()
+			if !svc.IsKeystoreUnlocked() {
 				continue
 			}
-			raw, err := gui.svc.GetSetting(ctx, SettingAutoLockMinutes)
+			raw, err := svc.GetSetting(ctx, SettingAutoLockMinutes)
 			if err != nil {
 				logger.Debug("auto-lock skipped: failed to read setting", "error", err)
 				continue
@@ -59,7 +60,7 @@ func RunAutoLockLoop(ctx context.Context, gui *GUIService, interval time.Duratio
 // checkAutoLock locks the keystore when it has been idle for at least minutes.
 // It returns true when this call performed the lock.
 func (g *GUIService) checkAutoLock(minutes int) bool {
-	if minutes <= 0 || !g.svc.IsKeystoreUnlocked() {
+	if minutes <= 0 || !g.service().IsKeystoreUnlocked() {
 		return false
 	}
 	g.activityMu.Lock()
@@ -69,7 +70,7 @@ func (g *GUIService) checkAutoLock(minutes int) bool {
 	}
 	g.activityMu.Unlock()
 	if idle {
-		g.svc.LockKeystore()
+		g.service().LockKeystore()
 	}
 	return idle
 }

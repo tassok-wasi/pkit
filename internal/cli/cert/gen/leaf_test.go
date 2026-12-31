@@ -28,8 +28,7 @@ import (
 	"github.com/tassok-wasi/pkit/internal/store/sqlc"
 )
 
-func TestLeafCmd_Run(t *testing.T) {
-	// Seed Issuer CA Key & Cert
+func TestLeafCmd(t *testing.T) {
 	issuerKp, _ := pki.GetKey(pki.ED25519)
 	issuerPrivPem, issuerPubPem, _ := crypto.ReturnPrivPubPem(issuerKp.PrivateKey, issuerKp.PublicKey)
 	dbIssuerKey, _ := testQuerier.CreateKeyPair(testCtx, sqlc.CreateKeyPairParams{
@@ -67,7 +66,6 @@ func TestLeafCmd_Run(t *testing.T) {
 		t.Fatalf("failed to seed leaf issuer cert: %v", err)
 	}
 
-	// Seed Leaf Key
 	leafKp, _ := pki.GetKey(pki.ED25519)
 	leafPrivPem, leafPubPem, _ := crypto.ReturnPrivPubPem(leafKp.PrivateKey, leafKp.PublicKey)
 	dbLeafKey, _ := testQuerier.CreateKeyPair(testCtx, sqlc.CreateKeyPairParams{

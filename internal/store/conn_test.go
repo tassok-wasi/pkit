@@ -20,18 +20,15 @@ import (
 )
 
 func TestGetConnection(t *testing.T) {
-	// Test 1: Non-existent DB (should return error)
 	nonExistent := "/tmp/non-existent-pkit.db"
 	_, err := GetConnection(nonExistent)
 	if err == nil {
 		t.Fatalf("expected error for non-existent DB, got nil")
 	}
 
-	// Test 2: Create a temporary DB first, then try to get connection
 	tmpDir := t.TempDir()
 	dbPath := filepath.Join(tmpDir, "pkit.db")
 
-	// Initialize a minimal initialization of the test DB first
 	err = InitializeDB(tmpDir)
 	if err != nil {
 		t.Fatalf("failed to init DB: %v", err)
@@ -43,7 +40,6 @@ func TestGetConnection(t *testing.T) {
 	}
 	defer db.Close()
 
-	// Test if the connection is alive
 	if err := db.Ping(); err != nil {
 		t.Fatalf("ping failed: %v", err)
 	}

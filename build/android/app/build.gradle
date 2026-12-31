@@ -11,11 +11,11 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.wails.app"
+        applicationId = "io.github.tassok_wasi.pkit"
         minSdk = 21
         targetSdk = 36
         versionCode = 1
-        versionName = "1.0"
+        versionName = "0.2.0"
 
         // Configure supported ABIs
         ndk {

@@ -31,8 +31,7 @@ import (
 	"github.com/tassok-wasi/pkit/internal/store/sqlc"
 )
 
-func TestBundleCmd_Run(t *testing.T) {
-	// Seed Parent Root CA
+func TestBundleCmd(t *testing.T) {
 	rootKp, _ := pki.GetKey(pki.ED25519)
 	rootPrivPem, rootPubPem, _ := crypto.ReturnPrivPubPem(rootKp.PrivateKey, rootKp.PublicKey)
 	dbRootKey, _ := testQuerier.CreateKeyPair(testCtx, sqlc.CreateKeyPairParams{
@@ -70,7 +69,6 @@ func TestBundleCmd_Run(t *testing.T) {
 		CertificatePem: string(pemRoot),
 	})
 
-	// Seed Leaf Certificate
 	leafKp, _ := pki.GetKey(pki.ED25519)
 	leafPrivPem, leafPubPem, _ := crypto.ReturnPrivPubPem(leafKp.PrivateKey, leafKp.PublicKey)
 	dbLeafKey, _ := testQuerier.CreateKeyPair(testCtx, sqlc.CreateKeyPairParams{

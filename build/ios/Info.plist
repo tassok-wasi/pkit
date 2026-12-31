@@ -5,17 +5,17 @@
     <key>CFBundleExecutable</key>
     <string>pkit</string>
     <key>CFBundleIdentifier</key>
-    <string>com.example.pkit</string>
+    <string>io.github.tassok_wasi.pkit</string>
     <key>CFBundleName</key>
-    <string>My Product</string>
+    <string>pkit</string>
     <key>CFBundleDisplayName</key>
-    <string>My Product</string>
+    <string>pkit</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>0.1.0</string>
+    <string>0.2.0</string>
     <key>CFBundleVersion</key>
-    <string>0.1.0</string>
+    <string>0.2.0</string>
     <key>LSRequiresIPhoneOS</key>
     <true/>
     <key>MinimumOSVersion</key>
@@ -66,11 +66,11 @@
     
     
     <key>NSHumanReadableCopyright</key>
-    <string>© 2026, My Company</string>
+    <string>© 2026, Tassok Imam Wasi</string>
     
     
     <key>CFBundleGetInfoString</key>
-    <string>This is a comment</string>
+    <string>Local PKI management toolkit</string>
     
     <!--
       Privacy usage descriptions. iOS hard-crashes (and the App Store rejects the

@@ -20,6 +20,7 @@ package export
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	pkgerr "github.com/tassok-wasi/pkit/internal/err"
@@ -66,6 +67,9 @@ func WriteFile(path string, content []byte, mode os.FileMode) error {
 		return pkgerr.Internal(err, "failed to close export file")
 	}
 	if err := os.Rename(tmpPath, path); err != nil {
+		if runtime.GOOS != "windows" {
+			return pkgerr.Internal(err, "failed to write export file %s", path)
+		}
 		// Windows cannot rename over an existing file.
 		if removeErr := os.Remove(path); removeErr != nil && !os.IsNotExist(removeErr) {
 			return pkgerr.Internal(err, "failed to replace export file %s", path)

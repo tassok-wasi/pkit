@@ -6,19 +6,19 @@
 name: "pkit"
 arch: ${GOARCH}
 platform: "linux"
-version: "0.1.0"
-section: "default"
+version: "0.2.0"
+section: "utils"
 priority: "extra"
-maintainer: ${GIT_COMMITTER_NAME} <${GIT_COMMITTER_EMAIL}>
-description: "A pkit application"
-vendor: "My Company"
-homepage: "https://wails.io"
-license: "MIT"
+maintainer: "Tassok Imam Wasi <tassok-wasi@users.noreply.github.com>"
+description: "Local PKI management toolkit"
+vendor: "Tassok Imam Wasi"
+homepage: "https://github.com/tassok-wasi/pkit"
+license: "Apache-2.0"
 release: "1"
 
 contents:
   - src: "./bin/ui/pkit"
-    dst: "/usr/local/bin/pkit"
+    dst: "/usr/bin/pkit"
 
   - src: "./build/linux/icons/16x16.png"
     dst: "/usr/share/icons/hicolor/16x16/apps/pkit.png"

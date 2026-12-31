@@ -36,6 +36,9 @@ func GetRSAKey(bits int) (*rsa.PrivateKey, *rsa.PublicKey, error) {
 }
 
 func GetECDSAKey(curve elliptic.Curve) (*ecdsa.PrivateKey, *ecdsa.PublicKey, error) {
+	if curve == nil {
+		return nil, nil, fmt.Errorf("ecdsa curve is required")
+	}
 	privKey, err := ecdsa.GenerateKey(curve, rand.Reader)
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to generate ecdsa key: %w", err)
@@ -74,21 +77,49 @@ func privateKeyAAD(publicKeyPEM []byte) []byte {
 	return h.Sum(nil)
 }
 
+func marshalPrivateKey(priv any) (der []byte, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			der = nil
+			err = fmt.Errorf("failed to marshal private key: invalid key material")
+		}
+	}()
+	der, err = x509.MarshalPKCS8PrivateKey(priv)
+	if err != nil {
+		return nil, fmt.Errorf("failed to marshal private key: %w", err)
+	}
+	return der, nil
+}
+
+func marshalPublicKey(pub any) (der []byte, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			der = nil
+			err = fmt.Errorf("failed to marshal public key: invalid key material")
+		}
+	}()
+	der, err = x509.MarshalPKIXPublicKey(pub)
+	if err != nil {
+		return nil, fmt.Errorf("failed to marshal public key: %w", err)
+	}
+	return der, nil
+}
+
 // ReturnPrivPubPem marshals a key pair into an encrypted private key PEM and a
 // public key PEM.
 func ReturnPrivPubPem(privateKey any, publicKey any) ([]byte, []byte, error) {
-	pubBytes, err := x509.MarshalPKIXPublicKey(publicKey)
+	pubBytes, err := marshalPublicKey(publicKey)
 	if err != nil {
-		return nil, nil, fmt.Errorf("failed to marshal public key: %w", err)
+		return nil, nil, err
 	}
 	pubPem, err := EncodeToPem(pubBytes, "PUBLIC KEY")
 	if err != nil {
 		return nil, nil, err
 	}
 
-	privBytes, err := x509.MarshalPKCS8PrivateKey(privateKey)
+	privBytes, err := marshalPrivateKey(privateKey)
 	if err != nil {
-		return nil, nil, fmt.Errorf("failed to marshal private key: %w", err)
+		return nil, nil, err
 	}
 	masterKey, err := GetActiveDEK()
 	if err != nil {
@@ -109,9 +140,9 @@ func ReturnPrivPubPem(privateKey any, publicKey any) ([]byte, []byte, error) {
 // MarshalKeys marshals a key pair into an encrypted private key PEM and a
 // public key PEM.
 func MarshalKeys(privKey, pubKey any) ([]byte, []byte, error) {
-	pubBytes, err := x509.MarshalPKIXPublicKey(pubKey)
+	pubBytes, err := marshalPublicKey(pubKey)
 	if err != nil {
-		return nil, nil, fmt.Errorf("failed to marshal public key: %w", err)
+		return nil, nil, err
 	}
 	pubPem, err := EncodeToPem(pubBytes, "PUBLIC KEY")
 	if err != nil {
@@ -152,9 +183,9 @@ func ParseKeys(privPem []byte, pubPem []byte) (any, any, error) {
 // EncryptPrivateKey marshals and encrypts a private key using the master key.
 // publicKeyPEM binds the ciphertext to the matching public key.
 func EncryptPrivateKey(priv any, publicKeyPEM []byte) ([]byte, error) {
-	privBytes, err := x509.MarshalPKCS8PrivateKey(priv)
+	privBytes, err := marshalPrivateKey(priv)
 	if err != nil {
-		return nil, fmt.Errorf("failed to marshal private key: %w", err)
+		return nil, err
 	}
 
 	masterKey, err := GetActiveDEK()

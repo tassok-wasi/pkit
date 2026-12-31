@@ -24,8 +24,7 @@ import (
 	"github.com/tassok-wasi/pkit/internal/store/sqlc"
 )
 
-func TestExportCmd_Run(t *testing.T) {
-	// 1. Seed a test key into the shared SQLite DB
+func TestExportCmd(t *testing.T) {
 	keyPair, err := pki.GetKey(pki.ED25519)
 	if err != nil {
 		t.Fatalf("failed to generate key pair: %v", err)

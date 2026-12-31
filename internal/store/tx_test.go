@@ -25,9 +25,7 @@ import (
 func TestRunInTx(t *testing.T) {
 	ctx := context.Background()
 
-	// Test 1: Successful transaction
 	err := RunInTx(ctx, testDB, func(txQuerier sqlc.Querier) error {
-		// Create a test key pair entry
 		_, err := txQuerier.CreateKeyPair(ctx, sqlc.CreateKeyPairParams{
 			Name:          "test-key",
 			Algorithm:     "ecdsa-256",
@@ -40,7 +38,6 @@ func TestRunInTx(t *testing.T) {
 		t.Fatalf("RunInTx success case failed: %v", err)
 	}
 
-	// Verify the key exists
 	querier := sqlc.New(testDB)
 	key, err := querier.GetKeyByName(ctx, "test-key")
 	if err != nil {
@@ -50,9 +47,7 @@ func TestRunInTx(t *testing.T) {
 		t.Fatalf("unexpected key name, got %s", key.Name)
 	}
 
-	// Test 2: Rollback on error
 	err = RunInTx(ctx, testDB, func(txQuerier sqlc.Querier) error {
-		// Create another key
 		_, err := txQuerier.CreateKeyPair(ctx, sqlc.CreateKeyPairParams{
 			Name:          "rollback-key",
 			Algorithm:     "rsa-2048",
@@ -62,18 +57,15 @@ func TestRunInTx(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		// Return error to trigger rollback
 		return sql.ErrConnDone
 	})
 	if err == nil {
 		t.Fatal("expected error from tx, got nil")
 	}
 
-	// Verify key wasn't created
 	_, err = querier.GetKeyByName(ctx, "rollback-key")
 	if err == nil {
 		t.Fatal("rollback-key was found after rollback")
 	}
 
-	// Clean up
 }

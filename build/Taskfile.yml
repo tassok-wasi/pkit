@@ -27,7 +27,7 @@ tasks:
       - sh: npm version
         msg: "Looks like npm isn't installed. Npm is part of the Node installer: https://nodejs.org/en/download/"
     cmds:
-      - npm install
+      - npm ci
 
   install:frontend:deps:bun:
     dir: frontend
@@ -388,7 +388,7 @@ tasks:
       CONFIG: '{{.CONFIG | default "Debug"}}'
       DERIVED: '{{.DERIVED | default "build/ios/DerivedData"}}'
       UDID: '{{.UDID}}'         # from `task ios:device:list`
-      BUNDLE_ID: '{{.BUNDLE_ID}}' # e.g., com.yourco.wails.ios.dev
+      BUNDLE_ID: '{{.BUNDLE_ID}}' # e.g., io.github.tassok_wasi.pkit.dev
       TEAM_ID: '{{.TEAM_ID}}'   # optional, if your project is not already set up for signing
     preconditions:
       - sh: xcrun -f xcodebuild
@@ -402,7 +402,7 @@ tasks:
       - sh: test -n '{{.UDID}}'
         msg: "Set UDID to your device UDID (see: task ios:device:list)."
       - sh: test -n '{{.BUNDLE_ID}}'
-        msg: "Set BUNDLE_ID to your app's bundle identifier (e.g., com.yourco.wails.ios.dev)."
+        msg: "Set BUNDLE_ID to your app's bundle identifier (e.g., io.github.tassok_wasi.pkit.dev)."
     cmds:
       - |
         set -euo pipefail

@@ -29,8 +29,7 @@ import (
 	"github.com/tassok-wasi/pkit/internal/store/sqlc"
 )
 
-func TestIntermediateCmd_Run(t *testing.T) {
-	// Seed Parent Root Key & Cert
+func TestIntermediateCmd(t *testing.T) {
 	rootKp, _ := pki.GetKey(pki.ED25519)
 	rootPrivPem, rootPubPem, _ := crypto.ReturnPrivPubPem(rootKp.PrivateKey, rootKp.PublicKey)
 	dbRootKey, _ := testQuerier.CreateKeyPair(testCtx, sqlc.CreateKeyPairParams{
@@ -67,7 +66,6 @@ func TestIntermediateCmd_Run(t *testing.T) {
 		t.Fatalf("failed to seed parent root cert: %v", err)
 	}
 
-	// 2. Seed Intermediate Key
 	interKp, _ := pki.GetKey(pki.ED25519)
 	interPrivPem, interPubPem, _ := crypto.ReturnPrivPubPem(interKp.PrivateKey, interKp.PublicKey)
 	dbInterKey, _ := testQuerier.CreateKeyPair(testCtx, sqlc.CreateKeyPairParams{
@@ -138,7 +136,7 @@ func TestIntermediateCmd_Run(t *testing.T) {
 
 func intPtr(v int) *int { return &v }
 
-func TestICACmd_AutoKeyCleanupOnFailure(t *testing.T) {
+func TestICACmdAutoKeyCleanupOnFailure(t *testing.T) {
 	cmd := ICACmd{
 		CommonName: "Orphan Test CA",
 		TTL:        "24h",

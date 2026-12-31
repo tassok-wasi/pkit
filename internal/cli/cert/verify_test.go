@@ -31,8 +31,7 @@ import (
 	"github.com/tassok-wasi/pkit/internal/store/sqlc"
 )
 
-func TestVerifyCmd_Run(t *testing.T) {
-	// Seed root key
+func TestVerifyCmd(t *testing.T) {
 	rootKp, err := pki.GetKey(pki.ED25519)
 	if err != nil {
 		t.Fatalf("failed to generate root key: %v", err)
@@ -49,7 +48,6 @@ func TestVerifyCmd_Run(t *testing.T) {
 		t.Fatalf("failed to seed root key: %v", err)
 	}
 
-	// Create Root CA Cert
 	rootSKID := []byte("verify-root-skid-1234")
 	rootTmpl := &x509.Certificate{
 		SerialNumber:          big.NewInt(8001),
@@ -84,7 +82,6 @@ func TestVerifyCmd_Run(t *testing.T) {
 		t.Fatalf("failed to seed root cert: %v", err)
 	}
 
-	// Create Leaf Cert signed by Root CA
 	leafKp, _ := pki.GetKey(pki.ED25519)
 	leafPrivPem, leafPubPem, _ := crypto.ReturnPrivPubPem(leafKp.PrivateKey, leafKp.PublicKey)
 	dbLeafKey, _ := testQuerier.CreateKeyPair(testCtx, sqlc.CreateKeyPairParams{
@@ -165,8 +162,7 @@ func TestVerifyCmd_Run(t *testing.T) {
 	}
 }
 
-func TestVerifyCmd_Run_RejectsRevokedCertificate(t *testing.T) {
-	// Reuse the fixtures from TestVerifyCmd_Run by issuing a fresh chain.
+func TestVerifyCmdRejectsRevokedCertificate(t *testing.T) {
 	rootKp, _ := pki.GetKey(pki.ED25519)
 	rootPrivPem, rootPubPem, _ := crypto.ReturnPrivPubPem(rootKp.PrivateKey, rootKp.PublicKey)
 	dbRootKey, err := testQuerier.CreateKeyPair(testCtx, sqlc.CreateKeyPairParams{

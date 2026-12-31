@@ -177,7 +177,6 @@ func TestGetPEMBundle(t *testing.T) {
 				return
 			}
 			if !tt.wantErr {
-				// Just check it's valid PEM
 				remaining := pemBytes
 				for len(remaining) > 0 {
 					block, rest := pem.Decode(remaining)

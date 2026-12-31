@@ -8,15 +8,15 @@
   IgnorableNamespaces="uap3">
   
   <Identity 
-    Name="com.example.pkit"
-    Publisher="CN=My Company"
-    Version="0.1.0.0"
+    Name="io.github.tassok-wasi.pkit"
+    Publisher="CN=Tassok Imam Wasi"
+    Version="0.2.0.0"
     ProcessorArchitecture="x64" />
   
   <Properties>
-    <DisplayName>My Product</DisplayName>
-    <PublisherDisplayName>My Company</PublisherDisplayName>
-    <Description>A pkit application</Description>
+    <DisplayName>pkit</DisplayName>
+    <PublisherDisplayName>Tassok Imam Wasi</PublisherDisplayName>
+    <Description>Local PKI management toolkit</Description>
     <Logo>Assets\StoreLogo.png</Logo>
   </Properties>
   
@@ -29,10 +29,10 @@
   </Resources>
   
   <Applications>
-    <Application Id="com.example.pkit" Executable="pkit" EntryPoint="Windows.FullTrustApplication">
+    <Application Id="pkit" Executable="pkit" EntryPoint="Windows.FullTrustApplication">
       <uap:VisualElements
-        DisplayName="My Product"
-        Description="A pkit application"
+        DisplayName="pkit"
+        Description="Local PKI management toolkit"
         BackgroundColor="transparent"
         Square150x150Logo="Assets\Square150x150Logo.png"
         Square44x44Logo="Assets\Square44x44Logo.png">

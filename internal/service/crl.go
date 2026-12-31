@@ -376,7 +376,6 @@ func (s *Service) RenderCRL(ctx context.Context, req ExportRequest) (export.Arti
 func mapRevokedCerts(revokedCerts []sqlc.Certificate, now time.Time) ([]pkix.RevokedCertificate, error) {
 	var revokedInputs []pkix.RevokedCertificate
 
-	// Object Identifiers for CRL Reason Code and Invalidity Date extensions.
 	oidExtensionReasonCode := []int{2, 5, 29, 21}
 	oidExtensionInvalidityDate := asn1.ObjectIdentifier{2, 5, 29, 24}
 
@@ -398,7 +397,6 @@ func mapRevokedCerts(revokedCerts []sqlc.Certificate, now time.Time) ([]pkix.Rev
 		var extensions []pkix.Extension
 
 		if rc.RevocationReason.Valid && rc.RevocationReason.Int64 > 0 {
-			// ASN.1 ENUMERATED value encoding for the reason code.
 			reasonBytes := []byte{0x0a, 0x01, byte(rc.RevocationReason.Int64)}
 
 			extensions = append(extensions, pkix.Extension{

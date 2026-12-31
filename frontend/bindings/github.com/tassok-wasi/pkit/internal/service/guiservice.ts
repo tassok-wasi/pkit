@@ -175,6 +175,14 @@ export function GetCertificateTemplateDetail(id: string): $CancellablePromise<$m
     return $Call.ByID(432112633, id);
 }
 
+/**
+ * GetDatabaseInfo returns the active database path and default-selection
+ * metadata for the GUI database chooser.
+ */
+export function GetDatabaseInfo(): $CancellablePromise<$models.DatabaseInfo> {
+    return $Call.ByID(1277244714);
+}
+
 export function GetKeyDetail(id: string): $CancellablePromise<$models.KeyDetail> {
     return $Call.ByID(3126017599, id);
 }
@@ -399,6 +407,15 @@ export function SignCSRDetail(req: $models.SignCSRRequest): $CancellablePromise<
 }
 
 /**
+ * SwitchDatabase opens an existing database or creates a new database at the
+ * user-selected path, remembers it in the GUI config, and makes it active.
+ * The keystore must be locked because the active DEK is process-wide.
+ */
+export function SwitchDatabase(path: string): $CancellablePromise<$models.DatabaseInfo> {
+    return $Call.ByID(1819347644, path);
+}
+
+/**
  * TouchActivity records recent user interaction for the idle auto-lock timer.
  */
 export function TouchActivity(): $CancellablePromise<void> {
@@ -415,6 +432,14 @@ export function UpdateCertificateTemplateDetail(id: string, req: $models.Certifi
 
 export function UpdateKeyStatus(id: string, status: string): $CancellablePromise<$models.KeyDetail> {
     return $Call.ByID(3712963445, id, status);
+}
+
+/**
+ * UseDefaultDatabase clears the saved GUI database selection and switches back
+ * to the default database path for this build/environment.
+ */
+export function UseDefaultDatabase(): $CancellablePromise<$models.DatabaseInfo> {
+    return $Call.ByID(2756214068);
 }
 
 export function ValidateCRL(id: string): $CancellablePromise<pki$0.ValidationResult> {

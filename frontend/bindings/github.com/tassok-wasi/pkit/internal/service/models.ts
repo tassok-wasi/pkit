@@ -475,6 +475,17 @@ export interface CertificateTemplateRequest {
 }
 
 /**
+ * DatabaseInfo describes the active SQLite database and the GUI default.
+ */
+export interface DatabaseInfo {
+    "path": string;
+    "default_path": string;
+    "is_default": boolean;
+    "is_flatpak": boolean;
+    "flatpak_id"?: string;
+}
+
+/**
  * DiffResult carries the two compared names and their structural differences.
  */
 export interface DiffResult {

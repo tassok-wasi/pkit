@@ -2,3 +2,9 @@ bin/
 frontend/dist/
 **/node_modules
 .task/
+.flatpak-builder/
+build-dir/
+coverage.out
+vendor/
+*.syso
+dist/

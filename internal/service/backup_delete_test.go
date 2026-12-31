@@ -65,7 +65,6 @@ func TestServiceDeleteBackups(t *testing.T) {
 		t.Fatalf("active db was touched: %v", err)
 	}
 
-	// Delete one by full path and one by bare filename.
 	backups := createBackups(3)
 	if err := svc.DeleteBackup(ctx, backups[0].Path); err != nil {
 		t.Fatalf("DeleteBackup path: %v", err)
@@ -81,7 +80,6 @@ func TestServiceDeleteBackups(t *testing.T) {
 		t.Fatalf("remaining backups = %+v, want only %s", remaining, backups[2].Path)
 	}
 
-	// Delete selected group.
 	more := createBackups(2)
 	selected := []string{remaining[0].Path, more[0].Path}
 	if err := svc.DeleteBackups(ctx, selected); err != nil {
@@ -95,7 +93,6 @@ func TestServiceDeleteBackups(t *testing.T) {
 		t.Fatalf("remaining backups after batch = %+v, want only %s", remaining, more[1].Path)
 	}
 
-	// Delete all remaining.
 	createBackups(2)
 	if err := svc.DeleteAllBackups(ctx); err != nil {
 		t.Fatalf("DeleteAllBackups: %v", err)

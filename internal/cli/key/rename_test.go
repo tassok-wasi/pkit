@@ -20,7 +20,7 @@ import (
 	"github.com/tassok-wasi/pkit/internal/store/sqlc"
 )
 
-func TestRenameCmd_Run(t *testing.T) {
+func TestRenameCmd(t *testing.T) {
 	key1, err := testQuerier.CreateKeyPair(testCtx, sqlc.CreateKeyPairParams{
 		Name:          "rename-key-original",
 		Algorithm:     "ed25519",

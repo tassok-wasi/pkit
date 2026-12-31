@@ -61,7 +61,6 @@ func TestServiceTypedErrors(t *testing.T) {
 	if err != nil {
 		t.Fatalf("IssueCertificate: %v", err)
 	}
-	// Key in use must map FK failures to in_use.
 	if err := svc.DeleteKey(testCtx, key.ID); !pkgerr.IsKind(err, pkgerr.KindInUse) {
 		t.Fatalf("DeleteKey in-use error kind = %v, want in_use (err=%v)", err, err)
 	}
@@ -84,7 +83,6 @@ func TestExternalCSRImportRejectAndSign(t *testing.T) {
 		t.Fatalf("issue root: %v", err)
 	}
 
-	// External key pair + CSR (no local key).
 	extKey, err := pki.GetKey(pki.ED25519)
 	if err != nil {
 		t.Fatalf("external key: %v", err)
@@ -110,7 +108,6 @@ func TestExternalCSRImportRejectAndSign(t *testing.T) {
 		t.Fatalf("ListCSRSANs = %+v, err=%v", sans, err)
 	}
 
-	// Reject a second imported CSR.
 	rejected, err := svc.ImportCSR(testCtx, csrPEM)
 	if err != nil {
 		t.Fatalf("ImportCSR second: %v", err)
@@ -122,7 +119,6 @@ func TestExternalCSRImportRejectAndSign(t *testing.T) {
 		t.Fatalf("second RejectCSR error kind = %v, want conflict (err=%v)", err, err)
 	}
 
-	// Sign the external CSR; resulting cert has no local key_id and carries SANs.
 	cert, err := svc.SignCSR(testCtx, SignCSRRequest{
 		ID:           imported.ID,
 		Type:         "LEAF",
@@ -143,7 +139,6 @@ func TestExternalCSRImportRejectAndSign(t *testing.T) {
 		t.Fatalf("ListCertificateSANs = %+v, err=%v", certSANs, err)
 	}
 
-	// Verify chain and ensure it resolves issuer_id deterministically.
 	if _, err := svc.VerifyCertificateChain(testCtx, cert.ID); err != nil {
 		t.Fatalf("VerifyCertificateChain: %v", err)
 	}
@@ -197,7 +192,6 @@ func TestCertificateSearchAndBundleDefaultFormat(t *testing.T) {
 		t.Fatalf("search did not find leaf certificate %s", leafCert.ID)
 	}
 
-	// Default bundle format must be PKCS#12, not PEM with a .p12 extension.
 	artifact, err := svc.RenderCertificateBundle(testCtx, ExportBundleRequest{
 		ID:         leafCert.ID,
 		Format:     "",
@@ -272,7 +266,6 @@ func TestSettingsAndTemplates(t *testing.T) {
 	if err != nil || len(events) == 0 {
 		t.Fatalf("ListAuditEvents len=%d err=%v", len(events), err)
 	}
-	// Ensure audit detail JSON was stored as valid JSON.
 	if len(events) > 0 && events[0].Details.Valid && !strings.HasPrefix(events[0].Details.String, "{") {
 		t.Fatalf("unexpected audit details: %q", events[0].Details.String)
 	}

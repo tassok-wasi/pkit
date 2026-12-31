@@ -44,7 +44,6 @@ func TestIssueCertificate(t *testing.T) {
 		{
 			name: "Issue intermediate CA",
 			opts: func() CertOptions {
-				// Create root CA first
 				rootKeyPair := mustGenerateKeyPair(t, RSA_2048)
 				rootOpts := CertOptions{
 					Type: TypeRootCA,
@@ -85,7 +84,6 @@ func TestIssueCertificate(t *testing.T) {
 				}
 				rootCert, _ := IssueCertificate(rootOpts)
 
-				// Intermediate
 				intKeyPair := mustGenerateKeyPair(t, RSA_2048)
 				intOpts := CertOptions{
 					Type: TypeIntermediate,
@@ -134,7 +132,6 @@ func TestIssueCertificate(t *testing.T) {
 				if cert == nil {
 					t.Fatal("certificate is nil")
 				}
-				// Validate basic cert properties
 				if cert.SerialNumber == nil {
 					t.Fatal("serial number is nil")
 				}

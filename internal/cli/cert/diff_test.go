@@ -28,8 +28,7 @@ import (
 	"github.com/tassok-wasi/pkit/internal/store/sqlc"
 )
 
-func TestDiffCmd_Run(t *testing.T) {
-	// Seed test key and certificates
+func TestDiffCmd(t *testing.T) {
 	kp, err := pki.GetKey(pki.ED25519)
 	if err != nil {
 		t.Fatalf("failed to generate key: %v", err)
@@ -49,7 +48,6 @@ func TestDiffCmd_Run(t *testing.T) {
 		t.Fatalf("failed to seed key: %v", err)
 	}
 
-	// Create Cert 1
 	tmpl1 := &x509.Certificate{
 		SerialNumber: big.NewInt(1001),
 		Subject:      pkix.Name{CommonName: "Diff Cert 1"},
@@ -78,7 +76,6 @@ func TestDiffCmd_Run(t *testing.T) {
 		t.Fatalf("failed to seed cert 1: %v", err)
 	}
 
-	// Create Cert 2 (Different CN)
 	tmpl2 := &x509.Certificate{
 		SerialNumber: big.NewInt(1002),
 		Subject:      pkix.Name{CommonName: "Diff Cert 2"},

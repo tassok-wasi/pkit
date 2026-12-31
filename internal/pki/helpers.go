@@ -23,7 +23,7 @@ import (
 	"github.com/tassok-wasi/pkit/internal/crypto"
 )
 
-// Helper to get KeyPair based on the type
+// GetKey generates a key pair for the given key type.
 func GetKey(keyType KeyType) (*KeyPair, error) {
 	switch keyType {
 	case RSA_2048:
@@ -85,13 +85,13 @@ func GetKey(keyType KeyType) (*KeyPair, error) {
 	}
 }
 
-// Helper to generate a Subject Key Identifier from a public key
+// GenerateSKID derives a Subject Key Identifier as the SHA-1 hash of the
+// PKIX-encoded public key.
 func GenerateSKID(pubKey any) ([]byte, error) {
 	der, err := x509.MarshalPKIXPublicKey(pubKey)
 	if err != nil {
 		return nil, fmt.Errorf("failed to generate SKID using public key: %w", err)
 	}
-	// Classic RFC 5280 method 1: SHA-1 hash of the value of the BIT STRING subjectPublicKey
 	hasher := sha1.New()
 	hasher.Write(der)
 	return hasher.Sum(nil), nil

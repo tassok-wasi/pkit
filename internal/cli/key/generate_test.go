@@ -18,7 +18,7 @@ import (
 	"testing"
 )
 
-func TestGenerateCmd_Run(t *testing.T) {
+func TestGenerateCmd(t *testing.T) {
 	tests := []struct {
 		name    string
 		cmd     GenerateCmd

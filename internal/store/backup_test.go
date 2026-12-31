@@ -58,7 +58,6 @@ func TestBackupRestoreAndIntegrity(t *testing.T) {
 		t.Fatalf("ValidateBackup: %v", err)
 	}
 
-	// Mutate current database after backup.
 	db, err = GetConnection(dbPath)
 	if err != nil {
 		t.Fatalf("reopen db: %v", err)

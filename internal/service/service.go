@@ -331,8 +331,8 @@ func (s *Service) issuerAncestors(ctx context.Context, issuerCert *x509.Certific
 	return chain, nil
 }
 
-// findIssuerBySKID resolves an issuer from possibly shared SKIDs. Prefer the
-// row whose common name matches the issuer name on the child certificate.
+// findIssuerForCertificate resolves the issuer certificate for current, using
+// the stored issuer_id when available and falling back to SKID lookup.
 func (s *Service) findIssuerForCertificate(ctx context.Context, current *x509.Certificate) (sqlc.Certificate, error) {
 	serial := fmt.Sprintf("%x", current.SerialNumber)
 	if child, err := s.q.GetCertificateBySN(ctx, serial); err == nil && child.IssuerID.Valid && child.IssuerID.String != "" {

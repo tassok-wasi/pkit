@@ -42,13 +42,11 @@ func TestKeyLifecycleMetadataAndStatusTransitions(t *testing.T) {
 		t.Fatalf("key status metadata = %+v", detail)
 	}
 
-	// List filter includes metadata and status.
 	page, err := svc.QueryKeys(ctx, ListKeysRequest{Status: KeyStatusActive})
 	if err != nil || page.Total != 1 || page.Items[0].Status != KeyStatusActive {
 		t.Fatalf("QueryKeys active = %+v, err=%v", page, err)
 	}
 
-	// ACTIVE -> ARCHIVED -> ACTIVE is allowed.
 	if _, err := svc.UpdateKeyStatus(ctx, detail.ID, KeyStatusArchived); err != nil {
 		t.Fatalf("UpdateKeyStatus archived: %v", err)
 	}
@@ -56,7 +54,6 @@ func TestKeyLifecycleMetadataAndStatusTransitions(t *testing.T) {
 		t.Fatalf("UpdateKeyStatus active again: %v", err)
 	}
 
-	// COMPROMISED blocks sensitive operations and signing.
 	if _, err := svc.UpdateKeyStatus(ctx, detail.ID, KeyStatusCompromised); err != nil {
 		t.Fatalf("UpdateKeyStatus compromised: %v", err)
 	}
@@ -80,12 +77,10 @@ func TestKeyLifecycleMetadataAndStatusTransitions(t *testing.T) {
 		t.Fatalf("IssueCertificate with compromised key kind error = %v", err)
 	}
 
-	// COMPROMISED cannot return to ACTIVE.
 	if _, err := svc.UpdateKeyStatus(ctx, detail.ID, KeyStatusActive); !pkgerr.IsKind(err, pkgerr.KindValidation) {
 		t.Fatalf("COMPROMISED -> ACTIVE kind error = %v", err)
 	}
 
-	// COMPROMISED -> DESTROYED; DESTROYED is terminal.
 	if _, err := svc.UpdateKeyStatus(ctx, detail.ID, KeyStatusDestroyed); err != nil {
 		t.Fatalf("UpdateKeyStatus destroyed: %v", err)
 	}
@@ -96,7 +91,6 @@ func TestKeyLifecycleMetadataAndStatusTransitions(t *testing.T) {
 		t.Fatalf("invalid key status kind error = %v", err)
 	}
 
-	// Status changes are audited.
 	events, err := svc.QueryAuditEvents(ctx, AuditEventFilter{EventType: "KEY_STATUS_CHANGED", EntityID: detail.ID})
 	if err != nil || events.Total < 4 {
 		t.Fatalf("KEY_STATUS_CHANGED audit total=%d err=%v", events.Total, err)

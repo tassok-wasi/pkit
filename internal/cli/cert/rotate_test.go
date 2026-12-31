@@ -28,8 +28,7 @@ import (
 	"github.com/tassok-wasi/pkit/internal/store/sqlc"
 )
 
-func TestRotateCmd_Run(t *testing.T) {
-	// Seed Key 1
+func TestRotateCmd(t *testing.T) {
 	kp1, err := pki.GetKey(pki.ED25519)
 	if err != nil {
 		t.Fatalf("failed to generate key 1: %v", err)
@@ -46,7 +45,6 @@ func TestRotateCmd_Run(t *testing.T) {
 		t.Fatalf("failed to seed key 1: %v", err)
 	}
 
-	// Seed Key 2 (For rotation)
 	kp2, err := pki.GetKey(pki.ED25519)
 	if err != nil {
 		t.Fatalf("failed to generate key 2: %v", err)
@@ -63,7 +61,6 @@ func TestRotateCmd_Run(t *testing.T) {
 		t.Fatalf("failed to seed key 2: %v", err)
 	}
 
-	// Create Root CA Cert
 	tmpl := &x509.Certificate{
 		SerialNumber:          big.NewInt(6001),
 		Subject:               pkix.Name{CommonName: "Rotate Root CA"},

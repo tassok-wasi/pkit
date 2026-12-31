@@ -35,7 +35,6 @@ func TestImportKeyCertificateAndCRL(t *testing.T) {
 	svc, ctx := newIsolatedService(t, "import-feature")
 	suffix := fmt.Sprintf("%d", time.Now().UnixNano())
 
-	// Generate an external self-signed CA entirely outside the service.
 	extKeyPair, err := pki.GetKey(pki.ED25519)
 	if err != nil {
 		t.Fatalf("pki.GetKey: %v", err)
@@ -90,7 +89,6 @@ func TestImportKeyCertificateAndCRL(t *testing.T) {
 		t.Fatalf("duplicate certificate import err = %v, want conflict", err)
 	}
 
-	// Build an external expired CRL signed by the imported CA key.
 	extSigner, ok := extKeyPair.PrivateKey.(stdcrypto.Signer)
 	if !ok {
 		t.Fatal("external key is not a crypto.Signer")
@@ -146,7 +144,6 @@ func TestExportEncryptedKeyAndReimport(t *testing.T) {
 		t.Fatalf("unexpected public artifact filename %q", pubPEM.Filename)
 	}
 
-	// Re-import the passphrase-encrypted key into the keystore.
 	reimported, err := svc.ImportKeyDetail(ctx, ImportKeyRequest{
 		Name:          "enc-reimport-" + suffix,
 		PrivateKeyPEM: string(privPEM.Content),
@@ -172,7 +169,6 @@ func TestExportEncryptedKeyAndReimport(t *testing.T) {
 		t.Fatalf("missing passphrase import err = %v, want validation", err)
 	}
 
-	// DER encrypted export decrypts with the standard helper.
 	privDER, _, err := svc.RenderKey(ctx, ExportKeyRequest{
 		ID:         key.ID,
 		Format:     "der",

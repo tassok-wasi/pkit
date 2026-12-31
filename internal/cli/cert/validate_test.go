@@ -28,7 +28,7 @@ import (
 	"github.com/tassok-wasi/pkit/internal/store/sqlc"
 )
 
-func TestValidateCmd_Run(t *testing.T) {
+func TestValidateCmd(t *testing.T) {
 	kp, err := pki.GetKey(pki.ED25519)
 	if err != nil {
 		t.Fatalf("failed to generate key: %v", err)
@@ -45,7 +45,6 @@ func TestValidateCmd_Run(t *testing.T) {
 		t.Fatalf("failed to seed key: %v", err)
 	}
 
-	// Valid CA Certificate
 	tmplValid := &x509.Certificate{
 		SerialNumber:          big.NewInt(7001),
 		Subject:               pkix.Name{CommonName: "Valid CA Cert"},
@@ -73,7 +72,6 @@ func TestValidateCmd_Run(t *testing.T) {
 		t.Fatalf("failed to seed valid cert: %v", err)
 	}
 
-	// Expired Certificate
 	tmplExpired := &x509.Certificate{
 		SerialNumber: big.NewInt(7002),
 		Subject:      pkix.Name{CommonName: "Expired Cert"},

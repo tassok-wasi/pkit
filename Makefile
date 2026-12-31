@@ -10,6 +10,17 @@ GO_DIRS := ./cmd ./internal ./testutil
 
 .DEFAULT_GOAL := help
 
+## version: Set VERSION and sync all version references (usage: make version VERSION=x.y.z)
+.PHONY: version
+version:
+	@test -n "$(VERSION)" || (echo "Usage: make version VERSION=x.y.z" >&2; exit 1)
+	bash scripts/version.sh -set "$(VERSION)"
+
+## version/check: Fail if version references drift from VERSION
+.PHONY: version/check
+version/check:
+	bash scripts/version.sh -check
+
 ## help: Show this help menu
 .PHONY: help
 help:

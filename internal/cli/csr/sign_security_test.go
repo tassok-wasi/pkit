@@ -129,7 +129,7 @@ func seedPendingCSR(t *testing.T, name, commonName string, kp *pki.KeyPair) sqlc
 	return record
 }
 
-func TestSignCSR_StatusIsolationByName(t *testing.T) {
+func TestSignCSRStatusIsolationByName(t *testing.T) {
 	_, issuer := seedSigningIssuer(t)
 
 	kp1, _ := pki.GetKey(pki.ED25519)
@@ -162,7 +162,7 @@ func TestSignCSR_StatusIsolationByName(t *testing.T) {
 	}
 }
 
-func TestSignCSR_RejectsAlreadySigned(t *testing.T) {
+func TestSignCSRRejectsAlreadySigned(t *testing.T) {
 	_, issuer := seedSigningIssuer(t)
 	kp, _ := pki.GetKey(pki.ED25519)
 	record := seedPendingCSR(t, "double-sign-key", "double.example.com", kp)
@@ -176,12 +176,11 @@ func TestSignCSR_RejectsAlreadySigned(t *testing.T) {
 	}
 }
 
-func TestSignCSR_RejectsInvalidSignatureAndType(t *testing.T) {
+func TestSignCSRRejectsInvalidSignatureAndType(t *testing.T) {
 	_, issuer := seedSigningIssuer(t)
 	kp, _ := pki.GetKey(pki.ED25519)
 	record := seedPendingCSR(t, "bad-signature-key", "bad.example.com", kp)
 
-	// Corrupt the CSR signature while keeping the PEM parseable.
 	block, _ := crypto.DecodeToPem([]byte(record.CsrPem))
 	block[len(block)-1] ^= 0xff
 	tamperedPem, err := crypto.EncodeToPem(block, "CERTIFICATE REQUEST")

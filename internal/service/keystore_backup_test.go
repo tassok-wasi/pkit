@@ -146,7 +146,6 @@ func TestServiceKeystoreBackupRestore(t *testing.T) {
 		t.Fatalf("missing audit event KEYSTORE_RESTORED in %+v", seen)
 	}
 
-	// Invalid restore must return a validation error and leave the service usable.
 	invalidPath := filepath.Join(tmpDir, fmt.Sprintf("pkit.db.bak-invalid-%d", time.Now().UnixNano()))
 	if err := os.WriteFile(invalidPath, []byte("bad backup"), 0o600); err != nil {
 		t.Fatalf("write invalid backup: %v", err)

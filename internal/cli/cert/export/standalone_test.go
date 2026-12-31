@@ -30,8 +30,7 @@ import (
 	"github.com/tassok-wasi/pkit/internal/store/sqlc"
 )
 
-func TestLeafCmd_Run(t *testing.T) {
-	// Seed Key Pair and Leaf Certificate
+func TestLeafCmd(t *testing.T) {
 	kp, err := pki.GetKey(pki.ED25519)
 	if err != nil {
 		t.Fatalf("failed to generate key: %v", err)
